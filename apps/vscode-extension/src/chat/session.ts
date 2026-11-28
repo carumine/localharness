@@ -6,6 +6,7 @@
  * success on its own.
  */
 
+import { homedir } from "node:os";
 import * as vscode from "vscode";
 import { randomUUID } from "node:crypto";
 import {
@@ -400,8 +401,8 @@ export class ChatSession {
             : // A call the chat's "Approve for me" admits over a profile that
               // asks is recorded as that, not as a profile setting.
               chatAdmission(
-                await policyFromConfig(tools)(request, spec),
-                await policyFromConfig(this.configuredTools)(request, spec),
+                await policyFromConfig(tools, { workspaceRoot: this.workspaceRoot, homeDir: homedir() })(request, spec),
+                await policyFromConfig(this.configuredTools, { workspaceRoot: this.workspaceRoot, homeDir: homedir() })(request, spec),
               );
         },
         workspacePolicy,

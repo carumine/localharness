@@ -124,6 +124,78 @@ function isRegenerable(target: string): boolean {
   return REGENERABLE.has(last);
 }
 
+/**
+ * Where the chat works, when the caller knows it. The policy runs in core,
+ * which has no filesystem: the host passes the workspace's absolute path and
+ * the home directory, so that `rm ~/proj/build.log` inside a workspace at
+ * `~/proj` is read as inside, not as "absolute, therefore outside".
+ */
+export interface DestructiveContext {
+  workspaceRoot?: string;
+  homeDir?: string;
+}
+
+function normalizePath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/$/, "");
+}
+
+/** True when the argument names something inside the workspace root (absolute or ~), with no `..` and no glob at the root. */
+function insideWorkspace(argument: string, context: DestructiveContext): boolean {
+  const root = context.workspaceRoot;
+  if (!root || /(^|[\\/])\.\.([\\/]|$)/.test(argument)) return false;
+  let path = argument;
+  if (path === "~" || path.startsWith("~/")) {
+    if (!context.homeDir) return false;
+    path = context.homeDir + path.slice(1);
+  } else if (!/^([\\/]|[A-Za-z]:)/.test(path)) {
+    return false;
+  }
+  const windows = /^[A-Za-z]:/.test(root) || /^[A-Za-z]:/.test(path);
+  const a = normalizePath(windows ? path.toLowerCase() : path);
+  const r = normalizePath(windows ? root.toLowerCase() : root);
+  return a.startsWith(`${r}/`) && a.length > r.length + 1;
+}
+
+/**
+ * Heredoc bodies are input to the program before them, not command lines:
+ * `python3 - <<'EOF'` followed by Python. They are dropped before the line is
+ * split, unless the program reading them is a shell, whose body is commands.
+ */
+const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish"]);
+
+function withoutHeredocBodies(commandLine: string): string {
+  const lines = commandLine.split("\n");
+  const out: string[] = [];
+  let terminator: string | undefined;
+  for (const line of lines) {
+    if (terminator !== undefined) {
+      if (line.replace(/^\t+/, "").trim() === terminator) terminator = undefined;
+      continue;
+    }
+    out.push(line);
+    const match = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/.exec(line);
+    if (match) {
+      const before = line.slice(0, match.index);
+      const segment = before.split(SEPARATORS).pop() ?? before;
+      const program = commandTokens(segment)[0];
+      if (program === undefined || !SHELLS.has(programName(program))) terminator = match[2]!;
+    }
+  }
+  return out.join("\n");
+}
+
+/** Newlines inside quotes belong to one argument (a commit message), not to new commands. */
+function joinQuotedNewlines(commandLine: string): string {
+  let out = "";
+  let quote: string | undefined;
+  for (const char of commandLine) {
+    if (quote === undefined && (char === "'" || char === '"')) quote = char;
+    else if (quote !== undefined && char === quote) quote = undefined;
+    out += quote !== undefined && (char === "\n" || char === "\r") ? " " : char;
+  }
+  return out;
+}
+
 /** Variables the command line assigns from mktemp: `TMP=$(mktemp -d)`. */
 function mktempVariables(commandLine: string): Set<string> {
   const names = new Set<string>();
@@ -188,11 +260,18 @@ function shortFlagsInclude(argument: string, letters: RegExp): boolean {
 }
 
 /** What one command destroys, or undefined. */
-function destructiveCommand(tokens: readonly string[], scratch: ReadonlySet<string> = new Set()): string | undefined {
+function destructiveCommand(
+  tokens: readonly string[],
+  scratch: ReadonlySet<string> = new Set(),
+  context: DestructiveContext = {},
+): string | undefined {
   const [first, ...args] = tokens;
   if (first === undefined) return undefined;
   const name = programName(first);
   const always = ALWAYS_DESTRUCTIVE.get(name) ?? (name.startsWith("mkfs.") ? "creates a filesystem (mkfs)" : undefined);
+  // cmd's `format` formats only when it names a volume (`format D:`); a word
+  // "format" at the start of a segment (a heredoc line, a message) is not it.
+  if (name === "format" && !args.some((argument) => /^[A-Za-z]:\\?$|^\/fs:/i.test(argument))) return undefined;
   if (always !== undefined) return always;
   const outside = args.find((argument) => !argument.startsWith("-") && OUTSIDE_WORKSPACE.test(argument));
 
@@ -201,7 +280,9 @@ function destructiveCommand(tokens: readonly string[], scratch: ReadonlySet<stri
       const targets = args.filter((argument) => !argument.startsWith("-"));
       if (targets.length > 0 && targets.every((target) => isScratchTarget(target, scratch))) return undefined;
       if (args.includes("--no-preserve-root")) return "recursive or forced removal (rm -r/-f)";
-      const outsideTarget = targets.find((target) => OUTSIDE_WORKSPACE.test(target) && !isScratchTarget(target, scratch));
+      const outsideTarget = targets.find(
+        (target) => OUTSIDE_WORKSPACE.test(target) && !isScratchTarget(target, scratch) && !insideWorkspace(target, context),
+      );
       if (outsideTarget !== undefined) return `removal outside the workspace (rm ${outsideTarget})`;
       const recursive = args.some(
         (argument) =>
@@ -274,11 +355,13 @@ function destructiveCommand(tokens: readonly string[], scratch: ReadonlySet<stri
 export function destructiveCommandLine(
   commandLine: string,
   extraPatterns: readonly string[] = [],
+  context: DestructiveContext = {},
 ): string | undefined {
   if (typeof commandLine !== "string" || commandLine.trim() === "") return undefined;
   const scratch = mktempVariables(commandLine);
-  for (const segment of commandLine.split(SEPARATORS)) {
-    const reason = destructiveCommand(commandTokens(segment), scratch);
+  const lines = joinQuotedNewlines(withoutHeredocBodies(commandLine));
+  for (const segment of lines.split(SEPARATORS)) {
+    const reason = destructiveCommand(commandTokens(segment), scratch, context);
     if (reason !== undefined) return reason;
   }
   const lowered = commandLine.toLowerCase();
@@ -290,7 +373,8 @@ export function destructiveCommandLine(
 export function destructiveCommandRequest(
   request: ToolCallRequest,
   extraPatterns: readonly string[] = [],
+  context: DestructiveContext = {},
 ): string | undefined {
   const command = request.arguments.command;
-  return typeof command === "string" ? destructiveCommandLine(command, extraPatterns) : undefined;
+  return typeof command === "string" ? destructiveCommandLine(command, extraPatterns, context) : undefined;
 }

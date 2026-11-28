@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -461,7 +462,7 @@ export async function runHeadless(options: RunOptions): Promise<number> {
     systemMessage: systemPrompt.message,
     systemPromptSourceBytes: systemPrompt.sourceBytes,
     ...profileOrchestratorOptions(config, () => contextSize),
-    policy: withWorkspacePolicy(policyFromConfig(config.tools), workspacePolicy),
+    policy: withWorkspacePolicy(policyFromConfig(config.tools, { workspaceRoot, homeDir: homedir() }), workspacePolicy),
     // Headless mode is non-interactive and fail-closed: configured `ask`
     // decisions are denied rather than silently approved or prompted.
     confirm: async () => false,

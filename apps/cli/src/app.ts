@@ -23,6 +23,7 @@
  * rebuilding provider history from the append-only transcript.
  */
 
+import { homedir } from "node:os";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { stderr, stdin, stdout } from "node:process";
@@ -784,7 +785,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
             ),
           }
         : {}),
-      policy: withWorkspacePolicy(policyFromConfig(config.tools), workspacePolicy),
+      policy: withWorkspacePolicy(policyFromConfig(config.tools, { workspaceRoot, homeDir: homedir() }), workspacePolicy),
       confirm: async (request) => {
         activity.stop();
         const answer = await lineInput.read(

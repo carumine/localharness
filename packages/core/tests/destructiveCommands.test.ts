@@ -117,6 +117,29 @@ describe("which command lines are destructive", () => {
     for (const line of notScratch) expect(destructiveCommandLine(line), line).toBeDefined();
   });
 
+  it("does not read heredoc bodies, commit messages or the word format as commands", () => {
+    const python = "cd ~/proj && python3 - <<'EOF'\nimport yaml\nformat = 'x'\nrm -rf /\nEOF";
+    expect(destructiveCommandLine(python)).toBeUndefined();
+    expect(destructiveCommandLine('git commit -m "deps: x\n\nformat the wasm path"')).toBeUndefined();
+    expect(destructiveCommandLine("printf '%s' x | format")).toBeUndefined();
+    // A heredoc read by a shell is commands, and still counts.
+    expect(destructiveCommandLine("bash <<'EOF'\nrm -rf models\nEOF")).toBe("recursive or forced removal (rm -r/-f)");
+    expect(destructiveCommandLine("format D: /q")).toBeDefined();
+  });
+
+  it("reads absolute and ~ paths inside the workspace as inside when the host says where it is", () => {
+    const context = { workspaceRoot: "/home/u/Workspace", homeDir: "/home/u" };
+    expect(destructiveCommandLine("rm -rf ~/Workspace/Stampa3D/servizio/__pycache__", [], context)).toBeUndefined();
+    expect(destructiveCommandLine("rm ~/Workspace/Stampa3D/foto/prova.jpg", [], context)).toBeUndefined();
+    expect(destructiveCommandLine("rm -f /home/u/Workspace/a.log", [], context)).toBeUndefined();
+    // Still asked: a tree that no build recreates, a path outside, a climb with .., no context at all.
+    expect(destructiveCommandLine("rm -rf ~/Workspace/models", [], context)).toBeDefined();
+    expect(destructiveCommandLine("rm ~/notes.txt", [], context)).toBeDefined();
+    expect(destructiveCommandLine("rm ~/Workspace/../x", [], context)).toBeDefined();
+    expect(destructiveCommandLine("rm ~/Workspace/a.log")).toBeDefined();
+    expect(destructiveCommandLine("rm -rf ~/Workspace", [], context)).toBeDefined();
+  });
+
   it("adds the profile's own patterns, without regard to case", () => {
     expect(destructiveCommandLine("terraform destroy -auto-approve", ["Terraform Destroy"])).toBe(
       'matches tools.destructiveCommandPatterns "Terraform Destroy"',

@@ -13,6 +13,7 @@
  * `provider-anthropic`.
  */
 
+import { homedir } from "node:os";
 import {
   TurnOrchestrator,
   Transcript,
@@ -244,7 +245,10 @@ export async function runWorker(run: WorkerRun): Promise<WorkerReport> {
     ...profileOrchestratorOptions(config, () => contextSize),
     policy: denySensitivePaths(
       withWorkspacePolicy(
-        stricterPolicy(policyFromConfig(config.tools), run.parentTools ? policyFromConfig(run.parentTools) : undefined),
+        stricterPolicy(
+          policyFromConfig(config.tools, remote ? {} : { workspaceRoot, homeDir: homedir() }),
+          run.parentTools ? policyFromConfig(run.parentTools, remote ? {} : { workspaceRoot, homeDir: homedir() }) : undefined,
+        ),
         workspacePolicy,
       ),
     ),

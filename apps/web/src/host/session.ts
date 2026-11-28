@@ -17,6 +17,7 @@
  *     is running. Permission mode and profile switching both refuse when busy,
  *     so a turn cannot be reconfigured underneath itself.
  */
+import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
@@ -1653,7 +1654,7 @@ export class WebSession {
           }
         : {}),
       policy: withWorkspacePolicy(
-        (request, spec) => policyFromConfig(this.effectiveConfig().tools)(request, spec),
+        (request, spec) => policyFromConfig(this.effectiveConfig().tools, { workspaceRoot: this.workspaceRoot, homeDir: homedir() })(request, spec),
         this.workspacePolicy,
       ),
       // `allow_session` widens the mode for the rest of the session and says so

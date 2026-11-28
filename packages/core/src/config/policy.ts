@@ -7,7 +7,7 @@
 
 import type { PolicyDecision } from "@localharness/protocol";
 import type { PolicyFn } from "../turn/options.js";
-import { destructiveCommandRequest } from "./destructiveCommand.js";
+import { type DestructiveContext, destructiveCommandRequest } from "./destructiveCommand.js";
 import { isReadOnlyCommandRequest } from "./readOnlyCommand.js";
 import { sensitiveFileInRequest } from "./sensitiveFiles.js";
 import type { AdmissionPolicy, ToolsConfig } from "./types.js";
@@ -15,7 +15,7 @@ import type { AdmissionPolicy, ToolsConfig } from "./types.js";
 /** The browser calls `browserPolicy: ask` confirms: a new URL, files handed to the page. */
 const BROWSER_CONFIRMED_TOOLS: ReadonlySet<string> = new Set(["browser_open", "browser_upload"]);
 
-export function policyFromConfig(tools: ToolsConfig): PolicyFn {
+export function policyFromConfig(tools: ToolsConfig, context: DestructiveContext = {}): PolicyFn {
   return (request, spec) => {
     // Credential files first, before every fast-path: `read_file .env` is a
     // readonly tool and `cat .env` a read-only command line, and both would
@@ -119,7 +119,7 @@ export function policyFromConfig(tools: ToolsConfig): PolicyFn {
       const destructive =
         tools.terminalPolicy === "deny"
           ? undefined
-          : destructiveCommandRequest(request, tools.destructiveCommandPatterns ?? []);
+          : destructiveCommandRequest(request, tools.destructiveCommandPatterns ?? [], context);
       const destructivePolicy = tools.destructiveCommands ?? "ask";
       if (destructive !== undefined && destructivePolicy === "deny") {
         return { ruling: "denied", reason: `tools.destructiveCommands=deny: ${destructive}` };
