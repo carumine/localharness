@@ -1951,10 +1951,13 @@ Two design choices follow the transparency rules of Article 50:
   `compositeWithTrainedAlgorithmicMedia` for an edit of a picture you
   attached), a `Comment` text chunk reading `AI-generated image` and
   `Software: LocalHarness`; the conversation shows an *AI-generated* label
-  beside it. A picture that cannot be marked is refused, not stored. This is
-  unsigned metadata, not a watermark or a C2PA credential: re-encoding, a
-  screenshot or a metadata stripper removes it, and it is not by itself the
-  robust marking Article 50(2) asks of providers of generative systems.
+  beside it. A picture that cannot be marked is refused, not stored, and an
+  edit started only from pictures that already carry the mark stays
+  `trainedAlgorithmicMedia`: redrawing pixels that were already synthetic does
+  not make a composite. This is unsigned metadata, not a watermark or a C2PA
+  credential: re-encoding, a screenshot or a metadata stripper removes it, and
+  it is not by itself the robust marking Article 50(2) asks of providers of
+  generative systems.
 
 What you do with the output is yours. If you use LocalHarness in a professional
 capacity, you are the deployer: a picture or audio clip that resembles real

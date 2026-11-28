@@ -709,6 +709,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Fixed
+- **An edit of an already-generated picture is declared generated, not
+  composite.** "Edit again" on a picture the web host drew — or an attachment
+  that already carries the IPTC `trainedAlgorithmicMedia` mark — wrote
+  `compositeWithTrainedAlgorithmicMedia`, although no photograph entered the
+  result. The host now reads the mark from the attachment's XMP (a PNG iTXt or
+  tEXt chunk, a JPEG APP1 segment, no new dependency) and keeps
+  `trainedAlgorithmicMedia` when every attachment is already model-made; a
+  photograph among them still gives the composite label.
 - **Browser tools on a real Angular + PrimeNG page.** A click on an element
   below the first screen no longer reads as covered (the hit test now uses
   document coordinates); a visually hidden control (the PrimeNG MultiSelect

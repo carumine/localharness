@@ -261,12 +261,38 @@ export function pictureFrom(body: string): { png: Buffer; size: ImageSize } | un
 /**
  * IPTC digital source types: the vocabulary C2PA, Google and Meta read to tell
  * a picture made by a model from a photograph. A new picture was made by the
- * model; an edit started from someone's picture and was redrawn by it.
+ * model; an edit started from a picture that was not itself model-made and was
+ * redrawn by it. An edit started only from pictures the model already made is
+ * still a generated picture, not a composite: `isMarkedAiGenerated` is what
+ * tells the two cases apart.
  */
 export const DIGITAL_SOURCE_TYPE = {
   generated: "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
   edited: "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",
 } as const;
+
+/**
+ * Whether an attached picture already declares itself model-made.
+ *
+ * "Edit again" on a picture this host drew, or a picture that arrived with
+ * someone else's provenance metadata, does not start from a photograph: the
+ * pixels the model redraws are already synthetic, so the result is synthetic
+ * all the way down and the honest label is `trainedAlgorithmicMedia`, not the
+ * composite one.
+ *
+ * The check is a case-sensitive search for the generated URL in the file's
+ * bytes. Both formats carry their XMP uncompressed — PNG in an iTXt or tEXt
+ * chunk, JPEG in an APP1 segment — so the URL sits there as plain bytes and no
+ * XML parser or new dependency is needed. The composite URL cannot collide
+ * with this one: it reads `compositeWithTrainedAlgorithmicMedia`, with a
+ * capital T where this one has a lowercase t, so a picture marked as an edit
+ * is not mistaken for a generated one. XMP that is compressed (a zTXt chunk)
+ * is not seen, which leaves the edit label: the reading that never claims more
+ * than it knows.
+ */
+export function isMarkedAiGenerated(image: SourceImage): boolean {
+  return image.bytes.includes(Buffer.from(DIGITAL_SOURCE_TYPE.generated, "ascii"));
+}
 
 /** The plain-text label written beside the XMP, for readers that show only text chunks. */
 export const AI_GENERATED_LABEL = "AI-generated image";
@@ -391,7 +417,10 @@ export async function imageServiceHealthy(
  *
  * With pictures to start from this is an edit, and the size asked for follows
  * the first of them; with none it is a new picture at the default size. The
- * timeout is the profile's and is enforced here rather than left to the socket,
+ * declaration written into the result follows the attachments, not the route:
+ * composite only when at least one of them is not already marked as
+ * model-made (`isMarkedAiGenerated`). The timeout is the profile's and is
+ * enforced here rather than left to the socket,
  * and the caller's signal is honoured alongside it: Stop in the page must reach
  * a request that is otherwise half a minute from answering.
  */
@@ -435,7 +464,11 @@ export async function requestPicture(
   }
   const picture = pictureFrom(await response.text());
   if (!picture) throw new Error("image service returned no picture");
-  const marked = markAiGenerated(picture.png, request.images.length > 0 ? "edited" : "generated");
+  // The composite label is for an edit that started from something not made by
+  // a model. Redrawing only pictures that already carry the generated mark —
+  // "Edit again" — is still a picture made end to end by the model.
+  const fromPhotograph = request.images.some((image) => !isMarkedAiGenerated(image));
+  const marked = markAiGenerated(picture.png, fromPhotograph ? "edited" : "generated");
   if (!marked) throw new Error("image service returned a picture that could not be marked");
   return { png: marked, size: picture.size };
 }

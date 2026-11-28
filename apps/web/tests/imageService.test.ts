@@ -18,6 +18,7 @@ import {
   AI_GENERATED_LABEL,
   DIGITAL_SOURCE_TYPE,
   MAX_RESULT_BYTES,
+  isMarkedAiGenerated,
   markAiGenerated,
   imageServiceHealthy,
   imageSize,
@@ -54,6 +55,21 @@ function jpeg(width: number, height: number): Buffer {
   sof.writeUInt16BE(height, 5);
   sof.writeUInt16BE(width, 7);
   return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, dht, sof]);
+}
+
+/** A JPEG carrying an XMP APP1 segment, as Adobe tools and ExifTool write one. */
+function jpegWithXmp(sourceType: string): Buffer {
+  const payload = Buffer.from(
+    `http://ns.adobe.com/xap/1.0/\u0000<x:xmpmeta><rdf:Description ` +
+      `Iptc4xmpExt:DigitalSourceType="${sourceType}"/></rdf:Description></x:xmpmeta>`,
+    "latin1",
+  );
+  const app1 = Buffer.alloc(4 + payload.length);
+  app1[0] = 0xff;
+  app1[1] = 0xe1;
+  app1.writeUInt16BE(payload.length + 2, 2);
+  payload.copy(app1, 4);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), app1, jpeg(64, 64).subarray(2)]);
 }
 
 
@@ -279,6 +295,30 @@ describe("marking a picture as made by a model (EU AI Act, Article 50(2))", () =
   });
 });
 
+describe("recognising a picture that already declares itself model-made", () => {
+  it("reads the mark back from a PNG this host marked", () => {
+    const again = sourceImage(dataUrl(markAiGenerated(fullPng(64, 64), "generated")!))!;
+    expect(isMarkedAiGenerated(again)).toBe(true);
+  });
+
+  it("does not mistake the composite label for the generated one", () => {
+    const edited = sourceImage(dataUrl(markAiGenerated(fullPng(64, 64), "edited")!))!;
+    expect(isMarkedAiGenerated(edited)).toBe(false);
+  });
+
+  it("reads the mark from a JPEG's APP1 XMP segment", () => {
+    const marked = sourceImage(dataUrl(jpegWithXmp(DIGITAL_SOURCE_TYPE.generated), "image/jpeg"))!;
+    expect(isMarkedAiGenerated(marked)).toBe(true);
+    const composite = sourceImage(dataUrl(jpegWithXmp(DIGITAL_SOURCE_TYPE.edited), "image/jpeg"))!;
+    expect(isMarkedAiGenerated(composite)).toBe(false);
+  });
+
+  it("says no for an ordinary photograph", () => {
+    expect(isMarkedAiGenerated(sourceImage(dataUrl(png(64, 64)))!)).toBe(false);
+    expect(isMarkedAiGenerated(sourceImage(dataUrl(jpeg(64, 64), "image/jpeg"))!)).toBe(false);
+  });
+});
+
 describe("a request to the service", () => {
   const service = { apiBase: "http://images.test", timeoutMs: 5_000 };
   const answer = () =>
@@ -311,6 +351,27 @@ describe("a request to the service", () => {
     const body = Buffer.from(init.body as Uint8Array).toString("latin1");
     expect(body).toContain("1216x832");
     expect(body).toContain("add a cat");
+  });
+
+  it("marks an edit of an already-generated picture as generated, not composite", async () => {
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => answer());
+    vi.stubGlobal("fetch", fetched);
+    // "Edit again": the attachment is a picture this host drew and marked.
+    const again = sourceImage(dataUrl(markAiGenerated(fullPng(1216, 832), "generated")!))!;
+    const picture = await requestPicture(service, { prompt: "make it night", images: [again] });
+    expect(fetched.mock.calls[0]![0]).toBe("http://images.test/v1/images/edits");
+    const marked = picture.png.toString("utf8");
+    expect(marked).toContain(DIGITAL_SOURCE_TYPE.generated);
+    expect(marked).not.toContain(DIGITAL_SOURCE_TYPE.edited);
+  });
+
+  it("marks a mixed edit — a photograph and a generated picture — as composite", async () => {
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => answer());
+    vi.stubGlobal("fetch", fetched);
+    const photo = sourceImage(dataUrl(jpeg(1024, 768), "image/jpeg"))!;
+    const generated = sourceImage(dataUrl(markAiGenerated(fullPng(64, 64), "generated")!))!;
+    const picture = await requestPicture(service, { prompt: "blend them", images: [generated, photo] });
+    expect(picture.png.toString("utf8")).toContain(DIGITAL_SOURCE_TYPE.edited);
   });
 
   it("fails on an error status, and on a 200 that carries no picture", async () => {
