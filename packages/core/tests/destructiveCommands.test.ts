@@ -89,6 +89,27 @@ describe("which command lines are destructive", () => {
     });
   }
 
+  it("lets scratch space below the temporary directory go without a question", () => {
+    const scratch = [
+      'TMP=$(mktemp -d); firefox --headless --profile "$TMP" --screenshot /tmp/a.png; rm -rf "$TMP"',
+      'P=$(mktemp -d /tmp/ff-XXXX) && run "$P" && rm -rf "$P"',
+      "rm -rf /tmp/ffprof; mkdir -p /tmp/ffprof",
+      "rm -f /tmp/stampa-400.png /var/tmp/build.log",
+      'rm -rf "$TMPDIR/cache"',
+    ];
+    for (const line of scratch) expect(destructiveCommandLine(line), line).toBeUndefined();
+    const notScratch = [
+      "rm -rf /tmp",
+      "rm -rf /tmp/",
+      "rm -rf /tmp/*",
+      "rm -rf /tmp/../home/user/models",
+      "rm -rf /tmp/x models/qwen",
+      'rm -rf "$TMP"',
+      'TMP=$(mktemp -d); TMP=$HOME/models; rm -rf "$TMP"',
+    ];
+    for (const line of notScratch) expect(destructiveCommandLine(line), line).toBeDefined();
+  });
+
   it("adds the profile's own patterns, without regard to case", () => {
     expect(destructiveCommandLine("terraform destroy -auto-approve", ["Terraform Destroy"])).toBe(
       'matches tools.destructiveCommandPatterns "Terraform Destroy"',

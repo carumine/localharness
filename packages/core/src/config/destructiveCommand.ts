@@ -88,6 +88,41 @@ const OUTSIDE_WORKSPACE = /^(~|[\\/]|[A-Za-z]:)|(^|[\\/])\.\.([\\/]|$)/;
 /** PowerShell's -Recurse and -Force, in any unambiguous abbreviation. */
 const POWERSHELL_RECURSE_OR_FORCE = /^-(r|re|rec|recu|recur|recurs|recurse|fo|for|forc|force)$/i;
 
+/**
+ * Scratch space that a command may empty without a question: something below
+ * /tmp, /var/tmp or $TMPDIR (never the directory itself, a whole-directory glob
+ * or a path that climbs out with ..), or a variable the same command line filled
+ * from mktemp. A Firefox profile made with `mktemp -d` and removed after the
+ * screenshot is not the model directory the rule exists for.
+ */
+const SCRATCH_ROOT = /^(\/tmp|\/var\/tmp|\$TMPDIR|\$\{TMPDIR\})\/(.+)$/;
+
+function isScratchTarget(argument: string, mktempVariables: ReadonlySet<string>): boolean {
+  if (/(^|[\\/])\.\.([\\/]|$)/.test(argument)) return false;
+  const root = SCRATCH_ROOT.exec(argument);
+  if (root !== null) {
+    const first = root[2]!.split("/")[0]!;
+    return first !== "" && /[^*?[\]]/.test(first);
+  }
+  const variable = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(\/.*)?$/.exec(argument);
+  return variable !== null && mktempVariables.has(variable[1]!);
+}
+
+/** Variables the command line assigns from mktemp: `TMP=$(mktemp -d)`. */
+function mktempVariables(commandLine: string): Set<string> {
+  const names = new Set<string>();
+  for (const match of commandLine.matchAll(/(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=["']?\$\(\s*mktemp\b[^)]*\)/g)) {
+    names.add(match[1]!);
+  }
+  // A variable assigned anything else as well might point anywhere by the time rm runs.
+  for (const name of [...names]) {
+    const assignments = commandLine.match(new RegExp(`(?:^|[\\s;&|(])${name}=`, "g")) ?? [];
+    const fromMktemp = commandLine.match(new RegExp(`(?:^|[\\s;&|(])${name}=["']?\\$\\(\\s*mktemp\\b`, "g")) ?? [];
+    if (assignments.length !== fromMktemp.length) names.delete(name);
+  }
+  return names;
+}
+
 function unquote(token: string): string {
   return token.replace(/^["']+|["']+$/g, "");
 }
@@ -137,7 +172,7 @@ function shortFlagsInclude(argument: string, letters: RegExp): boolean {
 }
 
 /** What one command destroys, or undefined. */
-function destructiveCommand(tokens: readonly string[]): string | undefined {
+function destructiveCommand(tokens: readonly string[], scratch: ReadonlySet<string> = new Set()): string | undefined {
   const [first, ...args] = tokens;
   if (first === undefined) return undefined;
   const name = programName(first);
@@ -147,6 +182,8 @@ function destructiveCommand(tokens: readonly string[]): string | undefined {
 
   switch (name) {
     case "rm": {
+      const targets = args.filter((argument) => !argument.startsWith("-"));
+      if (targets.length > 0 && targets.every((target) => isScratchTarget(target, scratch))) return undefined;
       if (
         args.some(
           (argument) =>
@@ -222,8 +259,9 @@ export function destructiveCommandLine(
   extraPatterns: readonly string[] = [],
 ): string | undefined {
   if (typeof commandLine !== "string" || commandLine.trim() === "") return undefined;
+  const scratch = mktempVariables(commandLine);
   for (const segment of commandLine.split(SEPARATORS)) {
-    const reason = destructiveCommand(commandTokens(segment));
+    const reason = destructiveCommand(commandTokens(segment), scratch);
     if (reason !== undefined) return reason;
   }
   const lowered = commandLine.toLowerCase();
