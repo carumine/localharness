@@ -1733,7 +1733,7 @@ A profile accepts the sections below.
 |---|---|---|
 | `fileWritesPolicy` | `ask` | `ask` · `allow` · `deny` |
 | `terminalPolicy` | `ask` | `ask` · `allow` · `deny` |
-| `destructiveCommands` | `ask` | `rm -r`/`-f`, removal outside the workspace, `git reset --hard`, `git clean -f`, `find -delete`, `dd of=`, `truncate`, `mkfs`…: confirmed even when the terminal is allowed (`allow` · `deny`) |
+| `destructiveCommands` | `ask` | `rm -r` of a directory no build recreates, `xargs rm`, removal outside the workspace, `git reset --hard`, `git clean -f`, `find -delete`, `dd of=`, `truncate`, `mkfs`…: confirmed even when the terminal is allowed (`allow` · `deny`) |
 | `destructiveCommandPatterns` | none | more command text treated as destructive (`kubectl delete`) |
 | `mcpPolicy` | `ask` | `ask` · `allow` · `deny` |
 | `mcpReadOnlyPolicy` | follows `mcpPolicy` | MCP tools whose server declares `readOnlyHint`; VS Code's Allow sets it to `allow` |

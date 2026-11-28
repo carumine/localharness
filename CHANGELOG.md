@@ -473,6 +473,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   menu bar hidden behind Alt, and clipboard writes allowed for the copy buttons.
 
 ### Changed
+- **Fewer questions for harmless removals.** Under an allowed terminal `rm` of
+  single files in the workspace, of directories a build recreates (`node_modules`,
+  `dist`, `build`, `__pycache__`, `target`, `.cache`, `coverage`…) and of scratch
+  space below `/tmp`, `/var/tmp`, `$TMPDIR` or a `mktemp` variable no longer asks.
+  Recursive removal of anything else, `xargs rm` and removal outside the
+  workspace still do.
 - **Destructive command lines are confirmed even when the terminal is
   allowed.** Under `terminalPolicy: allow` or VS Code's Allow ("Approve for
   me"), `rm -r`/`-f`, removal of a path outside the workspace, `git reset

@@ -53,9 +53,12 @@ Keep these boundaries in mind:
   code from the selected workspace;
 - with the terminal allowed — `terminalPolicy: allow`, or a session mode such
   as VS Code's Allow ("Approve for me") — a command line that destroys what
-  cannot be brought back is still confirmed: recursive or forced removal
-  (`rm -r`/`-f`, `Remove-Item -Recurse`/`-Force`, `rd /s`, `del /q`), removal
-  of a path outside the working directory (`~`, absolute, `..`), `git reset
+  cannot be brought back is still confirmed: recursive removal of a directory
+  that no build recreates (`rm -r`, `Remove-Item -Recurse`/`-Force`, `rd /s`,
+  `del /q`; `node_modules`, `dist`, `build`, `__pycache__` and the like go
+  without a question, as do single files in the workspace and scratch space
+  below the temporary directory), `rm` of names read from input (`xargs rm`),
+  removal of a path outside the working directory (`~`, absolute, `..`), `git reset
   --hard`, `git clean -f`, `find -delete` or `-exec rm`, `dd of=`, `truncate`,
   `mkfs` and the partition and wipe tools, plus the profile's
   `tools.destructiveCommandPatterns`. `tools.destructiveCommands` is `ask` by

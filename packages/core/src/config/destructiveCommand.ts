@@ -108,6 +108,22 @@ function isScratchTarget(argument: string, mktempVariables: ReadonlySet<string>)
   return variable !== null && mktempVariables.has(variable[1]!);
 }
 
+/**
+ * Directories a build, a test run or an install recreates: removing them is how
+ * a clean rebuild starts, not a loss. Matched on the last path segment, inside
+ * the workspace only, with no glob and no `..`.
+ */
+const REGENERABLE = new Set([
+  "node_modules", "dist", "build", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "target",
+  ".cache", "coverage", ".next", ".turbo", ".parcel-cache", ".vite", "out-tsc",
+]);
+
+function isRegenerable(target: string): boolean {
+  if (/[*?[\]]/.test(target) || /(^|[\\/])\.\.([\\/]|$)/.test(target)) return false;
+  const last = target.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+  return REGENERABLE.has(last);
+}
+
 /** Variables the command line assigns from mktemp: `TMP=$(mktemp -d)`. */
 function mktempVariables(commandLine: string): Set<string> {
   const names = new Set<string>();
@@ -184,19 +200,20 @@ function destructiveCommand(tokens: readonly string[], scratch: ReadonlySet<stri
     case "rm": {
       const targets = args.filter((argument) => !argument.startsWith("-"));
       if (targets.length > 0 && targets.every((target) => isScratchTarget(target, scratch))) return undefined;
-      if (
-        args.some(
-          (argument) =>
-            shortFlagsInclude(argument, /[rRf]/) ||
-            argument === "--recursive" ||
-            argument === "--force" ||
-            argument === "--no-preserve-root" ||
-            POWERSHELL_RECURSE_OR_FORCE.test(argument),
-        )
-      ) {
-        return "recursive or forced removal (rm -r/-f)";
-      }
-      return outside === undefined ? undefined : `removal outside the workspace (rm ${outside})`;
+      if (args.includes("--no-preserve-root")) return "recursive or forced removal (rm -r/-f)";
+      const outsideTarget = targets.find((target) => OUTSIDE_WORKSPACE.test(target) && !isScratchTarget(target, scratch));
+      if (outsideTarget !== undefined) return `removal outside the workspace (rm ${outsideTarget})`;
+      const recursive = args.some(
+        (argument) =>
+          shortFlagsInclude(argument, /[rR]/) || argument === "--recursive" || /^-(r|re|rec|recu|recur|recurs|recurse)$/i.test(argument),
+      );
+      // No target on the line: the names come from xargs or a pipe, so nobody has read them.
+      if (targets.length === 0) return "removal of names read from input (xargs rm)";
+      // Files in the workspace, forced or not, are one file at a time and mostly in git: no question.
+      if (!recursive) return undefined;
+      // A tree goes without a question only when every target is one a build or an install makes again.
+      if (targets.length > 0 && targets.every(isRegenerable)) return undefined;
+      return "recursive or forced removal (rm -r/-f)";
     }
     case "unlink":
     case "rmdir":

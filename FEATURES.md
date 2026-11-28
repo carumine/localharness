@@ -124,7 +124,9 @@ a refusal is answered as a refusal, not as a malformed call.
   `sensitiveFiles`, `sshPolicy`, `destructiveCommands`, `destructiveCommandPatterns`,
   `backgroundProcesses`, `shell`, `commandTimeouts`.
 - **Destructive command lines are confirmed under an allowed terminal**
-  (`tools.destructiveCommands`, default `ask`): recursive or forced removal,
+  (`tools.destructiveCommands`, default `ask`): recursive removal of a
+  directory no build recreates (single files, `node_modules`/`dist`/`build`-like
+  directories and temporary scratch space go without a question), `xargs rm`,
   removal outside the workspace, `git reset --hard`, `git clean -f`,
   `find -delete`, `dd of=`, `truncate`, `mkfs` and the disk tools, plus
   `destructiveCommandPatterns`. Not a session mode: "Approve for me" asks too.

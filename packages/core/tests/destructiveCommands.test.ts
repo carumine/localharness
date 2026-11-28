@@ -29,10 +29,12 @@ const rule = async (tools: Record<string, unknown>, command: string): Promise<Po
 describe("which command lines are destructive", () => {
   const destructive = [
     "rm -rf models/qwen/Q8_0",
-    "rm -r build",
-    "rm -f package-lock.json",
-    "rm -Rf dist",
     "rm --recursive out",
+    "rm -rf src",
+    "rm -rf .",
+    "rm -rf *",
+    "rm -rf build/../src",
+    "rm -f ~/notes.txt",
     "rm ~/notes.txt",
     "rm /etc/hosts",
     "rm ../sibling/file",
@@ -67,6 +69,11 @@ describe("which command lines are destructive", () => {
 
   const ordinary = [
     "rm notes.txt",
+    "rm -f package-lock.json",
+    "rm -f a.png b.png",
+    "rm -r build",
+    "rm -Rf dist node_modules",
+    "rm -rf apps/web/dist packages/core/__pycache__/",
     "rm src/old.ts src/older.ts",
     "rmdir empty-dir",
     "ls -la",
