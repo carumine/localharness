@@ -1,6 +1,8 @@
 # Weekly dependency updates, grouped so a week's bumps arrive as one pull
-# request per ecosystem instead of a dozen. Security updates are not governed
-# here: GitHub opens those as soon as an advisory lands.
+# request per ecosystem instead of a dozen. npm major versions are not
+# proposed: they change APIs (TypeScript, Electron, undici, happy-dom) and are
+# upgraded by hand, one at a time, with the tests. Advisories still show under
+# Security -> Dependabot alerts.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -14,6 +16,10 @@ updates:
     groups:
       npm-dependencies:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
