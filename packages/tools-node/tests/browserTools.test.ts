@@ -51,7 +51,7 @@ function casesPage(): FakePage {
   add(el(4, "textbox", "Search", { tag: "input", value: "" }));
   add(
     el(5, "button", "Covered", {
-      coveredUntil: Date.now() + 500,
+      coveredForMs: 500,
       onClick: () => {
         add(el(50, "status", "covered clicked"));
       },

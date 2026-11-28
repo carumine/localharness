@@ -41,6 +41,12 @@ export interface FakeNode {
   multiple?: boolean;
   /** Something lies on top of this node until the given epoch ms. */
   coveredUntil?: number;
+  /**
+   * Something lies on top of this node for this many ms from the first hit test
+   * that lands on it: relative to the click, so a slow runner that spends time
+   * on earlier tests does not find the cover already gone.
+   */
+  coveredForMs?: number;
   coverDescription?: string;
   /** A click on this button opens the file chooser of that input. */
   opensChooserFor?: number;
@@ -309,10 +315,12 @@ export class ScriptedCdpBrowser {
       case "DOM.getNodeForLocation": {
         const x = Number(params.x) - this.scroll.x;
         const y = Number(params.y) - this.scroll.y;
-        const covered = this.all().find(
-          (node) => node.coveredUntil !== undefined && node.coveredUntil > Date.now() && node.box &&
-            x >= node.box.x && x <= node.box.x + node.box.width && y >= node.box.y && y <= node.box.y + node.box.height,
-        );
+        const inside = (node: FakeNode) =>
+          node.box !== undefined && x >= node.box.x && x <= node.box.x + node.box.width && y >= node.box.y && y <= node.box.y + node.box.height;
+        for (const node of this.all()) {
+          if (node.coveredForMs !== undefined && node.coveredUntil === undefined && inside(node)) node.coveredUntil = Date.now() + node.coveredForMs;
+        }
+        const covered = this.all().find((node) => node.coveredUntil !== undefined && node.coveredUntil > Date.now() && inside(node));
         if (covered) return { backendNodeId: 9999 };
         const hit = this.nodeAt(x, y);
         return hit ? { backendNodeId: hit.id } : new Error("No node found at given location");
