@@ -203,7 +203,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Anthropic TypeScript SDK (`@anthropic-ai/sdk`) 1.8.0
+## Anthropic TypeScript SDK (`@anthropic-ai/sdk`) 1.12.0
 
 The client of the Anthropic-compatible provider, bundled into every artifact
 together with the dependencies listed below. It includes a vendored
