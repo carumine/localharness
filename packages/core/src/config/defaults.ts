@@ -120,4 +120,12 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
 };
 
 /** Profile selected when the document names none and no override is given. */
-export const DEFAULT_PROFILE_NAME = "long64k";
+export const DEFAULT_PROFILE_NAME = "default";
+
+/**
+ * Name of the built-in default profile before it was renamed to "default".
+ * Configs written back then may still carry it, as `defaultProfile` or as the
+ * profile's own name; `resolveProfile` keeps honoring it so those files select
+ * exactly what they selected before the rename.
+ */
+export const LEGACY_DEFAULT_PROFILE_NAME = "long64k";

@@ -13,6 +13,7 @@
 import {
   DEFAULT_CONFIG,
   DEFAULT_PROFILE_NAME,
+  LEGACY_DEFAULT_PROFILE_NAME,
 } from "./defaults.js";
 import {
   ConfigError,
@@ -294,21 +295,27 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
  * profiles later would surprise the user with a weaker policy.
  *
  * Selection order: explicit `profileName` (e.g. LOCALHARNESS_PROFILE), then the
- * document's `defaultProfile`, then "long64k". A missing document yields the
+ * document's `defaultProfile`, then "default". A missing document yields the
  * built-in defaults; requesting a named profile against a missing document is
  * an error, because the user expressed an expectation the host cannot honor.
  *
  * The same asymmetry governs a name that is missing from a document that does
  * define profiles: an explicit request fails, while a stale `defaultProfile`
- * or an absent "long64k" falls back to the first profile listed and reports it
- * in `fallbackFrom`.
+ * or an absent "default" falls back to the first profile listed and reports it
+ * in `fallbackFrom`. An implicit selection honors the pre-rename built-in name
+ * "long64k" before that fallback, so configs written back then keep picking
+ * the profile they picked before.
  */
 export function resolveProfile(
   raw: unknown,
   profileName?: string,
 ): ResolvedProfile {
   if (raw === undefined || raw === null) {
-    if (profileName !== undefined && profileName !== DEFAULT_PROFILE_NAME) {
+    // The pre-rename built-in name is accepted here too: a host or shell
+    // still exporting LOCALHARNESS_PROFILE=long64k gets the built-in defaults,
+    // exactly as it did before the rename.
+    if (profileName !== undefined && profileName !== DEFAULT_PROFILE_NAME
+      && profileName !== LEGACY_DEFAULT_PROFILE_NAME) {
       throw new ConfigError(
         `profile "${profileName}" requested but no config file defines profiles`,
       );
@@ -381,11 +388,22 @@ export function resolveProfile(
   const config = validated.get(selected);
   if (config !== undefined) return withHost({ name: selected, config });
 
+  // An implicit selection of the built-in name honors its pre-rename form:
+  // a document written while the default profile was called "long64k" keeps
+  // selecting the profile it selected then. "default" itself wins whenever the
+  // document defines both, and an explicit request is never substituted.
+  if (profileName === undefined && defaultProfile === undefined) {
+    const legacy = validated.get(LEGACY_DEFAULT_PROFILE_NAME);
+    if (legacy !== undefined) {
+      return withHost({ name: LEGACY_DEFAULT_PROFILE_NAME, config: legacy });
+    }
+  }
+
   // An EXPLICIT request for a name that does not exist stays an error: the
   // caller stated an expectation, and quietly running something else would
   // answer a question nobody asked. The implicit paths are different. Renaming
   // a profile and forgetting `defaultProfile` — or having no profile called
-  // "long64k" at all — used to make every host refuse to start over a name
+  // "default" at all — used to make every host refuse to start over a name
   // that only picks which of the listed profiles is first. There the document
   // itself is the evidence of what the user wanted: some profile, and these
   // are the ones they wrote.

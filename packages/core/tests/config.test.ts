@@ -931,14 +931,14 @@ describe("validateConfig", () => {
 
 describe("resolveProfile", () => {
   const twoProfiles = {
-    defaultProfile: "long64k",
+    defaultProfile: "default",
     profiles: {
-      long64k: { model: { apiBase: "http://127.0.0.1:8080/v1" } },
+      default: { model: { apiBase: "http://127.0.0.1:8080/v1" } },
       short8k: { model: { apiBase: "http://127.0.0.1:9090/v1" } },
     },
   };
 
-  it("returns built-in defaults under 'long64k' when no document exists", () => {
+  it("returns built-in defaults under 'default' when no document exists", () => {
     const resolved = resolveProfile(undefined);
     expect(resolved.name).toBe(DEFAULT_PROFILE_NAME);
     expect(resolved.config).toEqual(DEFAULT_CONFIG);
@@ -954,7 +954,7 @@ describe("resolveProfile", () => {
 
   it("selects the document's defaultProfile", () => {
     const resolved = resolveProfile(twoProfiles);
-    expect(resolved.name).toBe("long64k");
+    expect(resolved.name).toBe("default");
     expect(resolved.config.model.apiBase).toBe("http://127.0.0.1:8080/v1");
   });
 
@@ -964,15 +964,43 @@ describe("resolveProfile", () => {
     expect(resolved.config.model.apiBase).toBe("http://127.0.0.1:9090/v1");
   });
 
-  it("falls back to 'long64k' when defaultProfile is omitted", () => {
+  it("falls back to 'default' when defaultProfile is omitted", () => {
     expect(resolveProfile({ profiles: twoProfiles.profiles }).name).toBe(
-      "long64k",
+      "default",
     );
+  });
+
+  // Configs written while the built-in default was still called "long64k"
+  // must keep selecting the profile they selected before the rename.
+  it("honors the legacy built-in name when the document names no default", () => {
+    const resolved = resolveProfile({
+      profiles: {
+        long64k: { model: { apiBase: "http://127.0.0.1:8080/v1" } },
+        short8k: { model: { apiBase: "http://127.0.0.1:9090/v1" } },
+      },
+    });
+    expect(resolved.name).toBe("long64k");
+    expect(resolved.config.model.apiBase).toBe("http://127.0.0.1:8080/v1");
+    expect(resolved.fallbackFrom).toBeUndefined();
+  });
+
+  it("prefers 'default' over a legacy 'long64k' profile when both exist", () => {
+    const resolved = resolveProfile({
+      profiles: {
+        long64k: { model: { apiBase: "http://127.0.0.1:8080/v1" } },
+        default: { model: { apiBase: "http://127.0.0.1:9090/v1" } },
+      },
+    });
+    expect(resolved.name).toBe("default");
+  });
+
+  it("accepts the legacy built-in name with no document at all", () => {
+    expect(resolveProfile(undefined, "long64k").config).toEqual(DEFAULT_CONFIG);
   });
 
   it("fails loudly when the selected profile does not exist", () => {
     expect(() => resolveProfile(twoProfiles, "nope")).toThrow(
-      /profile "nope" not found \(available: long64k, short8k\)/,
+      /profile "nope" not found \(available: default, short8k\)/,
     );
   });
 
@@ -983,11 +1011,11 @@ describe("resolveProfile", () => {
       defaultProfile: "renamed-away",
       profiles: twoProfiles.profiles,
     });
-    expect(resolved.name).toBe("long64k");
+    expect(resolved.name).toBe("default");
     expect(resolved.fallbackFrom).toBe("renamed-away");
   });
 
-  it("falls back to the first profile when no profile is called 'long64k'", () => {
+  it("falls back to the first profile when no profile is called 'default'", () => {
     const resolved = resolveProfile({
       profiles: {
         "qwen3.6-35B-A3B": { model: { apiBase: "http://127.0.0.1:8080/v1" } },
@@ -1009,9 +1037,9 @@ describe("resolveProfile", () => {
   it("validates every profile, not just the selected one", () => {
     expect(() =>
       resolveProfile({
-        defaultProfile: "long64k",
+        defaultProfile: "default",
         profiles: {
-          long64k: {},
+          default: {},
           broken: { tools: { fileWritesPolicy: "yolo" } },
         },
       }),
@@ -1038,7 +1066,7 @@ describe("resolveProfile", () => {
   });
 
   it("treats an empty profile body as all defaults", () => {
-    const resolved = resolveProfile({ profiles: { long64k: null } });
+    const resolved = resolveProfile({ profiles: { default: null } });
     expect(resolved.config).toEqual(DEFAULT_CONFIG);
   });
 });

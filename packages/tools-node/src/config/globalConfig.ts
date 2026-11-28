@@ -1,7 +1,7 @@
 /**
  * Global configuration loader: one `~/.localharness/config.yaml` for every
  * workspace, Continue-style. The file defines named profiles; the host picks
- * one via LOCALHARNESS_PROFILE or the document's `defaultProfile` ("long64k").
+ * one via LOCALHARNESS_PROFILE or the document's `defaultProfile` ("default").
  *
  * Validation lives in @localharness/core (`resolveProfile`); this module owns
  * only what core must not: the filesystem read and the YAML parse. A missing

@@ -7,7 +7,7 @@ import {
 } from "../src/chat/commands.js";
 
 const PROFILES: ProfileChoice[] = [
-  { name: "long64k", model: "local-model", location: "local" },
+  { name: "default", model: "local-model", location: "local" },
   { name: "qwen-cloud", model: "qwen-max", location: "remote" },
 ];
 
@@ -172,17 +172,17 @@ describe("parseSessionInput", () => {
 
 describe("resolveNamedTarget", () => {
   it("accepts an exact name and lists the options for a wrong one", () => {
-    expect(resolveNamedTarget(PROFILES, "qwen-cloud", "long64k")).toEqual({
+    expect(resolveNamedTarget(PROFILES, "qwen-cloud", "default")).toEqual({
       ok: true,
       name: "qwen-cloud",
     });
-    const target = resolveNamedTarget(PROFILES, "qwen", "long64k");
+    const target = resolveNamedTarget(PROFILES, "qwen", "default");
     expect(target.ok === false && target.reason).toMatch(
-      /unknown profile "qwen".*long64k, qwen-cloud/,
+      /unknown profile "qwen".*default, qwen-cloud/,
     );
-    expect(resolveNamedTarget(PROFILES, "long64k", "long64k")).toEqual({
+    expect(resolveNamedTarget(PROFILES, "default", "default")).toEqual({
       ok: false,
-      reason: 'already on profile "long64k"',
+      reason: 'already on profile "default"',
     });
   });
 });
@@ -194,7 +194,7 @@ describe("renderProfileList", () => {
     // already written in the user's config, and repeating them here made this
     // a second place to keep aligned.
     expect(renderProfileList(PROFILES, "qwen-cloud")).toBe(
-      "  long64k\n* qwen-cloud",
+      "  default\n* qwen-cloud",
     );
   });
 });

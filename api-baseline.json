@@ -47,6 +47,7 @@
       "DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES",
       "DEFAULT_WEB_CONFIG",
       "DegenerateOutputError",
+      "LEGACY_DEFAULT_PROFILE_NAME",
       "LOOPBACK_ORIGIN",
       "LocalHarnessError",
       "LoopBudget",
@@ -429,6 +430,6 @@
     "markdown": []
   },
   "bundles": {
-    "apps/vscode-extension/dist/extension.js": 2328
+    "apps/vscode-extension/dist/extension.js": 2356
   }
 }

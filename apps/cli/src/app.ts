@@ -12,7 +12,7 @@
  *   --help               print usage and exit
  * Env overrides:
  *   LOCALHARNESS_CONFIG     config file path (default ~/.localharness/config.yaml)
- *   LOCALHARNESS_PROFILE    profile name (default: defaultProfile, "long64k")
+ *   LOCALHARNESS_PROFILE    profile name (default: defaultProfile, "default")
  *   LOCALHARNESS_API_KEY    model key when the profile sets no model.apiKeyEnv
  *   LOCALHARNESS_API_BASE   wins over model.apiBase
  *   LOCALHARNESS_WORKSPACE  workspace root (default process.cwd())

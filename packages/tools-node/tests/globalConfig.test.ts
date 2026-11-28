@@ -95,9 +95,9 @@ describe("modelApiKey", () => {
 });
 
 const YAML_TWO_PROFILES = [
-  "defaultProfile: long64k",
+  "defaultProfile: default",
   "profiles:",
-  "  long64k:",
+  "  default:",
   "    model:",
   "      apiBase: http://127.0.0.1:8080/v1",
   "      temperature: 0.2",
@@ -110,7 +110,7 @@ const YAML_TWO_PROFILES = [
 describe("parseGlobalConfigText", () => {
   it("parses YAML and resolves the default profile", () => {
     const resolved = parseGlobalConfigText(YAML_TWO_PROFILES, "config.yaml");
-    expect(resolved.name).toBe("long64k");
+    expect(resolved.name).toBe("default");
     expect(resolved.config.model.apiBase).toBe("http://127.0.0.1:8080/v1");
     expect(resolved.config.model.temperature).toBe(0.2);
     // Untouched sections keep their defaults.
@@ -149,7 +149,7 @@ describe("parseGlobalConfigCatalogText", () => {
     );
     expect(catalog.active.name).toBe("short8k");
     expect(catalog.profiles.map((profile) => profile.name)).toEqual([
-      "long64k",
+      "default",
       "short8k",
     ]);
     expect(catalog.profiles[0]?.config.model.apiBase).toBe(
@@ -159,7 +159,7 @@ describe("parseGlobalConfigCatalogText", () => {
 
   it("keeps the built-in profile for an empty YAML document", () => {
     const catalog = parseGlobalConfigCatalogText("", "config.yaml");
-    expect(catalog.active.name).toBe("long64k");
+    expect(catalog.active.name).toBe("default");
     expect(catalog.profiles).toHaveLength(1);
     expect(catalog.profiles[0]?.config).toEqual(DEFAULT_CONFIG);
   });
@@ -174,7 +174,7 @@ describe("loadGlobalConfig", () => {
     const loaded = await loadGlobalConfig({ LOCALHARNESS_CONFIG: path });
     expect(loaded.source).toBe("file");
     expect(loaded.path).toBe(path);
-    expect(loaded.name).toBe("long64k");
+    expect(loaded.name).toBe("default");
 
     const overridden = await loadGlobalConfig({
       LOCALHARNESS_CONFIG: path,
@@ -189,7 +189,7 @@ describe("loadGlobalConfig", () => {
       LOCALHARNESS_CONFIG: join(dir, "missing.yaml"),
     });
     expect(loaded.source).toBe("defaults");
-    expect(loaded.name).toBe("long64k");
+    expect(loaded.name).toBe("default");
     expect(loaded.config).toEqual(DEFAULT_CONFIG);
   });
 
@@ -214,7 +214,7 @@ describe("loadGlobalConfig", () => {
     });
     expect(catalog.active.name).toBe("short8k");
     expect(catalog.profiles.map((profile) => profile.name)).toEqual([
-      "long64k",
+      "default",
       "short8k",
     ]);
     expect(catalog.profiles.every((profile) => profile.source === "file")).toBe(

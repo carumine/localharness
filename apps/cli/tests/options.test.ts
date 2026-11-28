@@ -86,7 +86,7 @@ describe("cli options", () => {
   });
 
   it("accepts the --profile=name spelling", () => {
-    expect(parseCliOptions(["--profile=long64k"]).profile).toBe("long64k");
+    expect(parseCliOptions(["--profile=default"]).profile).toBe("default");
   });
 
   it("refuses a --profile without a value instead of taking the next flag", () => {
