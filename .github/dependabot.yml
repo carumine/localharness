@@ -1,0 +1,22 @@
+# Weekly dependency updates, grouped so a week's bumps arrive as one pull
+# request per ecosystem instead of a dozen. Security updates are not governed
+# here: GitHub opens those as soon as an advisory lands.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    # A release gets a week before it is proposed: time for a malicious publish to be caught.
+    cooldown:
+      default-days: 7
+    groups:
+      npm-dependencies:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

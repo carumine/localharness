@@ -1,0 +1,875 @@
+/**
+ * Fresh-context handoff: when it fires, what the fresh context starts from,
+ * and that replay rebuilds the same history the live loop continued with.
+ */
+
+import { describe, expect, it, vi } from "vitest";
+import type {
+  ChatMessage,
+  ContextHandoffEvent,
+  GenerationMetrics,
+  RawExecution,
+  ToolAdapter,
+} from "@localharness/protocol";
+import { validateConfig } from "../src/config/validate.js";
+import {
+  ContextHandoffController,
+  HANDOFF_MARKER,
+  handoffNoteProblem,
+} from "../src/turn/contextHandoff.js";
+import { historyFromEvents } from "../src/replay.js";
+import { Transcript } from "../src/transcript.js";
+import { TurnOrchestrator, type GenerateFn } from "../src/orchestrator.js";
+
+function readAdapter(forget = vi.fn()): ToolAdapter & { forget: typeof forget } {
+  return {
+    forget,
+    spec: {
+      name: "read_file",
+      description: "test read",
+      parameters: { type: "object", properties: {} },
+      readonly: true,
+    },
+    async execute(): Promise<RawExecution> {
+      return {
+        observations: [{ timestamp: "t", message: "file text", source: "stdout" }],
+        changedPaths: [],
+      };
+    },
+    async verify() {
+      return { status: "success", details: "ok" };
+    },
+    forgetConversation: forget,
+  };
+}
+
+function call(id = "c1"): ChatMessage {
+  return {
+    role: "assistant",
+    content: "",
+    tool_calls: [
+      { id, type: "function", function: { name: "read_file", arguments: '{"path":"a.ts"}' } },
+    ],
+  };
+}
+
+interface Step {
+  message?: ChatMessage;
+  error?: Error;
+  promptTokens: number;
+}
+
+/** Scripted provider that records what each generation was sent. */
+function script(steps: Step[]): { generate: GenerateFn; sent: ChatMessage[][]; toolCounts: number[] } {
+  const sent: ChatMessage[][] = [];
+  const toolCounts: number[] = [];
+  const generate: GenerateFn = async (messages, tools) => {
+    sent.push([...messages]);
+    // the handoff request carries the same schemas, so the cached prefix holds
+    toolCounts.push(tools.length);
+    const step = steps.shift();
+    if (!step) throw new Error("script exhausted");
+    if (step.error) throw step.error;
+    const metrics: GenerationMetrics = { promptTokens: step.promptTokens, completionTokens: 0 };
+    return {
+      message: step.message!,
+      finishReason: step.message!.tool_calls ? "tool_calls" : "stop",
+      metrics,
+    };
+  };
+  return { generate, sent, toolCounts };
+}
+
+function handoffs(transcript: Transcript): ContextHandoffEvent[] {
+  return transcript.all().filter((event): event is ContextHandoffEvent => event.type === "context_handoff");
+}
+
+const text = (content: string): ChatMessage => ({ role: "assistant", content });
+
+describe("context handoff", () => {
+  it("continues the turn in a fresh context once a tool batch crosses the trigger", async () => {
+    const tool = readAdapter();
+    const { generate, sent, toolCounts } = script([
+      { message: call(), promptTokens: 85_000 },
+      { message: text("Goal: fix the bug.\nNext: re-read a.ts and patch it."), promptTokens: 86_000 },
+      { message: text("done"), promptTokens: 3_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [tool],
+      transcript,
+      systemMessage: "system rules",
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("fix the bug in a.ts");
+
+    expect(result.stopReason).toBe("completed");
+    expect(result.finalText).toBe("done");
+    // The note is asked for with tools withheld.
+    expect(toolCounts).toEqual([2, 2, 2]);
+    expect(sent[1]!.at(-1)?.content).toContain(HANDOFF_MARKER);
+    // The fresh context: the system message and one host message, nothing else.
+    const fresh = sent[2]!;
+    expect(fresh).toHaveLength(2);
+    expect(fresh[0]).toEqual({ role: "system", content: "system rules" });
+    const start = fresh[1]!.content as string;
+    expect(start.startsWith(HANDOFF_MARKER)).toBe(true);
+    expect(start).toContain("1. fix the bug in a.ts");
+    expect(start).toContain("Next: re-read a.ts and patch it.");
+    expect(start).not.toContain("file text");
+    // Adapters that point at earlier copies were told to forget them.
+    expect(tool.forget).toHaveBeenCalledTimes(1);
+
+    const [event] = handoffs(transcript);
+    expect(event).toMatchObject({
+      handoff: 1,
+      reason: "context_pressure",
+      usedTokens: 85_000,
+      contextSize: 100_000,
+      noteSource: "model",
+      message: start,
+    });
+    expect(event!.removedMessages).toBeGreaterThan(2);
+    // Replay continues from the same place the live loop did.
+    expect(historyFromEvents(transcript.all())).toEqual([
+      { role: "user", content: start },
+      { role: "assistant", content: "done" },
+    ]);
+  });
+
+  it("hands off instead of stopping when the window is already at the stop", async () => {
+    const { generate } = script([
+      { message: call(), promptTokens: 62_000 },
+      { message: text("Goal: finish."), promptTokens: 62_500 },
+      { message: text("finished"), promptTokens: 2_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 64_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    expect(handoffs(transcript)[0]?.reason).toBe("context_exhausted");
+    // The call that could not run still got an honest outcome.
+    const finished = transcript.all().find((event) => event.type === "tool_call_finished");
+    expect(finished).toMatchObject({ outcome: { status: "cancelled" } });
+  });
+
+  it("starts from the host's facts alone when the note cannot be written", async () => {
+    const overflow = Object.assign(new Error("context exceeded"), { code: "PROVIDER_CONTEXT_EXCEEDED" });
+    // Refused with the batch's results, and refused again without them.
+    const { generate, sent } = script([
+      { message: call(), promptTokens: 90_000 },
+      { error: overflow, promptTokens: 0 },
+      { error: overflow, promptTokens: 0 },
+      { message: text("ok"), promptTokens: 1_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go on");
+
+    expect(result.stopReason).toBe("completed");
+    expect(handoffs(transcript)[0]?.noteSource).toBe("host");
+    expect(sent[3]!.at(-1)?.content).toContain("could not write one");
+  });
+
+  it("changes nothing without a policy", async () => {
+    const { generate } = script([
+      { message: call(), promptTokens: 85_000 },
+      { message: text("done"), promptTokens: 86_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    expect(handoffs(transcript)).toHaveLength(0);
+  });
+
+  it("hands off before a new turn that starts past the trigger", async () => {
+    const { generate, sent, toolCounts } = script([
+      { message: text("first answer"), promptTokens: 90_000 },
+      { message: text("Goal: the second request."), promptTokens: 91_000 },
+      { message: text("second answer"), promptTokens: 2_500 },
+    ]);
+    const transcript = new Transcript();
+    const orchestrator = new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    });
+
+    expect((await orchestrator.runTurn("first request")).stopReason).toBe("completed");
+    expect(handoffs(transcript)).toHaveLength(0);
+    const second = await orchestrator.runTurn("second request");
+
+    expect(second.finalText).toBe("second answer");
+    expect(toolCounts[1]).toBe(2);
+    expect(handoffs(transcript)[0]?.reason).toBe("turn_start");
+    const start = sent[2]!.at(-1)?.content as string;
+    expect(start).toContain("1. first request");
+    expect(start).toContain("2. second request");
+  });
+
+  it("allows at most maxPerTurn handoffs in one turn", async () => {
+    const { generate } = script([
+      { message: call("c1"), promptTokens: 85_000 },
+      { message: text("Goal: go.\nNext: the second call."), promptTokens: 85_500 },
+      { message: call("c2"), promptTokens: 88_000 },
+      { message: text("done"), promptTokens: 89_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8, maxPerTurn: 1 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    expect(handoffs(transcript)).toHaveLength(1);
+  });
+
+  it("keeps the requests of an earlier handoff when a resumed chat hands off again", () => {
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 }, [
+      {
+        role: "user",
+        content: `${HANDOFF_MARKER}\nintro\n\n## The user's requests, in order\n1. the original task\n\n## Continue\ngo`,
+      },
+      { role: "user", content: "and one more thing" },
+    ]);
+    const message = controller.compose("note", { used: 80, contextSize: 100 });
+    expect(message).toContain("1. the original task");
+    expect(message).toContain("2. and one more thing");
+  });
+});
+
+// A recorded run: the first handoff carried a raw tool call as its note.
+// With tools withheld llama-server parses none, so Qwen3-Coder's
+// <tool_call><function=read_file>… came back as text and was handed to the
+// fresh context as "the next step".
+describe("a handoff note that is not a note", () => {
+  const RAW_CALL = "<tool_call>\n<function=read_file>\n<parameter=path>\na.ts\n</parameter>\n</function>\n</tool_call>";
+
+  it("tells a note from a tool call and from text with no headings", () => {
+    expect(handoffNoteProblem(RAW_CALL)).toContain("tool call");
+    expect(handoffNoteProblem("Let me read a.ts again to be sure.")).toContain("none of the headings");
+    // One stray colon is not a structure.
+    expect(handoffNoteProblem("Note: I will now read a.ts again.")).toContain("none of the headings");
+    // A model answering in the user's language translates the headings too.
+    expect(
+      handoffNoteProblem(
+        "Obiettivo: correggere il servizio.\nFatto: doc.service.ts.\nProssimi passi: lo spec.",
+      ),
+    ).toBeUndefined();
+    expect(handoffNoteProblem("Goal: fix it.\nNext: patch a.ts.")).toBeUndefined();
+    // Headings as models decorate them.
+    expect(handoffNoteProblem("**Goal:** fix it.")).toBeUndefined();
+    expect(handoffNoteProblem("## Done\n- a.ts\n\n- **Next**: run the tests")).toBeUndefined();
+  });
+
+  // Qwen3.8-Flash-Next at 160K: an older extension build still asked for
+  // the note with `tools: []`. The template dropped the
+  // tool block, the prompt differed from token 41 on, and the server read
+  // 154,583 tokens again: 304 s, then the note was abandoned.
+  it("asks for the note on the very prefix the provider holds: same messages, same schemas", async () => {
+    const requests: { messages: ChatMessage[]; tools: unknown }[] = [];
+    const steps: Step[] = [
+      { message: call(), promptTokens: 85_000 },
+      { message: text("Goal: fix the bug.\nNext: patch a.ts."), promptTokens: 86_000 },
+      { message: text("done"), promptTokens: 3_000 },
+    ];
+    const generate: GenerateFn = async (messages, tools) => {
+      requests.push(structuredClone({ messages: [...messages], tools }));
+      const step = steps.shift()!;
+      return {
+        message: step.message!,
+        finishReason: step.message!.tool_calls ? "tool_calls" : "stop",
+        metrics: { promptTokens: step.promptTokens, completionTokens: 0 },
+      };
+    };
+    await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript: new Transcript(),
+      systemMessage: "system rules",
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("fix the bug in a.ts");
+
+    const [first, note] = requests as [(typeof requests)[number], (typeof requests)[number]];
+    // The schemas are rendered before the conversation: one byte of
+    // difference there and nothing after it is reused.
+    expect(JSON.stringify(note.tools)).toBe(JSON.stringify(first.tools));
+    expect((note.tools as unknown[]).length).toBeGreaterThan(0);
+    // Everything the first request carried is still there, in place, followed
+    // by what the turn added — the call and its result — and the instruction.
+    expect(note.messages.slice(0, first.messages.length)).toEqual(first.messages);
+    expect(note.messages.slice(first.messages.length).map((message) => message.role)).toEqual([
+      "assistant",
+      "tool",
+      "user",
+    ]);
+    expect(note.messages.at(-1)?.content).toContain(HANDOFF_MARKER);
+  });
+
+  it("asks once more and uses the second answer", async () => {
+    const { generate, sent, toolCounts } = script([
+      { message: call(), promptTokens: 85_000 },
+      { message: text(RAW_CALL), promptTokens: 86_000 },
+      { message: text("Goal: fix the bug.\nNext: patch a.ts."), promptTokens: 86_200 },
+      { message: text("done"), promptTokens: 3_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("fix the bug in a.ts");
+
+    expect(result.stopReason).toBe("completed");
+    // Both attempts carry the same schemas as every generation, so the
+    // prefix stays cached; a call that comes back anyway is refused.
+    expect(toolCounts).toEqual([2, 2, 2, 2]);
+    const retry = sent[2]!.at(-1)?.content as string;
+    expect(retry).toContain("That was not a usable note: it is a tool call");
+    const start = sent[3]!.at(-1)?.content as string;
+    expect(start).toContain("Next: patch a.ts.");
+    expect(start).not.toContain("<tool_call>");
+    expect(handoffs(transcript)[0]).toMatchObject({
+      noteSource: "model",
+      noteRejected: expect.stringContaining("tool call"),
+    });
+  });
+
+  it("asks once more when the answer has no text", async () => {
+    const { generate, sent } = script([
+      { message: call(), promptTokens: 85_000 },
+      { message: text(""), promptTokens: 86_000 },
+      { message: text("Goal: fix the bug.\nNext: patch a.ts."), promptTokens: 86_200 },
+      { message: text("done"), promptTokens: 3_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("fix the bug in a.ts");
+
+    expect(result.stopReason).toBe("completed");
+    expect(sent[2]!.at(-1)?.content).toContain("That was not a usable note: it had no text");
+    expect(sent[3]!.at(-1)?.content).toContain("Next: patch a.ts.");
+    expect(handoffs(transcript)[0]).toMatchObject({
+      noteSource: "model",
+      noteRejected: expect.stringContaining("no text"),
+    });
+  });
+
+  it("falls back to the host's facts when the second answer is no better", async () => {
+    const { generate, sent } = script([
+      { message: call(), promptTokens: 85_000 },
+      { message: text(RAW_CALL), promptTokens: 86_000 },
+      { message: text("I will now read a.ts."), promptTokens: 86_200 },
+      { message: text("done"), promptTokens: 3_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    const start = sent[3]!.at(-1)?.content as string;
+    expect(start).toContain("could not write one");
+    expect(start).not.toContain("<tool_call>");
+    expect(start).not.toContain("I will now read");
+    expect(handoffs(transcript)).toHaveLength(1);
+    expect(handoffs(transcript)[0]).toMatchObject({ noteSource: "host" });
+    expect(handoffs(transcript)[0]?.noteRejected).toContain("tool call");
+  });
+
+  it("drops a call the provider parsed anyway, so the retry is a valid request", async () => {
+    const { generate, sent } = script([
+      { message: call("c1"), promptTokens: 85_000 },
+      { message: call("c2"), promptTokens: 86_000 },
+      { message: text("Goal: go.\nNext: read a.ts."), promptTokens: 86_200 },
+      { message: text("done"), promptTokens: 3_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    // No assistant call is left without its answer in what the retry was sent.
+    const answered = new Set(
+      sent[2]!.filter((message) => message.role === "tool").map((message) => message.tool_call_id),
+    );
+    for (const message of sent[2]!) {
+      for (const pending of message.tool_calls ?? []) expect(answered).toContain(pending.id);
+    }
+    expect(sent[3]!.at(-1)?.content).toContain("Next: read a.ts.");
+  });
+});
+
+describe("what the host adds to a handoff on its own", () => {
+  const plan = {
+    revision: 3,
+    items: [
+      { id: "svc", title: "Add the service method", status: "done" as const },
+      { id: "spec", title: "Cover it in the spec", status: "in_progress" as const },
+      { id: "build", title: "Run the build", status: "pending" as const },
+    ],
+  };
+
+  it("carries the last plan into the fresh context", async () => {
+    const { generate, sent } = script([
+      { message: call(), promptTokens: 85_000 },
+      { message: text("Goal: add the method.\nNext: the spec."), promptTokens: 86_000 },
+      { message: text("done"), promptTokens: 3_000 },
+    ]);
+    await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript: new Transcript(),
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+      initialPlan: plan,
+    }).runTurn("add the method");
+
+    // The plan also rides in the tail reminder of every request; what is
+    // checked here is the handoff message, the part a resumed chat replays.
+    const start = sent[2]!.find(
+      (message) => typeof message.content === "string" && message.content.startsWith(HANDOFF_MARKER),
+    )?.content as string;
+    expect(start).toContain("## Plan at the handoff");
+    expect(start).toContain("- [done] svc: Add the service method");
+    expect(start).toContain("- [in_progress] spec: Cover it in the spec");
+    expect(start.indexOf("## Plan at the handoff")).toBeLessThan(start.indexOf("## Handoff note"));
+  });
+
+  it("points at the plan when there is no note to carry on from", () => {
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    const usage = { used: 80, contextSize: 100 };
+
+    const withPlan = controller.compose(undefined, usage, plan);
+    expect(withPlan).toContain("rely on the requests, files and plan above");
+    expect(withPlan).toContain("Carry on from the first plan item that is not done.");
+
+    const bare = controller.compose(undefined, usage, { revision: 0, items: [] });
+    expect(bare).not.toContain("## Plan at the handoff");
+    expect(bare).toContain("Work out what remains from the requests.");
+  });
+
+  // The same run listed .angular/cache and tsconfig.federation.json — both
+  // rewritten by the build — under "verified by the host".
+  it("keeps what commands touched apart from what tools verified", () => {
+    const transcript = new Transcript();
+    const finished = (
+      callId: string,
+      paths: string[],
+      extra: { observed?: boolean; failed?: boolean } = {},
+    ): void => {
+      const changedPaths = paths.map((path) => ({
+        path,
+        expectedKind: "file" as const,
+        operation: "update" as const,
+      }));
+      const origin = extra.observed ? { changedPathsOrigin: "observed" as const } : {};
+      transcript.append({
+        type: "tool_call_finished",
+        callId,
+        outcome: extra.failed
+          ? {
+              status: "failed",
+              observations: [],
+              changedPaths,
+              ...origin,
+              error: { code: "EXIT_NONZERO", message: "command exited with code 1" },
+            }
+          : {
+              status: "succeeded",
+              observations: [],
+              changedPaths,
+              ...origin,
+              verification: { status: "success", details: "ok" },
+            },
+      });
+    };
+    finished("patch", ["src/app/doc.service.ts"]);
+    finished("build", [".angular/cache/index.json", "src/app/doc.service.ts"], { observed: true });
+    finished("red-build", ["tsconfig.federation.json"], { observed: true, failed: true });
+
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    controller.collect(transcript.all());
+    const message = controller.compose("Goal: x.", { used: 80, contextSize: 100 });
+
+    const verified = message.slice(
+      message.indexOf("## Files changed so far"),
+      message.indexOf("## Files that changed while commands ran"),
+    );
+    const observed = message.slice(
+      message.indexOf("## Files that changed while commands ran"),
+      message.indexOf("## Handoff note"),
+    );
+    expect(verified).toContain("- src/app/doc.service.ts (update)");
+    expect(verified).not.toContain(".angular");
+    expect(observed).toContain("- .angular/cache/index.json (update)");
+    // Seen even though the command that touched it exited non-zero.
+    expect(observed).toContain("- tsconfig.federation.json (update)");
+    // A path the host verified is not demoted by a build that rewrote it.
+    expect(observed).not.toContain("doc.service.ts");
+  });
+});
+
+// Reproduced against the core with the handoff enabled. One tool
+// result larger than what was left of the window, and three turns in a row
+// ended context_exhausted with no handoff: the trigger is only ever compared
+// with the usage of a generation that completed, and none did.
+describe("a request the provider refuses for its size", () => {
+  const refused = (stated?: { promptTokens?: number; contextSize?: number }): Error =>
+    Object.assign(new Error("request exceeds the available context size"), {
+      code: "PROVIDER_CONTEXT_EXCEEDED",
+      ...(stated ? { contextOverflow: stated } : {}),
+    });
+
+  it("continues in a fresh context instead of ending the turn", async () => {
+    const tool = readAdapter();
+    const { generate, sent, toolCounts } = script([
+      // 60% of the window: below the trigger, so no handoff is due.
+      { message: call(), promptTokens: 60_000 },
+      { error: refused({ promptTokens: 104_000, contextSize: 100_000 }), promptTokens: 0 },
+      { message: text("Goal: fix the bug.\nNext: read a.ts again."), promptTokens: 60_500 },
+      { message: text("done"), promptTokens: 3_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [tool],
+      transcript,
+      systemMessage: "system rules",
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("fix the bug in a.ts");
+
+    expect(result.stopReason).toBe("completed");
+    expect(result.finalText).toBe("done");
+    expect(toolCounts).toEqual([2, 2, 2, 2]);
+    // The note is asked against what the provider last accepted: the call is
+    // still answered, by its status and not by the text that did not fit.
+    const noteRequest = sent[2]!;
+    const standIn = noteRequest.find((message) => message.role === "tool")?.content as string;
+    expect(standIn).toContain('"status":"succeeded"');
+    expect(standIn).toContain("was not delivered");
+    expect(standIn).not.toContain("file text");
+    expect(noteRequest.at(-1)?.content).toContain("The provider refused the last request");
+    const fresh = sent[3]!;
+    expect(fresh).toHaveLength(2);
+    expect(fresh[0]).toEqual({ role: "system", content: "system rules" });
+    const start = fresh[1]!.content as string;
+    expect(start.startsWith(HANDOFF_MARKER)).toBe(true);
+    expect(start).toContain(
+      "The provider refused the last request as larger than its context window " +
+        "(104000 tokens against 100000)",
+    );
+    expect(start).toContain("1. fix the bug in a.ts");
+    // What the model never read is named, with the numbers somebody counted.
+    expect(start).toContain("## Tool results you never saw");
+    expect(start).toContain(
+      "before them the conversation measured 60000 tokens, and they added about 44000.",
+    );
+    expect(start).toMatch(/- read_file \{"path":"a\.ts"\}: succeeded, result of \d+ bytes/u);
+    expect(start).not.toContain("Their results alone");
+    expect(start).not.toContain("file text");
+    expect(start).toContain("Next: read a.ts again.");
+    expect(tool.forget).toHaveBeenCalledTimes(1);
+
+    expect(handoffs(transcript)).toEqual([
+      expect.objectContaining({
+        handoff: 1,
+        reason: "provider_rejected",
+        // The last occupancy anyone measured, and what the refused request was.
+        usedTokens: 60_000,
+        requestTokens: 104_000,
+        contextSize: 100_000,
+        noteSource: "model",
+        message: start,
+      }),
+    ]);
+    expect(historyFromEvents(transcript.all())).toEqual([
+      { role: "user", content: start },
+      { role: "assistant", content: "done" },
+    ]);
+  });
+
+  it("unblocks a chat whose history no longer fits when a turn begins", async () => {
+    // A window nobody probed: the one the provider states in its refusal is
+    // enough to hand over against.
+    const { generate, sent } = script([
+      { error: refused({ contextSize: 32_000 }), promptTokens: 0 },
+      { message: text("answer"), promptTokens: 2_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("carry on");
+
+    expect(result.stopReason).toBe("completed");
+    const start = sent[1]!.at(-1)?.content as string;
+    expect(start).toContain("larger than its context window of 32000 tokens");
+    expect(start).toContain("1. carry on");
+    // Nothing ran in this turn, so there is no result to name.
+    expect(start).not.toContain("## Tool results you never saw");
+    const [event] = handoffs(transcript);
+    expect(event).toMatchObject({ reason: "provider_rejected", usedTokens: 0, contextSize: 32_000 });
+    expect(event).not.toHaveProperty("requestTokens");
+  });
+
+  // Of 319 requests in recorded transcripts, 20 were longer than
+  // the 2,000 characters a handoff keeps of each, 9 of them past 20,000.
+  it("carries whole a request that never reached the model", async () => {
+    const answered = `an earlier request ${"x".repeat(3_000)} END-OF-FIRST`;
+    const unread = `${"one line of a long specification. ".repeat(120)}The last requirement: KEEP-ME.`;
+    const { generate, sent } = script([
+      { message: text("first answer"), promptTokens: 20_000 },
+      { error: refused({ promptTokens: 40_000, contextSize: 32_000 }), promptTokens: 0 },
+      { message: text("Goal: the first request.\nDone: answered."), promptTokens: 20_300 },
+      { message: text("second answer"), promptTokens: 3_000 },
+    ]);
+    const orchestrator = new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript: new Transcript(),
+      getContextSize: () => 32_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    });
+
+    expect((await orchestrator.runTurn(answered)).stopReason).toBe("completed");
+    expect((await orchestrator.runTurn(unread)).stopReason).toBe("completed");
+
+    // The note is about what came before; the request waits outside it.
+    expect(JSON.stringify(sent[2])).not.toContain("KEEP-ME");
+    const start = sent[3]!.at(-1)?.content as string;
+    // The handoff message is the only place the unread request survives.
+    expect(unread.length).toBeGreaterThan(2_000);
+    expect(start).toContain("The last requirement: KEEP-ME.");
+    // A request the model already answered is still cut to its opening.
+    expect(start).not.toContain("END-OF-FIRST");
+  });
+
+  it("ends the turn when the fresh context is refused as well", async () => {
+    const { generate } = script([
+      { message: call(), promptTokens: 60_000 },
+      { error: refused(), promptTokens: 0 },
+      // The note cannot be asked either, and then the fresh context itself.
+      { error: refused(), promptTokens: 0 },
+      { error: refused(), promptTokens: 0 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8, maxPerTurn: 5 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("context_exhausted");
+    expect(result.detail).toContain("fresh context as well");
+    // One handoff, not the five the allowance would have paid for.
+    expect(handoffs(transcript)).toHaveLength(1);
+  });
+
+  it("ends the turn once the allowance is spent, and the next turn starts over", async () => {
+    const { generate } = script([
+      { message: call("c1"), promptTokens: 85_000 },
+      { message: text("Goal: go.\nNext: the second call."), promptTokens: 85_500 },
+      { message: call("c2"), promptTokens: 10_000 },
+      { error: refused(), promptTokens: 0 },
+      { error: refused(), promptTokens: 0 },
+      { message: text("Goal: go.\nNext: answer."), promptTokens: 10_200 },
+      { message: text("answer"), promptTokens: 2_000 },
+    ]);
+    const transcript = new Transcript();
+    const orchestrator = new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8, maxPerTurn: 1 },
+    });
+
+    const first = await orchestrator.runTurn("go");
+    expect(first.stopReason).toBe("context_exhausted");
+    expect(first.detail).toContain("context-window limit");
+    expect(handoffs(transcript)).toHaveLength(1);
+
+    // The same history is refused again, and this turn has its own allowance.
+    const second = await orchestrator.runTurn("and now?");
+    expect(second.stopReason).toBe("completed");
+    expect(handoffs(transcript).map((event) => event.reason)).toEqual([
+      "context_pressure",
+      "provider_rejected",
+    ]);
+  });
+
+  // Measured with Qwen3.6-35B-A3B and a 32k window: told that three
+  // reads together were larger than the window, the fresh context asked for
+  // the same three together, five times.
+  it("takes results one at a time for the rest of the turn", async () => {
+    const both: ChatMessage = {
+      role: "assistant",
+      content: "",
+      tool_calls: ["a.ts", "b.ts"].map((path, index) => ({
+        id: `r${index}`,
+        type: "function" as const,
+        function: { name: "read_file", arguments: JSON.stringify({ path }) },
+      })),
+    };
+    const { generate } = script([
+      { message: both, promptTokens: 60_000 },
+      { error: refused(), promptTokens: 0 },
+      { message: text("Goal: read both.\nNext: a.ts, then b.ts."), promptTokens: 60_500 },
+      { message: both, promptTokens: 3_000 },
+      { message: text("done"), promptTokens: 4_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("read a.ts and b.ts");
+
+    expect(result.stopReason).toBe("completed");
+    // Two results before the refusal, one after it.
+    const finished = transcript.all().filter((event) => event.type === "tool_call_finished");
+    expect(finished).toHaveLength(3);
+    expect(transcript.all()).toContainEqual(
+      expect.objectContaining({ type: "tool_calls_truncated", limit: 1, dropped: 1 }),
+    );
+  });
+
+  it("puts the history back when the user stops the turn while the note is asked", async () => {
+    const stop = new AbortController();
+    const sent: ChatMessage[][] = [];
+    const generate: GenerateFn = async (messages) => {
+      sent.push([...messages]);
+      if (sent.length === 1) {
+        return {
+          message: call(),
+          finishReason: "tool_calls",
+          metrics: { promptTokens: 60_000, completionTokens: 0 },
+        };
+      }
+      if (sent.length === 3) stop.abort();
+      throw sent.length === 3 ? new Error("aborted") : refused();
+    };
+    const orchestrator = new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript: new Transcript(),
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    });
+
+    expect((await orchestrator.runTurn("go", undefined, stop.signal)).stopReason).toBe("cancelled");
+    await orchestrator.runTurn("again");
+    // What the next turn sends is the result itself, not what stood in for it.
+    const results = sent[3]!.filter((message) => message.role === "tool");
+    expect(results).toHaveLength(1);
+    expect(results[0]!.content).toContain("file text");
+    expect(JSON.stringify(sent[3])).not.toContain("was not delivered");
+  });
+
+  it("still ends the turn when no window is known to hand over against", async () => {
+    const { generate } = script([{ error: refused(), promptTokens: 0 }]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("context_exhausted");
+    expect(handoffs(transcript)).toHaveLength(0);
+  });
+
+  it("says the results alone exceed the window only when the provider's counts prove it", () => {
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    const usage = { used: 3_000, contextSize: 16_000 };
+    const unseen = [
+      { tool: "read_file", arguments: '{"path":"big.log"}', status: "succeeded", bytes: 400_000 },
+    ];
+
+    const proven = controller.compose(undefined, usage, undefined, {
+      requestTokens: 120_000,
+      unseen,
+      requestUnread: false,
+    });
+    expect(proven).toContain("and they added about 117000.");
+    expect(proven).toContain("Their results alone are larger than the window");
+
+    // Bytes are not tokens: without the provider's count nothing is concluded.
+    const unstated = controller.compose(undefined, usage, undefined, {
+      unseen,
+      requestUnread: false,
+    });
+    expect(unstated).toContain('- read_file {"path":"big.log"}: succeeded, result of 400000 bytes');
+    expect(unstated).not.toContain("they added about");
+    expect(unstated).not.toContain("Their results alone");
+  });
+});
+
+describe("agent.contextHandoff config", () => {
+  it("is off unless enabled, defaults the trigger to 0.8, and bounds it", () => {
+    expect(validateConfig({}).agent.contextHandoff).toBeUndefined();
+    expect(validateConfig({ agent: { contextHandoff: { enabled: false } } }).agent.contextHandoff)
+      .toBeUndefined();
+    expect(validateConfig({ agent: { contextHandoff: { enabled: true } } }).agent.contextHandoff)
+      .toEqual({ triggerRatio: 0.8 });
+    expect(
+      validateConfig({ agent: { contextHandoff: { enabled: true, triggerRatio: 0.7, maxPerTurn: 3 } } })
+        .agent.contextHandoff,
+    ).toEqual({ triggerRatio: 0.7, maxPerTurn: 3 });
+    expect(() => validateConfig({ agent: { contextHandoff: { enabled: true, triggerRatio: 0.97 } } }))
+      .toThrow("must be >= 0.25 and < 0.95");
+    expect(() => validateConfig({ agent: { contextHandoff: { triggerRatio: 0.8 } } }))
+      .toThrow('"agent.contextHandoff.enabled" is required');
+    expect(() => validateConfig({ agent: { contextHandoff: { enabled: true, ratio: 0.8 } } }))
+      .toThrow("unknown key");
+  });
+});

@@ -1,0 +1,30 @@
+{
+  "name": "@localharness/markdown",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Markdown parser, code highlighter and DOM renderer shared by the LocalHarness chat surfaces",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "happy-dom": "^20.14.5",
+    "typescript": "^5.6.3",
+    "vitest": "^5.0.2"
+  }
+}

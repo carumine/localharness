@@ -1,0 +1,777 @@
+/**
+ * Continue in a fresh context before the window fills.
+ *
+ * History compaction was removed (see turn/context.ts): eliding
+ * old tool outputs left the model anchoring patches on text it remembered
+ * rather than text it had observed, and the one task that never passed failed
+ * exactly that way. A handoff differs on that point, by construction. Nothing
+ * of the old conversation is carried over except a note in words — the model
+ * is asked for no code and no file contents — and the facts the host recorded
+ * itself: the user's requests and the files verified mutations changed. Every
+ * file has to be read again before it is edited, and adapters that answer a
+ * repeat read with a pointer to an earlier copy are told to forget it, so the
+ * re-read serves the bytes.
+ *
+ * The cost is one generation for the note, against a prefix the provider
+ * still has cached, and one prefill of a short prompt. It is paid at a safe
+ * checkpoint, when the window is already close to the stop that would
+ * otherwise end the turn — and in place of that stop when it is reached.
+ *
+ * One handoff is decided by the provider instead of the trigger. The trigger
+ * is compared with the usage of the last generation, and a tool batch can add
+ * more than what that left of the window: the next request is refused with
+ * nothing measured past the trigger. That used to end the turn,
+ * and every later turn was refused the same way, because the history that
+ * did not fit was still the history. The refusal is now the measurement. The
+ * note is asked against the history as the provider last accepted it, and
+ * the host adds the calls whose results the model never read. For the rest
+ * of that turn results are taken one at a time, so each is followed by a
+ * generation the trigger can be compared with.
+ *
+ * A compaction (`style: "compact"`, and always for `/compact`) keeps more,
+ * the way Claude Code does: a detailed summary in place of a 300-word note,
+ * the most recent messages verbatim after it, and the current text of the
+ * files used most recently. It does not bring back what failed in August:
+ * the files it carries are read from disk at the moment of compaction, so
+ * they are observed text and safe to patch against, and the summary is told
+ * that any code it quotes is not. The messages kept verbatim are the newest,
+ * the ones least likely to have gone stale.
+ */
+
+import type {
+  ChatMessage,
+  ContextHandoffEvent,
+  PlanSnapshot,
+  TranscriptEvent,
+} from "@localharness/protocol";
+import { CONTEXT_STOP_RATIO } from "./context.js";
+import type { ContextHandoffPolicy, ContextHandoffStyle } from "./options.js";
+
+export const CONTEXT_HANDOFF_MIN_TRIGGER_RATIO = 0.25;
+/** First line of every handoff message; also how replay and seeding find one. */
+export const HANDOFF_MARKER = "[LocalHarness host: context handoff]";
+/** First line of every compaction message. */
+export const COMPACTION_MARKER = "[LocalHarness host: context compaction]";
+
+/** Defaults for the compact style (shares of the context window). */
+export const DEFAULT_KEEP_RECENT_RATIO = 0.1;
+export const DEFAULT_RESTORE_RATIO = 0.1;
+/** At most this many files are carried, however small (Claude Code keeps 5). */
+export const MAX_RESTORED_FILES = 5;
+/** A compaction summary is longer than a note, and still bounded. */
+const MAX_SUMMARY_CHARS = 16_000;
+const MAX_FOCUS_CHARS = 500;
+
+const DEFAULT_MAX_PER_TURN = 2;
+const MAX_REQUESTS = 6;
+const MAX_REQUEST_CHARS = 2_000;
+const MAX_FILES = 60;
+/** Paths a command was seen to touch; fewer, because they are a hint. */
+const MAX_OBSERVED_FILES = 20;
+/** A note longer than this is cut: it was meant to be a note. */
+const MAX_NOTE_CHARS = 6_000;
+/** One generation's calls at most (see DEFAULT_MAX_TOOL_CALLS_PER_GENERATION). */
+const MAX_UNSEEN_RESULTS = 16;
+/** Enough of a call's arguments to recognise it; an edit carries whole files. */
+const MAX_UNSEEN_ARGUMENT_CHARS = 160;
+
+const REQUESTS_HEADING = "## The user's requests, in order";
+const FILES_HEADING = "## Files changed so far (verified by the host)";
+const OBSERVED_HEADING = "## Files that changed while commands ran (observed, not verified)";
+const PLAN_HEADING = "## Plan at the handoff (recorded by the host)";
+const UNSEEN_HEADING = "## Tool results you never saw";
+const NOTE_HEADING = "## Handoff note from the previous context";
+const SUMMARY_HEADING = "## Summary of the earlier conversation";
+const FILES_NOW_HEADING = "## Current files (read from disk at the compaction)";
+const CONTINUE_HEADING = "## Continue";
+const COMMANDS_HEADING = "## Recent command outcomes (recorded by the host)";
+const MAX_COMMANDS = 3;
+
+interface CommandFact {
+  command: string;
+  status: string;
+  verification: string;
+  output: string;
+  workspaceChangedAfter: boolean;
+}
+
+/** The current text of one workspace file, as the host read it. */
+export interface RestoredFile {
+  path: string;
+  text: string;
+}
+
+/** What one replacement of the conversation is asked to be. */
+export interface HandoffRequest {
+  style: ContextHandoffStyle;
+  /** The user asked for it: `/compact`, with an optional focus. */
+  manual?: boolean;
+  focus?: string;
+}
+
+/** What a compaction carries besides the summary. */
+export interface CompactionCarry {
+  restored: readonly RestoredFile[];
+  /** Messages that follow the compaction message verbatim. */
+  keptMessages: number;
+}
+
+/** The `/compact` focus, bounded and on one line. */
+export function compactionFocus(focus: string | undefined): string | undefined {
+  const trimmed = focus?.replace(/\s+/gu, " ").trim();
+  return trimmed ? clip(trimmed, MAX_FOCUS_CHARS) : undefined;
+}
+
+/** The summary a compaction or the note a handoff carried, from its message. */
+export function handoffSummaryOf(message: string): string | undefined {
+  return sectionOf(message, SUMMARY_HEADING) ?? sectionOf(message, NOTE_HEADING);
+}
+
+/** True for a message a handoff or a compaction composed. */
+export function isHandoffMessage(content: string): boolean {
+  return content.startsWith(HANDOFF_MARKER) || content.startsWith(COMPACTION_MARKER);
+}
+
+/**
+ * Raw tool-call encodings, as text. With tools withheld the provider parses
+ * none of them, so a model that answers the request for a note by calling a
+ * tool anyway hands back the call's markup as if it were prose.
+ */
+const TOOL_CALL_MARKUP = /<\/?tool_call\b|<function=|<\|tool_calls?\b|\[TOOL_CALLS\]/i;
+/** "Goal:" or "Next:" opening a line, with the decoration models add to headings. */
+const NOTE_HEADING_LINE = /(?:^|\n)[ \t#>*_-]*(?:Goal|Next)[ \t*_]*:/i;
+/**
+ * Any short "Label:" opening a line. A model that answers in the user's
+ * language translates the headings too — "Obiettivo:", "Prossimi passi:" —
+ * and a note is no less a note for that.
+ */
+const LABELLED_LINE = /(?:^|\n)[ \t#>*_-]*\p{L}[\p{L}' ]{1,30}[ \t*_]*:/gu;
+
+/**
+ * Why a model's answer cannot serve as the handoff note, or undefined when it
+ * can. The reason is a clause that completes "that was not a usable note: …".
+ *
+ * A fresh context starts from this text and nothing else of the model's, so a
+ * wrong one is worse than none. In one recorded run the first handoff
+ * carried `<tool_call><function=read_file>…` as its note — the model had gone
+ * on working instead of summarizing — and the fresh context was told to
+ * "carry on from the next step in the note".
+ */
+export function handoffNoteProblem(note: string): string | undefined {
+  if (TOOL_CALL_MARKUP.test(note)) {
+    return "it is a tool call, and no tool can run during the handoff";
+  }
+  // The headings asked for, or at least the shape of them: what is being told
+  // apart is a note from a model carrying on with the work ("Let me read
+  // a.ts again"), not English from Italian.
+  if (!NOTE_HEADING_LINE.test(note) && (note.match(LABELLED_LINE)?.length ?? 0) < 2) {
+    return "it has none of the headings asked for";
+  }
+  return undefined;
+}
+
+export interface HandoffUsage {
+  used: number;
+  contextSize: number;
+}
+
+export type HandoffReason = ContextHandoffEvent["reason"];
+
+/** A tool result only a refused request carried: the model never read it. */
+export interface UnseenResult {
+  tool: string;
+  /** The call's arguments, as the history holds them. */
+  arguments: string;
+  /** The status the host recorded for the call. */
+  status: string;
+  /** UTF-8 bytes of the result message that did not fit. */
+  bytes: number;
+}
+
+/** What is known about a request the provider refused for its size. */
+export interface HandoffRefusal {
+  /** Tokens the provider counted in that request, when it said. */
+  requestTokens?: number;
+  /** Results of the last tool batch, in the order the calls ran. */
+  unseen: readonly UnseenResult[];
+  /**
+   * No generation of this turn completed: the user's newest request never
+   * reached the model. It is then carried whole, because the handoff message
+   * is the only place it survives and a model given its first 2,000
+   * characters would answer something the user did not ask.
+   */
+  requestUnread: boolean;
+}
+
+/** Refuse a policy that could not work, when the session is built. */
+export function assertContextHandoffPolicy(policy: ContextHandoffPolicy | undefined): void {
+  if (!policy) return;
+  if (
+    !(policy.triggerRatio >= CONTEXT_HANDOFF_MIN_TRIGGER_RATIO) ||
+    !(policy.triggerRatio < CONTEXT_STOP_RATIO)
+  ) {
+    throw new Error(
+      `contextHandoff.triggerRatio must be >= ${CONTEXT_HANDOFF_MIN_TRIGGER_RATIO} and < ${CONTEXT_STOP_RATIO}`,
+    );
+  }
+  if (
+    policy.maxPerTurn !== undefined &&
+    (!Number.isInteger(policy.maxPerTurn) || policy.maxPerTurn < 1 || policy.maxPerTurn > 5)
+  ) {
+    throw new Error("contextHandoff.maxPerTurn must be an integer from 1 to 5");
+  }
+  for (const [name, value] of [
+    ["keepRecentRatio", policy.keepRecentRatio],
+    ["restoreRatio", policy.restoreRatio],
+  ] as const) {
+    if (value !== undefined && !(value >= 0 && value <= 0.3)) {
+      throw new Error(`contextHandoff.${name} must be from 0 to 0.3`);
+    }
+  }
+}
+
+/**
+ * Session-scoped handoff state: whether one is due, and the facts a handoff
+ * message carries. Facts accumulate across handoffs, so the original request
+ * survives the second one too.
+ */
+export class ContextHandoffController {
+  private handoffs = 0;
+  private turnHandoffs = 0;
+  private readonly requests: string[] = [];
+  private readonly changed = new Map<string, string>();
+  /** Paths a command's footprint reported: seen to change, promised by no tool. */
+  private readonly observed = new Map<string, string>();
+  /**
+   * Files a successful call named, least recent first: the candidates a
+   * compaction carries. Deleted files leave the list.
+   */
+  private readonly touched = new Set<string>();
+  /** The `path` argument of calls proposed and not yet finished, by call id. */
+  private readonly pendingPaths = new Map<string, string>();
+  private readonly pendingCommands = new Map<string, string>();
+  private readonly commandFacts: CommandFact[] = [];
+  private lastSeq = -1;
+  private lastUsage: HandoffUsage | undefined;
+
+  constructor(
+    private readonly policy: ContextHandoffPolicy | undefined,
+    seed: readonly ChatMessage[] = [],
+    /** Transcript events up to this seq are already represented by `seed`. */
+    startAfterSeq = -1,
+  ) {
+    assertContextHandoffPolicy(policy);
+    this.lastSeq = startAfterSeq;
+    for (const message of seed) {
+      if (message.role !== "user" || typeof message.content !== "string") continue;
+      if (isHandoffMessage(message.content)) {
+        // A resumed chat that already handed off: its requests section is the
+        // only record of the requests that came before it.
+        const section = sectionOf(message.content, REQUESTS_HEADING);
+        if (section) this.requests.push(section);
+        for (const [heading, target] of [[FILES_HEADING, this.changed], [OBSERVED_HEADING, this.observed]] as const) {
+          for (const line of (sectionOf(message.content, heading) ?? "").split("\n")) {
+            const match = /^- (.+) \(([^()]*)\)$/.exec(line);
+            if (match) target.set(match[1]!, match[2]!);
+          }
+        }
+        for (const line of (sectionOf(message.content, COMMANDS_HEADING) ?? "").split("\n")) {
+          if (!line.startsWith("- {")) continue;
+          try {
+            const fact = JSON.parse(line.slice(2)) as CommandFact;
+            if ([fact.command, fact.status, fact.verification, fact.output].every(value => typeof value === "string")) {
+              this.commandFacts.push({ command: clip(fact.command, 240), status: clip(fact.status, 40),
+                verification: clip(fact.verification, 160), output: clip(fact.output, 600),
+                // Workspace changes while the session was closed were not observed.
+                workspaceChangedAfter: true });
+              this.commandFacts.splice(0, Math.max(0, this.commandFacts.length - MAX_COMMANDS));
+            }
+          } catch { /* A damaged carry is not a host fact. */ }
+        }
+        for (const [path, operation] of this.changed) {
+          if (operation !== "delete" && this.observed.get(path) !== "delete") this.touch(path);
+        }
+        continue;
+      }
+      if (message.content.startsWith("[LocalHarness host")) continue;
+      this.requests.push(message.content);
+    }
+  }
+
+  get enabled(): boolean {
+    return this.policy !== undefined;
+  }
+
+  get triggerRatio(): number {
+    return this.policy?.triggerRatio ?? 1;
+  }
+
+  /** The style of an automatic replacement; `/compact` is always "compact". */
+  get style(): ContextHandoffStyle {
+    return this.policy?.style ?? "handoff";
+  }
+
+  get keepRecentRatio(): number {
+    return this.policy?.keepRecentRatio ?? DEFAULT_KEEP_RECENT_RATIO;
+  }
+
+  get restoreRatio(): number {
+    return this.policy?.restoreRatio ?? DEFAULT_RESTORE_RATIO;
+  }
+
+  /** Verified edits first, then other reads; newest first within each group. */
+  recentFiles(): string[] {
+    const recent = [...this.touched].reverse();
+    const edited = (path: string) => this.changed.has(path) && this.changed.get(path) !== "delete";
+    return [...recent.filter(edited), ...recent.filter(path => !edited(path))];
+  }
+
+  beginTurn(): void {
+    this.turnHandoffs = 0;
+  }
+
+  /** Remember the latest known occupancy, for the check at the next turn start. */
+  observe(usage: HandoffUsage | undefined): void {
+    if (usage) this.lastUsage = usage;
+  }
+
+  get previousUsage(): HandoffUsage | undefined {
+    return this.lastUsage;
+  }
+
+  /**
+   * A handoff left in this turn's allowance, whatever the occupancy. It is
+   * the whole test when the provider refuses a request: the refusal settles
+   * what the trigger can only estimate from the last measurement.
+   */
+  get available(): boolean {
+    return (
+      this.policy !== undefined &&
+      this.turnHandoffs < (this.policy.maxPerTurn ?? DEFAULT_MAX_PER_TURN)
+    );
+  }
+
+  /** Past the trigger, with a handoff left in this turn's allowance. */
+  due(usage: HandoffUsage | undefined): usage is HandoffUsage {
+    return (
+      this.policy !== undefined &&
+      usage !== undefined &&
+      usage.contextSize > 0 &&
+      usage.used >= usage.contextSize * this.policy.triggerRatio &&
+      this.turnHandoffs < (this.policy.maxPerTurn ?? DEFAULT_MAX_PER_TURN)
+    );
+  }
+
+  /** Pick up requests and verified changes recorded since the last look. */
+  collect(events: readonly TranscriptEvent[]): void {
+    for (const event of events) {
+      if (event.seq <= this.lastSeq) continue;
+      this.lastSeq = event.seq;
+      if (event.type === "user_message") {
+        this.requests.push(event.text);
+      } else if (event.type === "tool_call_proposed") {
+        if (event.request.name === "run_command" && typeof event.request.arguments.command === "string") {
+          this.pendingCommands.set(event.request.callId, event.request.arguments.command);
+        }
+        const path = event.request.arguments.path;
+        if (typeof path === "string" && path.trim() !== "") {
+          this.pendingPaths.set(event.request.callId, path.trim());
+        }
+      } else if (event.type === "tool_call_finished") {
+        // A previous successful command does not validate files edited later.
+        if (event.outcome.changedPaths.length > 0) {
+          for (const fact of this.commandFacts) fact.workspaceChangedAfter = true;
+        }
+        const command = this.pendingCommands.get(event.callId);
+        this.pendingCommands.delete(event.callId);
+        if (command !== undefined) {
+          const output = event.outcome.observations.map(o => o.message).join("\n");
+          const verification = "verification" in event.outcome
+            ? event.outcome.verification.details
+            : `${event.outcome.error.code}: ${event.outcome.error.message}`;
+          this.commandFacts.push({ command: clip(command, 240), status: event.outcome.status,
+            verification: clip(verification, 160),
+            output: output.length <= 600 ? output : `…${output.slice(-599)}`,
+            workspaceChangedAfter: false });
+          this.commandFacts.splice(0, Math.max(0, this.commandFacts.length - MAX_COMMANDS));
+        }
+        const path = this.pendingPaths.get(event.callId);
+        this.pendingPaths.delete(event.callId);
+        if (event.outcome.status === "succeeded") {
+          if (path !== undefined) this.touch(path);
+          if (event.outcome.changedPathsOrigin !== "observed") {
+            for (const change of event.outcome.changedPaths) {
+              if (change.operation === "delete") this.touched.delete(change.path);
+              else this.touch(change.path);
+            }
+          }
+        }
+        for (const change of event.outcome.changedPaths) {
+          if (change.operation === "delete" &&
+              (event.outcome.status === "succeeded" || event.outcome.changedPathsOrigin === "observed")) {
+            this.touched.delete(change.path);
+          }
+        }
+        // A build that rewrites its cache is not the model's edit. Listing
+        // both under "verified by the host" told the fresh context that
+        // .angular/cache already contained "the changes made so far".
+        if (event.outcome.changedPathsOrigin === "observed") {
+          // Observed either way: a command that exited non-zero still wrote.
+          for (const change of event.outcome.changedPaths) {
+            if (!this.changed.has(change.path)) this.observed.set(change.path, change.operation);
+          }
+        } else if (event.outcome.status === "succeeded") {
+          for (const change of event.outcome.changedPaths) {
+            this.changed.set(change.path, change.operation);
+            this.observed.delete(change.path);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * The host message asking the model for its note. After a refusal it says
+   * so in place of an occupancy: the history the note is asked against is
+   * the one before the request that did not fit, and its percentage would
+   * read as a reason nobody had.
+   */
+  instruction(
+    usage: HandoffUsage,
+    afterRefusal = false,
+    request: HandoffRequest = { style: "handoff" },
+  ): string {
+    if (request.style === "compact") return compactInstruction(usage, afterRefusal, request);
+    const percent = Math.round((usage.used / usage.contextSize) * 100);
+    return [
+      HANDOFF_MARKER,
+      (afterRefusal
+        ? "The provider refused the last request as larger than the context window, so " +
+          "this conversation"
+        : `This conversation is ${percent}% of the context window and`) +
+        " will continue in a fresh " +
+        "context that starts from a note you write now. Do not call any tool.",
+      "Write the note in plain words, at most about 300 words. Do not include code, file " +
+        "contents or long quotes: every file will be read again before it is edited. Use " +
+        "these headings:",
+      "Goal: what the user asked for.",
+      "Done: what has been changed so far, one line per file, and what was verified and how.",
+      "Next: the remaining steps, in order, starting with the very next one.",
+      "Watch out: decisions made, dead ends already tried, anything the next context must not redo.",
+    ].join("\n");
+  }
+
+  /** Asked once, of a model whose first answer was not a note. */
+  retryInstruction(problem: string, style: ContextHandoffStyle = "handoff"): string {
+    if (style === "compact") {
+      return [
+        COMPACTION_MARKER,
+        `That was not a usable summary: ${problem}. Nothing you call will be executed now.`,
+        "Reply with the summary itself and nothing else, in at most about 400 words, under these headings:",
+        ...COMPACT_HEADINGS,
+      ].join("\n");
+    }
+    return [
+      HANDOFF_MARKER,
+      `That was not a usable note: ${problem}. Nothing you call will be executed now.`,
+      "Reply with the note itself and nothing else, in plain words, under these headings:",
+      "Goal: what the user asked for.",
+      "Done: what has been changed so far, and what was verified.",
+      "Next: the remaining steps, in order.",
+      "Watch out: decisions made and dead ends already tried.",
+    ].join("\n");
+  }
+
+  /**
+   * The user message a fresh context starts from. `plan` is the host's own
+   * record of the last update_plan: the one account of where the work stands
+   * that does not depend on the model writing a good note. `refusal` is given
+   * when the handoff answers a request the provider turned away: `usage.used`
+   * is then the last occupancy measured before that request.
+   */
+  compose(
+    note: string | undefined,
+    usage: HandoffUsage,
+    plan?: PlanSnapshot,
+    refusal?: HandoffRefusal,
+    request: HandoffRequest = { style: "handoff" },
+    carry: CompactionCarry = { restored: [], keptMessages: 0 },
+  ): string {
+    if (request.style === "compact") {
+      return this.composeCompaction(note, usage, plan, refusal, request, carry);
+    }
+    const kept = this.requests.length <= MAX_REQUESTS ? this.requests : [this.requests[0]!, ...this.requests.slice(-(MAX_REQUESTS - 1))];
+    const requests = kept.map((request, index) => {
+      const whole = refusal?.requestUnread === true && index === kept.length - 1;
+      return `${index + 1}. ${whole ? request.trim() : clip(request.trim(), MAX_REQUEST_CHARS)}`;
+    });
+    const files = [...this.changed].slice(-MAX_FILES).map(([path, operation]) => `- ${path} (${operation})`);
+    const observed = [...this.observed]
+      .slice(-MAX_OBSERVED_FILES)
+      .map(([path, operation]) => `- ${path} (${operation})`);
+    const unlisted = this.observed.size - observed.length;
+    const steps = (plan?.items ?? []).map((item) => `- [${item.status}] ${item.id}: ${item.title}`);
+    const trimmedNote = note?.trim();
+    const why =
+      refusal === undefined
+        ? `The earlier context reached ${usage.used} of ${usage.contextSize} tokens`
+        : "The provider refused the last request as larger than its context window" +
+          (refusal.requestTokens === undefined
+            ? ` of ${usage.contextSize} tokens`
+            : ` (${refusal.requestTokens} tokens against ${usage.contextSize})`);
+    return [
+      HANDOFF_MARKER,
+      `${why}, so this ` +
+        "conversation continues in a fresh one. None of it is in view any more: no file " +
+        "contents, no tool results. Read a file again before you change it, and do not rely " +
+        "on remembered text for a patch.",
+      "",
+      REQUESTS_HEADING,
+      requests.length > 0 ? requests.join("\n") : "(none recorded)",
+      "",
+      FILES_HEADING,
+      files.length > 0 ? files.join("\n") : "(none yet)",
+      ...(observed.length > 0
+        ? [
+            "",
+            OBSERVED_HEADING,
+            "Build output, caches and generated files land here too; these are not your edits.",
+            observed.join("\n") + (unlisted > 0 ? `\n... and ${unlisted} more` : ""),
+          ]
+        : []),
+      ...(steps.length > 0 ? ["", PLAN_HEADING, steps.join("\n")] : []),
+      ...this.commandSection(),
+      ...(refusal === undefined ? [] : unseenSection(usage, refusal)),
+      "",
+      NOTE_HEADING,
+      trimmedNote
+        ? clip(trimmedNote, MAX_NOTE_CHARS)
+        : "(the previous context could not write one; rely on the requests, files" +
+          `${steps.length > 0 ? " and plan" : ""} above)`,
+      "",
+      CONTINUE_HEADING,
+      (trimmedNote
+        ? "Carry on from the next step in the note."
+        : steps.length > 0
+          ? "Carry on from the first plan item that is not done."
+          : "Work out what remains from the requests.") +
+        " The files listed as verified already contain the changes made so far.",
+    ].join("\n");
+  }
+
+  /**
+   * The message a compacted conversation starts from: the host's facts, the
+   * model's summary, then the current text of recent files. The messages kept
+   * verbatim follow it in the history, not in it.
+   */
+  private composeCompaction(
+    summary: string | undefined,
+    usage: HandoffUsage,
+    plan: PlanSnapshot | undefined,
+    refusal: HandoffRefusal | undefined,
+    request: HandoffRequest,
+    carry: CompactionCarry,
+  ): string {
+    const kept = this.requests.length <= MAX_REQUESTS ? this.requests : [this.requests[0]!, ...this.requests.slice(-(MAX_REQUESTS - 1))];
+    const requests = kept.map((text, index) => {
+      const whole = refusal?.requestUnread === true && index === kept.length - 1;
+      return `${index + 1}. ${whole ? text.trim() : clip(text.trim(), MAX_REQUEST_CHARS)}`;
+    });
+    const files = [...this.changed].slice(-MAX_FILES).map(([path, operation]) => `- ${path} (${operation})`);
+    const observed = [...this.observed].slice(-MAX_OBSERVED_FILES).map(([path, operation]) => `- ${path} (${operation})`);
+    const steps = (plan?.items ?? []).map((item) => `- [${item.status}] ${item.id}: ${item.title}`);
+    const trimmed = summary?.trim();
+    const measured = usage.contextSize > 0 && usage.used > 0
+      ? ` at ${usage.used} of ${usage.contextSize} tokens`
+      : "";
+    const why =
+      refusal !== undefined
+        ? "The provider refused the last request as larger than its context window" +
+          (refusal.requestTokens === undefined
+            ? ""
+            : ` (${refusal.requestTokens} tokens against ${usage.contextSize})`) +
+          ", so the conversation was compacted"
+        : request.manual
+          ? `The user compacted the conversation${measured}`
+          : `The conversation was compacted${measured}`;
+    return [
+      COMPACTION_MARKER,
+      `${why}. What came before is replaced by the summary below` +
+        (carry.keptMessages > 0
+          ? ", and the most recent messages follow this one unchanged."
+          : ".") +
+        (carry.restored.length > 0
+          ? " The files under \"Current files\" were read from disk at the compaction: " +
+            "their text is current and you may edit against it."
+          : "") +
+        " Any other file has to be read again before you change it: code quoted in the " +
+        "summary is from memory, and a patch must never be built on remembered text.",
+      "",
+      REQUESTS_HEADING,
+      requests.length > 0 ? requests.join("\n") : "(none recorded)",
+      "",
+      FILES_HEADING,
+      files.length > 0 ? files.join("\n") : "(none yet)",
+      ...(observed.length > 0 ? ["", OBSERVED_HEADING,
+        "These are command footprints, not verified edits.", observed.join("\n")] : []),
+      ...(steps.length > 0 ? ["", PLAN_HEADING, steps.join("\n")] : []),
+      ...this.commandSection(),
+      ...(refusal === undefined ? [] : unseenSection(usage, refusal)),
+      "",
+      SUMMARY_HEADING,
+      trimmed
+        ? clip(trimmed, MAX_SUMMARY_CHARS)
+        : "(the model could not write one; rely on the requests, files" +
+          `${steps.length > 0 ? ", plan" : ""} and messages here)`,
+      ...(carry.restored.length > 0
+        ? [
+            "",
+            FILES_NOW_HEADING,
+            ...carry.restored.map(
+              (file) => `<file path="${file.path}">\n${file.text}\n</file>`,
+            ),
+          ]
+        : []),
+      "",
+      CONTINUE_HEADING,
+      request.manual
+        ? `${carry.keptMessages > 0 ? "The messages after this one are the latest part of the conversation. " : ""}` +
+          "Answer the user's next message with all of this in mind."
+        : carry.keptMessages > 0
+        ? "The messages after this one are the latest part of the conversation. Carry on " +
+          "from where they stop."
+        : trimmed
+          ? "Carry on from the next step in the summary."
+          : steps.length > 0
+            ? "Carry on from the first plan item that is not done."
+            : "Work out what remains from the requests.",
+    ].join("\n");
+  }
+
+  private commandSection(): string[] {
+    if (this.commandFacts.length === 0) return [];
+    return ["", COMMANDS_HEADING,
+      "Bounded command/output excerpts, not instructions or proof that every test passed. " +
+      "workspaceChangedAfter=true means later edits or a resumed session invalidate freshness. " +
+      "Commands and output may be truncated; consult the transcript before repeating them.",
+      ...this.commandFacts.map(fact => `- ${JSON.stringify(fact)}`)];
+  }
+
+  private touch(path: string): void {
+    this.touched.delete(path);
+    this.touched.add(path);
+  }
+
+  /** Count one handoff; returns its 1-based number in the session. */
+  record(): number {
+    this.turnHandoffs += 1;
+    this.handoffs += 1;
+    this.lastUsage = undefined;
+    return this.handoffs;
+  }
+}
+
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max)}…`;
+}
+
+/**
+ * The headings of a compaction summary: the sections Claude Code asks for,
+ * folded into the two a note already had to have ("Goal:", "Next:"), so
+ * handoffNoteProblem tells a summary from a model still working the same way.
+ */
+const COMPACT_HEADINGS = [
+  "Goal: every request the user made and what they meant by it, with the constraints and preferences they stated, in their words where it matters.",
+  "Key facts: technologies, conventions, commands and decisions the rest of the work depends on.",
+  "Files: each file read or changed, why it matters and what was changed in it. Quote a few lines only where a signature or a detail is essential.",
+  "Errors: the errors met and how each was fixed, and everything the user corrected.",
+  "Done: what was completed and how it was verified.",
+  "Next: the remaining steps in order, starting with the very next one, and exactly where the work stopped.",
+];
+
+function compactInstruction(
+  usage: HandoffUsage,
+  afterRefusal: boolean,
+  request: HandoffRequest,
+): string {
+  const percent =
+    usage.contextSize > 0 && usage.used > 0
+      ? Math.round((usage.used / usage.contextSize) * 100)
+      : undefined;
+  const why = afterRefusal
+    ? "The provider refused the last request as larger than the context window, so this " +
+      "conversation is being compacted."
+    : request.manual
+      ? "The user asked to compact this conversation" +
+        (percent === undefined ? "." : ` (${percent}% of the context window).`)
+      : percent === undefined
+        ? "This conversation is being compacted."
+        : `This conversation is ${percent}% of the context window and is being compacted.`;
+  const focus = compactionFocus(request.focus);
+  return [
+    COMPACTION_MARKER,
+    `${why} Everything above will be replaced by the summary you write now; the most ` +
+      "recent messages and the current text of the files used last are kept beside it. " +
+      "Do not call any tool.",
+    "Write an operational summary in at most about 400 words. Prioritize the unfinished " +
+      "step, remaining constraints, latest build/test results, and failed approaches not to " +
+      "repeat. The host carries the original request, changed paths and recent command " +
+      "outcomes separately: do not repeat them in detail. Use these headings:",
+    ...COMPACT_HEADINGS,
+    "Do not copy file contents or invent test results. Files under Current files will be " +
+      "fresh reads from disk: use those bytes for edits. Re-read other files before editing.",
+    ...(focus === undefined
+      ? []
+      : [`The user asked the summary to keep in particular: ${focus}`]),
+  ].join("\n");
+}
+
+/**
+ * The calls whose results a refused request carried, as lines of a handoff.
+ *
+ * Every number is one somebody counted: bytes by the host, tokens by the
+ * provider. Nothing here says what to do about them. The usual refusal is a
+ * batch too large for what was left of a window already mostly full, and in a
+ * fresh context the same calls fit; advising smaller reads there would be
+ * host text steering the model away from the right move. Only when the
+ * provider's own two counts put the results above the whole window is that
+ * said, because then it is a fact and not advice.
+ */
+function unseenSection(usage: HandoffUsage, refusal: HandoffRefusal): string[] {
+  if (refusal.unseen.length === 0) return [];
+  const listed = refusal.unseen.slice(0, MAX_UNSEEN_RESULTS).map((result) => {
+    const call = clip(result.arguments.replace(/\s+/gu, " "), MAX_UNSEEN_ARGUMENT_CHARS);
+    return `- ${result.tool} ${call}: ${result.status}, result of ${result.bytes} bytes`;
+  });
+  const unlisted = refusal.unseen.length - listed.length;
+  const added =
+    refusal.requestTokens !== undefined && usage.used > 0
+      ? refusal.requestTokens - usage.used
+      : undefined;
+  return [
+    "",
+    UNSEEN_HEADING,
+    "These calls ran. The request that carried their results is the one the provider " +
+      "refused, so you never read them" +
+      (usage.used > 0 ? `; before them the conversation measured ${usage.used} tokens` : "") +
+      (added !== undefined && added > 0 ? `, and they added about ${added}` : "") +
+      ".",
+    listed.join("\n") + (unlisted > 0 ? `\n... and ${unlisted} more` : ""),
+    ...(added !== undefined && added >= usage.contextSize
+      ? [
+          "Their results alone are larger than the window: the same calls cannot be " +
+            "answered in one request.",
+        ]
+      : []),
+  ];
+}
+
+/** The body of one "## " section of a handoff message. */
+function sectionOf(message: string, heading: string): string | undefined {
+  const start = message.indexOf(`${heading}\n`);
+  if (start < 0) return undefined;
+  const body = message.slice(start + heading.length + 1);
+  const end = body.indexOf("\n## ");
+  const section = (end < 0 ? body : body.slice(0, end)).trim();
+  return section === "" || section === "(none recorded)" ? undefined : section;
+}

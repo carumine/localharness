@@ -1,0 +1,17 @@
+src/**
+tests/**
+tsconfig.json
+vitest.config.mts
+node_modules/**
+dist/**/*.map
+scripts/**
+.vscode-test/**
+*.vsix
+preview/**
+.gitignore
+# Only the two bundles run: per-module tsc output left in dist/ by an
+# emitting type-check is not part of the package.
+dist/**/*.js
+!dist/extension.js
+!dist/webview.js
+tsconfig.tsbuildinfo

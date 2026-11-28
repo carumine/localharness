@@ -1,0 +1,34 @@
+{
+  "name": "@localharness/web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "LocalHarness browser UI and its HTTP host (loopback by default)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "localharness-web": "dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc --build && npm run bundle",
+    "bundle": "esbuild ./src/page/main.ts --bundle --conditions=source --outfile=dist/client.js --platform=browser --format=iife --sourcemap",
+    "dev": "tsc --build --watch",
+    "start": "node dist/main.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@localharness/core": "*",
+    "@localharness/host": "*",
+    "@localharness/markdown": "*",
+    "@localharness/protocol": "*",
+    "@localharness/provider-llamacpp": "*",
+    "@localharness/tools-node": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.4",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^20.14.5",
+    "typescript": "^5.6.3",
+    "vitest": "^5.0.2"
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "name": "localharness",
+  "version": "0.1.0",
+  "description": "A coding agent for models you run yourself: CLI, VS Code extension and a web UI on llama.cpp.",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/carumine/localharness.git"
+  },
+  "bugs": {
+    "url": "https://github.com/carumine/localharness/issues"
+  },
+  "homepage": "https://github.com/carumine/localharness#readme",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "prebuild": "node scripts/tools-node-dist.mjs clean",
+    "build": "tsc --build && node scripts/tools-node-dist.mjs check && node packages/syntax-tree/scripts/copy-wasm.mjs && npm run bundle -w @localharness/web && npm run build -w localharness-vscode && npm run bundle -w localharness-desktop",
+    "test": "npm run test --workspaces --if-present && npm run test:cli-install && npm run test:audit-gate",
+    "lint": "biome lint .",
+    "dev": "npm run dev --workspaces --if-present",
+    "web": "npm run build && npm run start -w @localharness/web --",
+    "desktop": "npm run dev -w localharness-desktop",
+    "package:desktop": "npm run build && npm run package -w localharness-desktop",
+    "build:standalone": "node scripts/build-standalone.mjs",
+    "install:cli": "npm run build && npm run build:standalone && node scripts/install-cli.mjs",
+    "install:all": "node scripts/install-all.mjs",
+    "test:cli-install": "node --test test/cli-install/install-cli.test.mjs test/cli-install/install-all.test.mjs",
+    "test:audit-gate": "node --test test/audit/check-audit.test.mjs",
+    "check-audit": "node scripts/check-audit.mjs",
+    "clean": "tsc --build --clean",
+    "smoke:lsp": "node scripts/lsp-smoke.mjs",
+    "check-docs": "node scripts/check-docs.mjs",
+    "check:release-installers": "node scripts/check-release-installers.mjs",
+    "check-surface": "node scripts/check-surface.mjs",
+    "api-baseline": "node scripts/api-baseline.mjs",
+    "check-api": "node scripts/api-baseline.mjs --check",
+    "report:unused": "node scripts/api-baseline.mjs --unused",
+    "check-cost": "node test/probes/catalog-cost.mjs --check",
+    "error-codes": "node scripts/error-codes.mjs",
+    "check-error-codes": "node scripts/error-codes.mjs",
+    "turn-state": "node scripts/turn-state.mjs",
+    "check-turn-state": "node scripts/turn-state.mjs",
+    "check-process-seam": "node scripts/check-process-seam.mjs",
+    "release:preflight": "node scripts/release-preflight.mjs --strict",
+    "release:preflight:source": "node scripts/release-preflight.mjs --source-only",
+    "release:identity": "node scripts/artifact-identity.mjs",
+    "measure:tree-sitter": "node scripts/measure-tree-sitter.mjs",
+    "test:contract": "vitest run --config test/contract/vitest.config.mjs",
+    "test:parity": "vitest run --config test/parity/vitest.config.mjs",
+    "test:e2e-vscode": "node test/e2e-vscode/run.mjs",
+    "smoke:cli": "node test/cli-smoke/run.mjs",
+    "smoke:headless": "node test/headless/run.mjs",
+    "smoke:durability": "node test/headless/durability.mjs",
+    "smoke:browser": "node test/browser-e2e/run.mjs",
+    "smoke:primeng": "node test/browser-e2e/primeng.mjs",
+    "test:kat": "node test/kat/run.mjs",
+    "kat:gpu": "node test/kat-gpu/run.mjs",
+    "kat:gpu:dry": "node test/kat-gpu/dry-run.mjs",
+    "test:live-vscode": "vitest run --config test/live-smoke/vitest.config.mjs",
+    "check-ab-gate": "node test/q2-ab/gate.mjs --selftest",
+    "check-policy-ab": "node test/q2-ab/stagnationScore.mjs --selftest && node test/q2-ab/policyGate.mjs --selftest",
+    "check-stagnation-replay": "node test/q2-ab/stagnationReplay.mjs --selftest",
+    "check-remote-budget": "node test/q2-ab/remoteBudget.mjs --selftest"
+  },
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.14",
+    "@types/node": "^22.20.4",
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6",
+    "typescript": "^5.6.3",
+    "vitest": "^5.0.2"
+  }
+}

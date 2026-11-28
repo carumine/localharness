@@ -1,0 +1,26 @@
+{
+  "name": "@localharness/provider-llamacpp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "OpenAI-compatible streaming client for a local llama-server",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@localharness/protocol": "*",
+    "undici": "^7.24.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.4",
+    "typescript": "^5.6.3",
+    "vitest": "^5.0.2"
+  }
+}

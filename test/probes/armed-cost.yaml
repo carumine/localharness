@@ -1,0 +1,43 @@
+# Configuration for the cost-runaway probe, and for nothing else.
+#
+# The cumulative turn stop ships disarmed (`agent.turnCost.stopTokens: 0`)
+# because a threshold measured on one engine is not a fact about another. This
+# file arms it, at a number small enough that a probe reaches it in one turn
+# instead of an afternoon: the point is to watch the stop fire and name its
+# reason, not to re-measure where 500_000 sits.
+#
+#   LOCALHARNESS_CONFIG=test/probes/armed-cost.yaml \
+#     npm run benchmark -- --suite external \
+#       --external-catalog test/probes/catalog.mjs --id probe-cost-runaway-01
+#
+# Everything else mirrors the local probe profile so the probe measures
+# the stop and not a different model.
+
+defaultProfile: probe-local
+profiles:
+  probe-local:
+    model:
+      apiBase: http://127.0.0.1:8080/v1
+      model: qwen3.6-35b-a3b
+      temperature: 0.6
+      topK: 20
+      topP: 0.95
+      preserveThinking: true
+      maxOutputTokens: 8192
+    agent:
+      turnCost:
+        # Below the CHEAPEST run of this probe observed so far, not below its
+        # average. At 80_000 the first attempt never reached the stop: that run
+        # happened to give up after 63_175 tokens and six calls, so the number
+        # measured the model's mood rather than the mechanism. The same task in
+        # the same configuration also spent 403_127 tokens over nineteen calls.
+        # A threshold that only fires on the expensive days proves nothing on
+        # the cheap ones.
+        warnTokens: 20000
+        stopTokens: 40000
+    tools:
+      fileWritesPolicy: allow
+      terminalPolicy: allow
+      shell: auto
+    editing:
+      maxReadFileChars: 65536

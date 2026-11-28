@@ -1,0 +1,241 @@
+/**
+ * Which terminal command lines can destroy what cannot be brought back.
+ *
+ * "Approve for me" admits every command line without asking, and that is what
+ * it is for. But it put `rm -rf` of a large model directory on the same
+ * footing as `ls`: the deletion ran without a question, while a read-only
+ * memory search in the same chat waited fifteen minutes for one. The risk of a
+ * command follows the damage it can do, and the damage of a recursive delete,
+ * a hard reset or a disk tool is of another order than a build's.
+ *
+ * This module answers one question: does this line contain something
+ * destructive? It is the reverse of readOnlyCommand.ts and leans the other
+ * way. A false positive costs one question under a mode that otherwise asks
+ * none; a false negative leaves things as they were before this module. So
+ * the line is read loosely — split on the shell's separators, wrappers such as
+ * `sudo`, `xargs` or `nice` skipped — and anything that looks like one of the
+ * listed operations counts. It is a confirmation for the person at the
+ * keyboard, not a sandbox: a command that builds `rm` out of variables or
+ * runs a script that deletes is not seen, and SECURITY.md says so.
+ */
+
+import type { ToolCallRequest } from "@localharness/protocol";
+
+/** Where one command ends and the next may begin. */
+const SEPARATORS = /\|\||&&|[;&|\n\r`(){}]|\$\(/;
+
+/** Programs that run the command after them; their own options are skipped. */
+const WRAPPERS: ReadonlySet<string> = new Set([
+  "sudo",
+  "doas",
+  "env",
+  "nohup",
+  "time",
+  "nice",
+  "ionice",
+  "taskset",
+  "chrt",
+  "stdbuf",
+  "timeout",
+  "command",
+  "exec",
+  "builtin",
+  "xargs",
+  "busybox",
+]);
+
+/** Wrapper options that take the next token as their value. */
+const WRAPPER_VALUE_OPTIONS: ReadonlySet<string> = new Set([
+  "-n", // nice, xargs
+  "-u", // sudo, env
+  "-g", // sudo
+  "-c", // ionice
+  "-p", // chrt
+  "-I", // xargs
+  "-L", // xargs
+  "-P", // xargs
+  "-s", // timeout
+  "-k", // timeout
+]);
+
+/** Disk and filesystem tools: nothing they do is undone by a rebuild. */
+const ALWAYS_DESTRUCTIVE: ReadonlyMap<string, string> = new Map([
+  ["mkfs", "creates a filesystem (mkfs)"],
+  ["mke2fs", "creates a filesystem (mke2fs)"],
+  ["mkswap", "formats a swap area (mkswap)"],
+  ["wipefs", "wipes filesystem signatures (wipefs)"],
+  ["shred", "overwrites files beyond recovery (shred)"],
+  ["fdisk", "edits a partition table (fdisk)"],
+  ["sfdisk", "edits a partition table (sfdisk)"],
+  ["parted", "edits a partition table (parted)"],
+  ["blkdiscard", "discards a device's blocks (blkdiscard)"],
+  ["truncate", "truncates files (truncate)"],
+  ["format", "formats a volume (format)"],
+  ["format-volume", "formats a volume (Format-Volume)"],
+  ["clear-disk", "clears a disk (Clear-Disk)"],
+  ["remove-partition", "removes a partition (Remove-Partition)"],
+]);
+
+/**
+ * An argument naming something outside the working directory: a home or
+ * absolute path, a drive, or a `..` segment (the same reading as
+ * readOnlyCommand.ts). The policy does not know the workspace's own absolute
+ * path, so an absolute path inside it counts too: one more question, never one
+ * fewer.
+ */
+const OUTSIDE_WORKSPACE = /^(~|[\\/]|[A-Za-z]:)|(^|[\\/])\.\.([\\/]|$)/;
+
+/** PowerShell's -Recurse and -Force, in any unambiguous abbreviation. */
+const POWERSHELL_RECURSE_OR_FORCE = /^-(r|re|rec|recu|recur|recurs|recurse|fo|for|forc|force)$/i;
+
+function unquote(token: string): string {
+  return token.replace(/^["']+|["']+$/g, "");
+}
+
+/** Argument zero as a lower-case program name: no directory, no `.exe`. */
+function programName(token: string): string {
+  const base = token.split(/[\\/]/).pop() ?? token;
+  return base.toLowerCase().replace(/\.exe$/, "");
+}
+
+/** The tokens of one command, wrappers and assignments stripped from the front. */
+function commandTokens(segment: string): string[] {
+  const tokens = segment.trim().split(/\s+/).filter((token) => token !== "").map(unquote);
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index]!;
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      index += 1;
+      continue;
+    }
+    if (!WRAPPERS.has(programName(token))) break;
+    const wrapper = programName(token);
+    index += 1;
+    // The wrapper's own options, and a value where one is expected.
+    while (index < tokens.length) {
+      const option = tokens[index]!;
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(option)) {
+        index += 1;
+      } else if (option.startsWith("-")) {
+        index += WRAPPER_VALUE_OPTIONS.has(option) ? 2 : 1;
+      } else if (
+        (wrapper === "timeout" || wrapper === "taskset" || wrapper === "chrt") &&
+        /^[0-9.,xa-fA-F]+[smhd]?$/.test(option)
+      ) {
+        // timeout's duration, taskset's mask, chrt's priority.
+        index += 1;
+      } else {
+        break;
+      }
+    }
+  }
+  return tokens.slice(index);
+}
+
+function shortFlagsInclude(argument: string, letters: RegExp): boolean {
+  return /^-[A-Za-z]+$/.test(argument) && letters.test(argument.slice(1));
+}
+
+/** What one command destroys, or undefined. */
+function destructiveCommand(tokens: readonly string[]): string | undefined {
+  const [first, ...args] = tokens;
+  if (first === undefined) return undefined;
+  const name = programName(first);
+  const always = ALWAYS_DESTRUCTIVE.get(name) ?? (name.startsWith("mkfs.") ? "creates a filesystem (mkfs)" : undefined);
+  if (always !== undefined) return always;
+  const outside = args.find((argument) => !argument.startsWith("-") && OUTSIDE_WORKSPACE.test(argument));
+
+  switch (name) {
+    case "rm": {
+      if (
+        args.some(
+          (argument) =>
+            shortFlagsInclude(argument, /[rRf]/) ||
+            argument === "--recursive" ||
+            argument === "--force" ||
+            argument === "--no-preserve-root" ||
+            POWERSHELL_RECURSE_OR_FORCE.test(argument),
+        )
+      ) {
+        return "recursive or forced removal (rm -r/-f)";
+      }
+      return outside === undefined ? undefined : `removal outside the workspace (rm ${outside})`;
+    }
+    case "unlink":
+    case "rmdir":
+      // POSIX rmdir removes empty directories only; cmd's `rmdir /s` is a tree.
+      if (args.some((argument) => argument.toLowerCase() === "/s")) return "recursive removal (rmdir /s)";
+      return outside === undefined ? undefined : `removal outside the workspace (${name} ${outside})`;
+    case "remove-item":
+    case "ri":
+    case "del":
+    case "erase":
+    case "rd": {
+      if (args.some((argument) => POWERSHELL_RECURSE_OR_FORCE.test(argument) || /^\/[sSqQ]$/.test(argument))) {
+        return `recursive or forced removal (${first})`;
+      }
+      return outside === undefined ? undefined : `removal outside the workspace (${first} ${outside})`;
+    }
+    case "find": {
+      if (args.includes("-delete")) return "deletes what it finds (find -delete)";
+      for (const [index, argument] of args.entries()) {
+        if (["-exec", "-execdir", "-ok", "-okdir"].includes(argument)) {
+          const run = args[index + 1];
+          if (run !== undefined && ["rm", "shred", "unlink", "truncate"].includes(programName(run))) {
+            return `deletes what it finds (find ${argument} ${run})`;
+          }
+        }
+      }
+      return undefined;
+    }
+    case "dd":
+      return args.some((argument) => argument.toLowerCase().startsWith("of=")) ? "writes raw blocks (dd of=)" : undefined;
+    case "git": {
+      // Global options first: -C <path> and -c <key=value> take a value.
+      let index = 0;
+      while (index < args.length && args[index]!.startsWith("-")) {
+        index += args[index] === "-C" || args[index] === "-c" ? 2 : 1;
+      }
+      const subcommand = args[index];
+      const rest = args.slice(index + 1);
+      if (subcommand === "reset" && rest.includes("--hard")) {
+        return "discards uncommitted work (git reset --hard)";
+      }
+      if (subcommand === "clean" && rest.some((argument) => argument === "--force" || shortFlagsInclude(argument, /f/))) {
+        return "deletes untracked files (git clean -f)";
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Why this command line is destructive, or undefined when nothing in it is.
+ * `extraPatterns` are the profile's own additions (`tools.destructiveCommandPatterns`):
+ * text matched anywhere in the line without regard to case, like the slow
+ * commands of `tools.commandTimeouts`.
+ */
+export function destructiveCommandLine(
+  commandLine: string,
+  extraPatterns: readonly string[] = [],
+): string | undefined {
+  if (typeof commandLine !== "string" || commandLine.trim() === "") return undefined;
+  for (const segment of commandLine.split(SEPARATORS)) {
+    const reason = destructiveCommand(commandTokens(segment));
+    if (reason !== undefined) return reason;
+  }
+  const lowered = commandLine.toLowerCase();
+  const pattern = extraPatterns.find((candidate) => lowered.includes(candidate.toLowerCase()));
+  return pattern === undefined ? undefined : `matches tools.destructiveCommandPatterns "${pattern}"`;
+}
+
+/** The same question for a proposed terminal call, read where the adapter reads it. */
+export function destructiveCommandRequest(
+  request: ToolCallRequest,
+  extraPatterns: readonly string[] = [],
+): string | undefined {
+  const command = request.arguments.command;
+  return typeof command === "string" ? destructiveCommandLine(command, extraPatterns) : undefined;
+}

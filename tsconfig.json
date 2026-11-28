@@ -1,0 +1,18 @@
+{
+  "//": "Solution file: `tsc --build` compiles every tsc-emitting workspace in dependency order (incrementally). The VS Code extension is intentionally absent — it type-checks with --noEmit and bundles with esbuild (see apps/vscode-extension/package.json).",
+  "files": [],
+  "references": [
+    { "path": "packages/protocol" },
+    { "path": "packages/core" },
+    { "path": "packages/provider-llamacpp" },
+    { "path": "packages/provider-anthropic" },
+    { "path": "packages/lsp-bridge" },
+    { "path": "packages/syntax-tree" },
+    { "path": "packages/tools-node" },
+    { "path": "packages/host" },
+    { "path": "packages/markdown" },
+    { "path": "apps/cli" },
+    { "path": "apps/web" },
+    { "path": "apps/desktop" }
+  ]
+}

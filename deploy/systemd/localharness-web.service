@@ -1,0 +1,52 @@
+# Example systemd user unit for localharness-web: one chat host that starts
+# with the session, reopens the chat that was active last, and is reached only
+# over the tailnet. See README.md, "Remote host" → "Run as a service".
+#
+# Install (as the user that owns ~/.localharness, no root needed):
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/systemd/localharness-web.service ~/.config/systemd/user/
+#   edit the paths and names marked "edit" below
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now localharness-web
+#   loginctl enable-linger "$USER"     # keep it running without a login session
+#
+# The model server (llama-server) is a separate service: this unit only talks
+# to the endpoint of the profile and neither starts nor stops it.
+
+[Unit]
+Description=LocalHarness Web chat host
+Documentation=https://github.com/carumine/localharness#run-as-a-service
+# A user manager cannot see the system's network-online.target, so these two
+# lines order nothing there; they document the intent and take effect if the
+# unit is ever run by the system manager. Restart= below covers an address
+# (tailnet, LAN) that is not up yet when the user manager starts.
+Wants=network-online.target
+After=network-online.target
+# A non-zero exit that repeats (a missing --resume chat, an unreadable token
+# file) stops after five tries in two minutes instead of looping forever.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# edit: the absolute path of node (`command -v node`) and of the checkout.
+# The listener stays on loopback and `tailscale serve --bg 4317` publishes it
+# over HTTPS to the tailnet alone — HTTPS is what notifications and the
+# iPhone Home Screen app require.
+ExecStart=/usr/bin/node %h/localharness/apps/web/dist/main.js \
+  --profile local \
+  --host 127.0.0.1 --port 4317 \
+  --allowed-host workstation.example-tailnet.ts.net \
+  --auth-token-file %h/.localharness/web-token \
+  --resume-last
+# Alternative without tailscale serve: bind the tailnet address directly. Plain
+# HTTP, so no notifications and no Home Screen app; the token stays required.
+#   --host 100.x.y.z --allowed-host 100.x.y.z:4317
+# --resume <chat-id> instead of --resume-last pins one chat, and refuses to
+# start when it is missing.
+# Optional: --notify-webhook https://ntfy.example/your-topic
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

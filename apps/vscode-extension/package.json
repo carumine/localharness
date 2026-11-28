@@ -1,0 +1,169 @@
+{
+  "name": "localharness-vscode",
+  "displayName": "LocalHarness",
+  "description": "Forge AI-powered code locally or remotely with a verified tool-loop and host-owned policy. No telemetry.",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "localharness",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "pricing": "Free",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/carumine/localharness.git"
+  },
+  "bugs": {
+    "url": "https://github.com/carumine/localharness/issues"
+  },
+  "homepage": "https://github.com/carumine/localharness#readme",
+  "categories": [
+    "Machine Learning",
+    "Other"
+  ],
+  "keywords": [
+    "llama.cpp",
+    "local llm",
+    "offline",
+    "privacy",
+    "ai assistant",
+    "code agent",
+    "chat",
+    "self-hosted"
+  ],
+  "galleryBanner": {
+    "color": "#1e1b4b",
+    "theme": "dark"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "LocalHarness edits workspace files and can run terminal commands through consent-gated tools, so it only activates in trusted workspaces."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "LocalHarness's tools read and write the workspace through the local filesystem, which virtual workspaces do not provide."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "localharness.openChat",
+        "title": "LocalHarness: Open Chat"
+      },
+      {
+        "command": "localharness.supportReport",
+        "title": "LocalHarness: Show Support Report"
+      },
+      {
+        "command": "localharness.openTranscript",
+        "title": "LocalHarness: Open Current Transcript"
+      },
+      {
+        "command": "localharness.connectRemote",
+        "title": "LocalHarness: Connect to Remote Host"
+      },
+      {
+        "command": "localharness.disconnectRemote",
+        "title": "LocalHarness: Disconnect from Remote Host"
+      },
+      {
+        "command": "localharness.setRemoteToken",
+        "title": "LocalHarness: Set Remote Host Token"
+      },
+      {
+        "command": "localharness.mirrorToggle",
+        "title": "LocalHarness: Mirror This Chat to Another Device"
+      },
+      {
+        "command": "localharness.openConfig",
+        "title": "LocalHarness: Open Configuration File"
+      }
+    ],
+    "configuration": {
+      "title": "LocalHarness",
+      "properties": {
+        "localharness.remote.url": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Override of `remote.url` in `~/.localharness/config.yaml`, where the host is normally written once. URL of a `localharness-web` host to use instead of the local session, for example `https://workstation.example-tailnet.ts.net` (the host published with `tailscale serve`) or `http://100.x.y.z:4317`. Default: empty, which leaves `remote.url` of config.yaml in charge (absent there too: the local session).\n\nIn remote mode the chat runs on that machine: its profile, model, tools, files and terminal. The same conversation is open on every device connected to the host, which runs one turn at a time and applies one permission mode to all of them; a deny in its profile always holds. Changes the agent makes are already written there: each gets a card with **View diff** and **Undo**. `/diff`, the laptop's file pickers and `@` mentions, the Claude Code consultant and the local transcript files are off.\n\nOnly `http://` and `https://` with a host and an optional port are accepted: no path, no credentials, no redirects. Read from user settings only, so a workspace cannot redirect the chat. Changing it reloads the chat view. Start the host with a matching `--allowed-host` and with `--auth-token-file`, and store the token with **LocalHarness: Set Remote Host Token** (system keychain, never settings). Keep the host on a private network such as Tailscale."
+        },
+        "localharness.mirror.url": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Override of `mirror.url` in `~/.localharness/config.yaml`, where the CLI and the editor read the mirror from by default; precedence: this setting, then `LOCALHARNESS_MIRROR_URL`, then the file. URL of a `localharness-web` host that receives a **copy** of the chats this machine runs, so another device (a phone, a second machine) can watch them while the work stays here, for example `http://192.0.2.20:8080`. Default: empty, which leaves `mirror.url` of config.yaml (or the variable) in charge; none of them set, no copy is sent.\n\nThis is the opposite of `localharness.remote.url`: with a remote host the chat runs there, with a mirror it runs here and only a copy leaves. Approvals, `/stop` and every tool stay in this window; nothing that device sends runs anything here. A viewer may leave **text**, which arrives in the message box as a draft and becomes a message only if someone here presses Send; **+** → **Text from the viewer** closes that mailbox, and while it is closed the hub refuses the text instead of queueing it. The copy follows the recording, so a chat held back from disk with `/record off` is held back from the hub too, and a discarded chat deletes its copy.\n\nThe host must have been started with `--mirror-token-file` holding the same token. Only `http://` and `https://` are accepted. Read from user settings only, so a checked-out workspace cannot redirect your transcripts elsewhere; keep it on a private network such as Tailscale. The CLI takes the same four settings as `--mirror-to`; `/status` says which of the three places the running copy came from."
+        },
+        "localharness.mirror.tokenFile": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Override of `mirror.tokenFile` in config.yaml. Path of the file holding the hub's mirror token, the same secret its `--mirror-token-file` names, for example `~/.localharness/mirror.token`. Default: empty, the file's `mirror.tokenFile`.\n\nThe token is deliberately a path and never the secret itself: settings are plain JSON on disk and travel with settings sync, so a token here would be copied to every machine you sign in from. The file must be readable only by you (mode `600`) and hold at least 24 printable characters, for example `openssl rand -base64 32`. A missing or world-readable file stops the mirror with a message and leaves the local chat working."
+        },
+        "localharness.mirror.host": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Override of `mirror.host` in config.yaml. The label the hub shows for this machine in its list of mirrored chats, for example `laptop` or `travel-laptop`. Default: empty, the operating-system host name. It is shown to whoever can open the hub, so choose a name that says nothing you would not show a colleague."
+        },
+        "localharness.mirror.redact": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Override of `mirror.redact` in config.yaml, counted only when written here (written `false` turns masking off even if the file turns it on). Mask credential-looking text in the copy before it leaves this machine: private key blocks, `user:pass@host`, `Authorization: Bearer …`, values assigned to a key named `password`, `token` or `secret`, and well-known token shapes. Default: `false`.\n\nThe transcript on this machine keeps exactly what happened; only the copy is scrubbed, with the same masker the transcript's own reasoning record uses. Code, file paths and host names are **not** removed: a chat that hides them is not worth watching. Turn this on when the hub is somewhere you do not fully control."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "localharness",
+          "title": "LocalHarness",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "localharness": [
+        {
+          "type": "webview",
+          "id": "localharness.chatView",
+          "name": "Chat",
+          "icon": "media/icon.svg"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit && esbuild ./src/webview/main.ts --bundle --conditions=source --outfile=dist/webview.js --platform=browser --format=iife --minify --sourcemap && node scripts/check-webview.cjs && esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --format=cjs --minify --sourcemap && node scripts/copy-syntax-wasm.mjs",
+    "dev": "node scripts/copy-syntax-wasm.mjs && esbuild ./src/webview/main.ts --bundle --conditions=source --outfile=dist/webview.js --platform=browser --format=iife --sourcemap && esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --format=cjs --sourcemap --watch",
+    "check-package": "node scripts/check-package.mjs",
+    "package": "npm run build && npm run check-package && vsce package --no-dependencies",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@localharness/core": "*",
+    "@localharness/host": "*",
+    "@localharness/lsp-bridge": "*",
+    "@localharness/markdown": "*",
+    "@localharness/protocol": "*",
+    "@localharness/provider-llamacpp": "*",
+    "@localharness/syntax-tree": "*",
+    "@localharness/tools-node": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.4",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^4.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.6.3",
+    "vitest": "^5.0.2"
+  }
+}

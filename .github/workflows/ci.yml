@@ -1,0 +1,46 @@
+name: CI
+
+# The gates a change must pass before it reaches main, run on a clean machine.
+# They are the same commands CONTRIBUTING.md lists; nothing here is special to
+# the CI, so a green run means the same thing as a green run on a laptop.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: build, test and checks (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:contract
+      - run: npm run test:parity
+      - run: npm run check-api
+      - run: npm run check-docs
+      - run: npm run check-surface
+      - run: npm run check-process-seam
+      - run: npm run check-audit

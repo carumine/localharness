@@ -1,0 +1,8 @@
+# Text files are stored and checked out with LF everywhere: the repo is
+# developed on Windows and built on Linux CI, and eol=lf stops the
+# "LF will be replaced by CRLF" churn on every touch.
+* text=auto eol=lf
+
+# Binary assets must never be eol-normalized.
+*.wasm binary
+*.png binary

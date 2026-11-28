@@ -1,0 +1,14 @@
+{
+  "name": "localharness-e2e-harness",
+  "displayName": "LocalHarness E2E harness",
+  "description": "Empty extension whose only purpose is to give the VS Code test runner a development root. The extension under test is the installed VSIX, never this.",
+  "version": "0.0.0",
+  "private": true,
+  "publisher": "localharness",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": []
+}

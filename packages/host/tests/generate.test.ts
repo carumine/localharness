@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_CONFIG, DegenerateOutputError, type LocalHarnessConfig } from "@localharness/core";
+import type {
+  ChatRequest,
+  LlamaCppClient,
+  StreamEvent,
+} from "@localharness/provider-llamacpp";
+import { createGenerateFn, samplingFrom } from "../src/generate.js";
+
+function configWith(overrides: Partial<LocalHarnessConfig["model"]> = {}): LocalHarnessConfig {
+  return {
+    ...structuredClone(DEFAULT_CONFIG),
+    model: { ...structuredClone(DEFAULT_CONFIG.model), ...overrides },
+  };
+}
+
+/**
+ * Minimal stand-in that records the request and replays scripted events. It
+ * honors the abort signal like a real transport, so the loop guard's own
+ * kill switch reaches the generator under test.
+ */
+function fakeClient(events: StreamEvent[]): {
+  client: LlamaCppClient;
+  requests: ChatRequest[];
+} {
+  const requests: ChatRequest[] = [];
+  const client = {
+    async *streamChat(request: ChatRequest): AsyncGenerator<StreamEvent> {
+      requests.push(request);
+      for (const event of events) {
+        if (request.signal?.aborted) throw new Error("aborted by signal");
+        yield event;
+      }
+    },
+  } as unknown as LlamaCppClient;
+  return { client, requests };
+}
+
+const DONE: StreamEvent = {
+  type: "done",
+  turn: {
+    message: { role: "assistant", content: "ok" },
+    finishReason: "stop",
+    metrics: { promptTokens: 12 },
+  },
+};
+
+describe("samplingFrom", () => {
+  it("forwards only the profile's sampling surface", () => {
+    const sampling = samplingFrom(
+      configWith({ temperature: 0.2, topK: 40, dryMultiplier: 0.8 }),
+    );
+
+    expect(sampling).toEqual({
+      temperature: 0.2,
+      maxTokens: 8192,
+      topK: 40,
+      topP: undefined,
+      repeatPenalty: undefined,
+      repeatLastN: undefined,
+      dryMultiplier: 0.8,
+      reasoningEffort: undefined,
+    });
+  });
+});
+
+describe("createGenerateFn", () => {
+  it("sends every configured sampling parameter to the server", async () => {
+    const { client, requests } = fakeClient([DONE]);
+    const config = configWith({
+      temperature: 0.3,
+      topK: 64,
+      topP: 0.95,
+      repeatPenalty: 1.1,
+      repeatLastN: 256,
+      dryMultiplier: 0.8,
+      reasoningEffort: "none",
+    });
+
+    await createGenerateFn(client, config)([], []);
+
+    expect(requests[0]).toMatchObject({
+      temperature: 0.3,
+      maxTokens: 8192,
+      topK: 64,
+      topP: 0.95,
+      repeatPenalty: 1.1,
+      repeatLastN: 256,
+      dryMultiplier: 0.8,
+      reasoningEffort: "none",
+    });
+  });
+
+  it("stamps the probed context size onto the returned metrics", async () => {
+    const { client } = fakeClient([DONE]);
+
+    const result = await createGenerateFn(client, configWith(), {
+      getContextSize: () => 65_536,
+    })([], []);
+
+    expect(result.metrics).toEqual({ promptTokens: 12, contextSize: 65_536 });
+    expect(result.finishReason).toBe("stop");
+  });
+
+  it("omits the seed unless a host asks for a reproducible generation", async () => {
+    const { client: plain, requests: plainRequests } = fakeClient([DONE]);
+    await createGenerateFn(plain, configWith())([], []);
+    expect(plainRequests[0]).not.toHaveProperty("seed");
+
+    const { client: seeded, requests: seededRequests } = fakeClient([DONE]);
+    await createGenerateFn(seeded, configWith(), { seed: 4711 })([], []);
+    expect(seededRequests[0]?.seed).toBe(4711);
+  });
+
+  it("delivers live events to the host but never the terminal done", async () => {
+    const { client } = fakeClient([
+      { type: "text_delta", text: "hello" },
+      { type: "reasoning_delta", text: "thinking" },
+      DONE,
+    ]);
+    const seen: string[] = [];
+
+    await createGenerateFn(client, configWith(), {
+      onStreamEvent: (event) => seen.push(event.type),
+    })([], []);
+
+    expect(seen).toEqual(["text_delta", "reasoning_delta"]);
+  });
+
+  it("fails loudly when a stream ends without a done event", async () => {
+    const { client } = fakeClient([{ type: "text_delta", text: "truncated" }]);
+
+    await expect(createGenerateFn(client, configWith())([], [])).rejects.toThrow(
+      "stream ended without a done event",
+    );
+  });
+
+  it("unmasks a degenerate loop abort into the error core stops a turn on", async () => {
+    // The guard aborts its own stream once the text repeats verbatim; the
+    // orchestrator must see a DegenerateOutputError, not a bare AbortError.
+    const repeated = "the same sentence over and over. ".repeat(2);
+    const { client } = fakeClient(
+      Array.from({ length: 40 }, () => ({
+        type: "text_delta" as const,
+        text: repeated,
+      })),
+    );
+
+    await expect(
+      createGenerateFn(client, configWith())([], []),
+    ).rejects.toBeInstanceOf(DegenerateOutputError);
+  });
+});

@@ -1,0 +1,40 @@
+{
+  "shell": "PowerShell",
+  "rows": [
+    {
+      "label": "shared catalogue (without run_command)",
+      "tools": 11,
+      "bytes": 8381
+    },
+    {
+      "label": "minimal host",
+      "tools": 12,
+      "bytes": 9170
+    },
+    {
+      "label": "with base stdio LSP",
+      "tools": 15,
+      "bytes": 11239
+    },
+    {
+      "label": "with base VS Code LSP and rename",
+      "tools": 16,
+      "bytes": 12145
+    },
+    {
+      "label": "with extended stdio LSP",
+      "tools": 21,
+      "bytes": 16164
+    },
+    {
+      "label": "with extended VS Code LSP and rename",
+      "tools": 22,
+      "bytes": 17070
+    },
+    {
+      "label": "with browser tools",
+      "tools": 23,
+      "bytes": 16503
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "@localharness/cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "LocalHarness CLI: chat and tool loop against a llama.cpp server or another configured endpoint",
+  "main": "dist/main.js",
+  "bin": {
+    "localharness": "dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "start": "node dist/main.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@localharness/core": "*",
+    "@localharness/host": "*",
+    "@localharness/protocol": "*",
+    "@localharness/provider-llamacpp": "*",
+    "@localharness/tools-node": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.4",
+    "typescript": "^5.6.3",
+    "vitest": "^5.0.2"
+  }
+}

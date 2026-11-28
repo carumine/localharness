@@ -1,0 +1,658 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { join, resolve } from "node:path";
+import { stdin, stderr } from "node:process";
+import {
+  ConfigError,
+  policyFromConfig,
+  Transcript,
+  TurnOrchestrator,
+  type TurnResult,
+} from "@localharness/core";
+import {
+  artifactBuildId,
+  browserManagerFor,
+  composeHostTools,
+  contextWindow,
+  createGenerateFn,
+  optInBlocks,
+  profileOrchestratorOptions,
+  createRunProjectionState,
+  probeRuntime,
+  projectTranscriptEvent,
+} from "@localharness/host";
+import {
+  RunEventBuffer,
+  runFinished,
+  type RunEventPayload,
+  type RunEventType,
+  type RunFinishedDecision,
+} from "@localharness/protocol";
+import { LlamaCppClient } from "@localharness/provider-llamacpp";
+import {
+  BackgroundProcessManager,
+  artifactsPromptBlock,
+  browserPromptBlock,
+  secretNamesSync,
+  composeCodingSystemPrompt,
+  createChatStorage,
+  resolveRecording,
+  currentProcessIsolation,
+  endpointLocation,
+  loadGlobalConfigCatalog,
+  loadProjectInstructions,
+  loadWorkspacePolicy,
+  modelApiKey,
+  recoverJournals,
+  resolveShell,
+  transcriptsDirectory,
+  withWorkspacePolicy,
+  workspaceWarningRecheck,
+} from "@localharness/tools-node";
+import type { CliOptions } from "./options.js";
+import { unlockStorage } from "./storage.js";
+import { cliVersion } from "./version.js";
+
+interface RunOptions extends CliOptions {
+  command: "run";
+  input: string;
+  format: "jsonl";
+}
+
+interface MemorySnapshot {
+  rssMiB: number;
+  heapUsedMiB: number;
+  externalMiB: number;
+  arrayBuffersMiB: number;
+}
+
+function monotonicMs(): number {
+  return Number(process.hrtime.bigint()) / 1_000_000;
+}
+
+function memorySnapshot(): MemorySnapshot {
+  const memory = process.memoryUsage();
+  const mib = 1024 * 1024;
+  return {
+    rssMiB: memory.rss / mib,
+    heapUsedMiB: memory.heapUsed / mib,
+    externalMiB: memory.external / mib,
+    arrayBuffersMiB: memory.arrayBuffers / mib,
+  };
+}
+
+/**
+ * What a metric says when it could not be measured here.
+ *
+ * A missing field reads as "nobody looked"; a zero reads as "measured, and it
+ * was zero". Neither is true of a figure this machine cannot obtain, and a
+ * benchmark that averages an invented zero into its results is worse than one
+ * that has a gap.
+ */
+const UNAVAILABLE = "measurement_unavailable" as const;
+
+type Measured<T> = T | typeof UNAVAILABLE;
+
+/**
+ * Stage-by-stage startup timing.
+ *
+ * Each `mark` closes the stage that was running and opens the next, so the
+ * durations sum to the elapsed time by construction rather than by an
+ * arithmetic that can drift out of agreement with itself.
+ */
+class StageClock {
+  private readonly durations = new Map<string, number>();
+  private last: number;
+
+  constructor(start: number) {
+    this.last = start;
+  }
+
+  mark(stage: string): void {
+    const now = monotonicMs();
+    this.durations.set(stage, now - this.last);
+    this.last = now;
+  }
+
+  snapshot(): Record<string, number> {
+    return Object.fromEntries(this.durations);
+  }
+}
+
+/** A throughput figure, or nothing when there is no duration to divide by. */
+function rate(count: number, milliseconds: number): Measured<number> {
+  if (count <= 0 || milliseconds <= 0) return UNAVAILABLE;
+  return Number(((count * 1000) / milliseconds).toFixed(2));
+}
+
+async function fileSha256(path: string): Promise<Measured<string>> {
+  try {
+    return createHash("sha256").update(await readFile(path)).digest("hex");
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+/**
+ * The endpoint with anything secret-shaped removed.
+ *
+ * A manifest is meant to be handed to someone else, and an OpenAI-compatible
+ * base URL is allowed to carry a key in its query string. Host and port are
+ * what a reader needs to tell two runs apart; the rest is not theirs.
+ */
+function redactEndpoint(apiBase: string): string {
+  try {
+    const url = new URL(apiBase);
+    return `${url.protocol}//${url.host}${url.pathname}`;
+  } catch {
+    return "unparseable";
+  }
+}
+
+/** True when running from the packaged single executable rather than Node. */
+function isStandalone(): boolean {
+  // The SEA entry point is the executable itself; a normal run has a script.
+  return process.argv[1] === undefined || process.argv[1] === process.execPath;
+}
+
+/**
+ * What the endpoint says it is running.
+ *
+ * llama-server answers /props with its build; other OpenAI-compatible servers
+ * do not, and a remote catalog may answer nothing at all. Absence is reported
+ * as such — inventing "llama.cpp" for whatever is at the other end would put
+ * a claim in the provenance record that nobody checked.
+ */
+async function llamaRuntimeIdentity(client: LlamaCppClient): Promise<Measured<string>> {
+  try {
+    const probe = await client.probeServer();
+    return probe.buildInfo !== undefined && probe.buildInfo.length > 0
+      ? probe.buildInfo
+      : UNAVAILABLE;
+  } catch {
+    return UNAVAILABLE;
+  }
+}
+
+function peakMemory(a: MemorySnapshot, b: MemorySnapshot): MemorySnapshot {
+  return {
+    rssMiB: Math.max(a.rssMiB, b.rssMiB),
+    heapUsedMiB: Math.max(a.heapUsedMiB, b.heapUsedMiB),
+    externalMiB: Math.max(a.externalMiB, b.externalMiB),
+    arrayBuffersMiB: Math.max(a.arrayBuffersMiB, b.arrayBuffersMiB),
+  };
+}
+
+/** How long a cancelled turn may take to unwind before the run closes anyway. */
+const CANCELLATION_GRACE_MS = 5_000;
+
+const CANCELLATION_GRACE = Symbol("cancellation grace expired");
+
+/**
+ * Resolves only after cancellation was requested and the grace period passed.
+ * Raced against the turn, it converts "the turn ignored the abort" from a hang
+ * into a recorded, cancelled run.
+ */
+function cancellationGrace(
+  signal: AbortSignal,
+  graceMs: number,
+): Promise<typeof CANCELLATION_GRACE> {
+  return new Promise((resolveGrace) => {
+    const arm = (): void => {
+      const timer = setTimeout(() => resolveGrace(CANCELLATION_GRACE), graceMs);
+      timer.unref();
+    };
+    if (signal.aborted) arm();
+    else signal.addEventListener("abort", arm, { once: true });
+  });
+}
+
+function appendRunEvent<T extends RunEventType>(
+  stream: RunEventBuffer,
+  type: T,
+  payload: RunEventPayload<T>,
+): void {
+  stream.append(type, payload);
+}
+
+/**
+ * The prompt, from a file or from stdin, without the byte-order mark.
+ *
+ * `Out-File -Encoding utf8` on Windows PowerShell 5.1 writes a BOM, and so do
+ * several editors. Left in, it becomes the first character the model reads and
+ * the first character of the hash recorded in the manifest — so two runs of
+ * the same prompt would hash differently depending on which editor wrote it.
+ * Nobody should have to know about encodings to ask a question.
+ */
+async function readPrompt(input: string): Promise<{ text: string; source: "file" | "stdin" }> {
+  if (input === "-") {
+    let text = "";
+    for await (const chunk of stdin) text += chunk;
+    return { text: text.replace(/^﻿/u, ""), source: "stdin" };
+  }
+  const text = await readFile(resolve(input), "utf8");
+  return { text: text.replace(/^﻿/u, ""), source: "file" };
+}
+
+function resultOutcome(
+  result: TurnResult,
+  timedOut: boolean,
+  denied: boolean,
+  mutationFailed: boolean,
+  toolFailedWithChanges: boolean,
+): RunFinishedDecision {
+  if (timedOut) return runFinished("timed_out", "timeout");
+  if (denied) return runFinished("denied", "policy_denied");
+  if (mutationFailed) return runFinished("failed", "mutation_verification_failed");
+  // A tool that OBSERVED changes and then failed: the run fails anyway, but
+  // for the right reason. `mutation_verification_failed` carries exit 15,
+  // which tells the reader "unverified mutation or failed rollback" — that
+  // is, suspect the integrity of the workspace. A red test that wrote a
+  // temporary file is exit 14: a tool failed.
+  if (toolFailedWithChanges) return runFinished("failed", "tool_failed");
+  switch (result.stopReason) {
+    case "completed": return runFinished("succeeded", "completed");
+    case "cancelled": return runFinished("cancelled", "cancelled");
+    default: return runFinished("failed", result.stopReason);
+  }
+}
+
+/** Execute one non-interactive run. stdout remains a strict JSONL stream. */
+export async function runHeadless(options: RunOptions): Promise<number> {
+  const startedAtMs = monotonicMs();
+  // Startup is measured in named stages rather than as one number. "It takes
+  // 900 ms to start" is not something anyone can act on; "600 ms of it is
+  // loading the catalog" is.
+  const stages = new StageClock(startedAtMs);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(options.profile ? { LOCALHARNESS_PROFILE: options.profile } : {}),
+    ...(options.record === undefined ? {} : { LOCALHARNESS_RECORDING: options.record ? "on" : "off" }),
+  };
+  const workspaceRoot = env.LOCALHARNESS_WORKSPACE ?? process.cwd();
+  stages.mark("arguments");
+  const prompt = await readPrompt(options.input);
+  if (prompt.text.trim() === "") throw new ConfigError("input prompt is empty");
+  const inputSha256 = createHash("sha256").update(prompt.text, "utf8").digest("hex");
+  stages.mark("input");
+
+  const catalog = await loadGlobalConfigCatalog(env);
+  const loaded = catalog.active;
+  const config = loaded.config;
+  stages.mark("config");
+  const apiBase = env.LOCALHARNESS_API_BASE ?? config.model.apiBase;
+  const client = new LlamaCppClient({
+    apiBase,
+    apiKey: modelApiKey(config.model, env),
+    model: config.model.model,
+  });
+  const runId = randomUUID();
+  const transcriptPath = options.transcript
+    ? resolve(options.transcript)
+    : join(transcriptsDirectory(), `${runId}.jsonl`);
+  // A run cannot ask for a passphrase: with encryption required the key comes
+  // from storage.keyEnv, or the store stays locked and writes nothing.
+  const storageKeys = await unlockStorage(config, { stderr, env });
+  const storage = createChatStorage({
+    ...(config.storage ? { encryption: config.storage.encryption } : {}),
+    ...(storageKeys ? { keys: storageKeys } : {}),
+  });
+  // An explicit --transcript is the caller asking for that file: it is opened
+  // at once (and refused if it exists), whatever the recording rule says. The
+  // default file waits for the workspace policy, which may forbid recording;
+  // the events emitted meanwhile are replayed into it from the buffer.
+  let sink = options.transcript
+    ? await storage.openRunSink(runId, transcriptPath)
+    : undefined;
+  const memoryBefore = memorySnapshot();
+  let memoryPeak = memoryBefore;
+  let samplingStopped = false;
+  const memorySampler = setInterval(() => {
+    memoryPeak = peakMemory(memoryPeak, memorySnapshot());
+  }, 250);
+  memorySampler.unref();
+  const stopMemorySampler = (): MemorySnapshot => {
+    if (!samplingStopped) {
+      clearInterval(memorySampler);
+      samplingStopped = true;
+    }
+    memoryPeak = peakMemory(memoryPeak, memorySnapshot());
+    return memoryPeak;
+  };
+  const stream = new RunEventBuffer(runId, () => new Date().toISOString(), (event) => sink?.append(event));
+  appendRunEvent(stream, "run_started", {
+    profile: loaded.name,
+    provider: {
+      id: "llama.cpp",
+      location: endpointLocation(apiBase),
+      ...(config.model.model ? { model: config.model.model } : {}),
+    },
+    inputSource: prompt.source,
+    approvalMode: "deny",
+  });
+  const runStartedAtMs = monotonicMs();
+  stages.mark("transcript");
+
+  await recoverJournals(workspaceRoot);
+  stages.mark("journalRecovery");
+  const instructions = await loadProjectInstructions(workspaceRoot);
+  const workspacePolicy = await loadWorkspacePolicy(workspaceRoot);
+  // A run cannot ask, so `ask` records nothing unless --transcript named a file.
+  const recorded =
+    options.transcript !== undefined ||
+    resolveRecording({
+      ...(config.storage ? { storage: config.storage } : {}),
+      env,
+      ...(workspacePolicy ? { workspacePolicy } : {}),
+    }).mode === "on";
+  if (sink === undefined && recorded) {
+    const opened = await storage.openRunSink(runId, transcriptPath);
+    for (const event of stream.all()) opened?.append(event);
+    sink = opened;
+  }
+  const projection = createRunProjectionState({ failClosedApprovals: true });
+  // Token accounting for the manifest, taken from the events the run itself
+  // emitted rather than recomputed: the manifest must not be able to disagree
+  // with the transcript it summarizes.
+  const tokens = {
+    prompt: 0,
+    completion: 0,
+    total: 0,
+    cachedPrompt: 0,
+    processedPrompt: 0,
+  };
+  let measuredGenerations = 0;
+  let cachedPromptGenerations = 0;
+  let processedPromptGenerations = 0;
+  let contextEpochsApplied = 0;
+  let reasoningBytesRemoved = 0;
+  let reclaimedContextBytes = 0;
+  // Fresh-context handoffs (agent.contextHandoff): counted so a campaign can
+  // tell a run that continued past a full window from one that never filled it.
+  let contextHandoffs = 0;
+  // First-emission observation projection (P2). Counted apart from the epoch
+  // numbers above on purpose: an epoch REWRITES history the provider already
+  // read, this narrows a message before it is ever sent. Summing them would
+  // hide the one difference that decides whether a saving costs re-prefill.
+  let observationsProjected = 0;
+  let observationBytesReclaimed = 0;
+  let firstTokenMs: number | undefined;
+  const transcript = new Transcript((event) => {
+    if (event.type === "generation_metrics") {
+      measuredGenerations += 1;
+      tokens.prompt += event.metrics.promptTokens ?? 0;
+      tokens.completion += event.metrics.completionTokens ?? 0;
+      tokens.total += event.metrics.totalTokens ?? 0;
+      if (event.metrics.cachedPromptTokens !== undefined) {
+        tokens.cachedPrompt += event.metrics.cachedPromptTokens;
+        cachedPromptGenerations += 1;
+      }
+      if (event.metrics.processedPromptTokens !== undefined) {
+        tokens.processedPrompt += event.metrics.processedPromptTokens;
+        processedPromptGenerations += 1;
+      }
+      if (firstTokenMs === undefined && event.metrics.firstTokenMs !== undefined) {
+        firstTokenMs = event.metrics.firstTokenMs;
+      }
+    }
+    if (event.type === "context_handoff") {
+      contextHandoffs += 1;
+    }
+    if (event.type === "context_epoch") {
+      contextEpochsApplied += 1;
+      reasoningBytesRemoved += event.reasoningBytesRemoved;
+      reclaimedContextBytes += event.reclaimedContextBytes;
+    }
+    if (event.type === "observation_projected") {
+      observationsProjected += 1;
+      observationBytesReclaimed += event.reclaimedBytes;
+    }
+    projectTranscriptEvent(event, stream, projection);
+  });
+  // The run's browser, when the profile has one and does not deny it: with
+  // browserPolicy ask a run fails closed at the first browser_open, like every
+  // other consent prompt; allow is what a run needs.
+  const browserManager = browserManagerFor(undefined, workspaceRoot, config);
+  const systemPrompt = composeCodingSystemPrompt(
+    config.systemMessage,
+    { workspaceRoot, terminalShell: resolveShell(config.tools.shell).label },
+    instructions,
+    undefined,
+    optInBlocks(
+      artifactsPromptBlock(config.artifacts),
+      browserManager ? browserPromptBlock(config.browser, secretNamesSync(config.browser?.secretsFile)) : undefined,
+    ),
+  );
+  // n_ctx, when the endpoint reports it, or the window the profile declares.
+  // Without either the context-pressure stop and a profile's context handoff
+  // have no evidence to act on, and a long headless run meets the server's
+  // own truncation instead. A probe that fails leaves the declared window, or
+  // none: the run proceeds as before, blind to it.
+  let contextSize = contextWindow(config.model.contextSize);
+  try {
+    contextSize = contextWindow(
+      config.model.contextSize,
+      (await probeRuntime(client, 5_000)).contextSize,
+    );
+  } catch {
+    // The declared window, if any, stands.
+  }
+  const generate = createGenerateFn(client, config, { getContextSize: () => contextSize });
+  // A profile with tools.backgroundProcesses gets the same four tools here as
+  // in the chat surfaces. Without a manager they were silently left out of
+  // the catalogue, and a profile whose observationProjection named
+  // await_process_output failed validation in `localharness run` only. The
+  // processes are the run's: closeAll() below ends them with it.
+  const processManager = config.tools.backgroundProcesses
+    ? new BackgroundProcessManager()
+    : undefined;
+  const orchestrator = new TurnOrchestrator({
+    generate,
+    // No `consult` seams: a run has no one to approve a consultation preview,
+    // so the private consultant (consult.mode: abstract) is not offered here.
+    tools: composeHostTools({
+      workspaceRoot,
+      config,
+      autoCommitVerifiedMutations: true,
+      ...(processManager ? { processManager } : {}),
+      ...(browserManager ? { browserManager } : {}),
+    }),
+    transcript,
+    systemMessage: systemPrompt.message,
+    systemPromptSourceBytes: systemPrompt.sourceBytes,
+    ...profileOrchestratorOptions(config, () => contextSize),
+    policy: withWorkspacePolicy(policyFromConfig(config.tools), workspacePolicy),
+    // Headless mode is non-interactive and fail-closed: configured `ask`
+    // decisions are denied rather than silently approved or prompted.
+    confirm: async () => false,
+    recheckWarnings: workspaceWarningRecheck(workspaceRoot),
+    acknowledgeWarning: async () => undefined,
+  });
+  stages.mark("composition");
+  const controller = new AbortController();
+  let timedOut = false;
+  let signalled: NodeJS.Signals | undefined;
+  const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, options.timeoutMs);
+  // Ctrl+C asks the turn to stop; it does not end the process here. The run
+  // still owes its transcript a run_finished, and a second signal is left to
+  // the default handler so a wedged run stays killable.
+  const onSignal = (signal: NodeJS.Signals): void => {
+    if (signalled !== undefined) {
+      process.removeListener("SIGINT", onSignal);
+      process.removeListener("SIGTERM", onSignal);
+      process.kill(process.pid, signal);
+      return;
+    }
+    signalled = signal;
+    stderr.write(`${signal} received: cancelling the turn\n`);
+    controller.abort();
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  let exitCode = 17;
+  try {
+    const turnStartedAtMs = monotonicMs();
+    // Bounded: once cancellation is requested the run gets a fixed grace
+    // period to unwind. Waiting forever for a turn that will not stop is how a
+    // cancelled run ends up with no record of having been cancelled.
+    const result = await Promise.race([
+      orchestrator.runTurn(prompt.text, undefined, controller.signal),
+      cancellationGrace(controller.signal, CANCELLATION_GRACE_MS),
+    ]);
+    const turnFinishedAtMs = monotonicMs();
+    const final =
+      result === CANCELLATION_GRACE
+        ? runFinished(
+            timedOut ? "timed_out" : "cancelled",
+            timedOut ? "timeout" : "cancellation_grace_expired",
+          )
+        : resultOutcome(result, timedOut, projection.policyDenied, projection.mutationVerificationFailed, projection.toolFailedWithChanges);
+    appendRunEvent(stream, "run_finished", final);
+    const runFinishedAtMs = monotonicMs();
+    if (options.artifacts !== undefined) {
+      const memoryAfter = memorySnapshot();
+      const peak = stopMemorySampler();
+      const artifactDirectory = resolve(options.artifacts);
+      await mkdir(artifactDirectory, { recursive: true });
+      // The transcript is hashed after the flush, so the manifest describes
+      // the file that exists rather than the one that was being written.
+      await sink?.flush();
+      const turnMs = turnFinishedAtMs - turnStartedAtMs;
+      const manifest = {
+        schemaVersion: 2,
+        runId,
+        // Identity: what claimed to run, and which bytes actually did.
+        localharness: {
+          version: await cliVersion(resolve(__dirname, "..", "..", "..", "package.json")),
+          buildId: await artifactBuildId(),
+          standalone: isStandalone(),
+        },
+        profile: loaded.name,
+        provider: {
+          id: "llama.cpp",
+          location: endpointLocation(apiBase),
+          // Redacted: an endpoint can carry a token in its query string, and a
+          // manifest is meant to be shareable evidence.
+          endpoint: redactEndpoint(apiBase),
+          model: config.model.model ?? UNAVAILABLE,
+          request: {
+            reasoningEffort: config.model.reasoningEffort ?? UNAVAILABLE,
+            preserveThinking: config.model.preserveThinking ?? UNAVAILABLE,
+          },
+          runtime: await llamaRuntimeIdentity(client),
+        },
+        input: { source: prompt.source, sha256: inputSha256, chars: prompt.text.length },
+        context: {
+          epochPolicy: config.agent.contextEpoch ?? "disabled",
+          epochsApplied: contextEpochsApplied,
+          reasoningBytesRemoved,
+          reclaimedContextBytes,
+          handoffPolicy: config.agent.contextHandoff ?? "disabled",
+          handoffsApplied: contextHandoffs,
+          contextSize: contextSize ?? UNAVAILABLE,
+          observationProjection: config.agent.observationProjection ?? "disabled",
+          observationsProjected,
+          observationBytesReclaimed,
+        },
+        transcript: sink
+          ? {
+              path: transcriptPath,
+              sha256: await fileSha256(transcriptPath),
+              eventCount: stream.all().length,
+            }
+          : {
+              // Not recorded: no file, so no path and no hash to claim.
+              path: UNAVAILABLE,
+              sha256: UNAVAILABLE,
+              eventCount: stream.all().length,
+            },
+        isolation: currentProcessIsolation(),
+        outcome: final.outcome,
+        reason: final.reason,
+        exitCode: final.exitCode,
+        performance: {
+          startupMs: runStartedAtMs - startedAtMs,
+          startupStages: stages.snapshot(),
+          firstTokenMs: firstTokenMs ?? UNAVAILABLE,
+          turnMs,
+          totalMs: runFinishedAtMs - startedAtMs,
+          tokens: {
+            prompt: tokens.prompt,
+            cachedPrompt:
+              measuredGenerations > 0 &&
+              cachedPromptGenerations === measuredGenerations
+                ? tokens.cachedPrompt
+                : UNAVAILABLE,
+            processedPrompt:
+              measuredGenerations > 0 &&
+              processedPromptGenerations === measuredGenerations
+                ? tokens.processedPrompt
+                : UNAVAILABLE,
+            completion: tokens.completion,
+            total: tokens.total,
+            // Rates only where there is a duration to divide by: a run that
+            // took no measurable time has no throughput, it has no data.
+            tokensPerSecond: rate(tokens.completion, turnMs),
+            promptTokensPerSecond: rate(tokens.prompt, turnMs),
+          },
+          memory: {
+            runner: {
+              before: memoryBefore,
+              peak,
+              after: memoryAfter,
+              peakKind: "sampled",
+              sampleIntervalMs: 250,
+            },
+            // The provider is a separate process this runner did not start and
+            // may not even share a machine with.
+            provider: UNAVAILABLE,
+            vram: UNAVAILABLE,
+          },
+        },
+      };
+      const manifestPath = join(artifactDirectory, `${runId}.manifest.json`);
+      await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    }
+    exitCode = final.exitCode;
+  } catch (error) {
+    const failure = timedOut
+      ? runFinished("timed_out", "timeout")
+      : signalled !== undefined
+        ? runFinished("cancelled", "cancelled")
+        : runFinished("aborted", "internal_error");
+    appendRunEvent(stream, "run_finished", failure);
+    exitCode = failure.exitCode;
+    stderr.write(`headless run failed: ${String(error)}\n`);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("SIGTERM", onSignal);
+    stopMemorySampler();
+    // Nothing a headless run started may outlive it.
+    await processManager?.closeAll();
+    await browserManager?.closeAll();
+    // Flush before validating: a validation error must not be the reason the
+    // tail of the transcript never reached disk.
+    await sink?.flush();
+    await sink?.close();
+    // A stream this runner cannot validate is a defect in this runner, and it
+    // must be reported as one — with the documented internal-error code and a
+    // message naming the problem. Letting the throw escape produced exit code
+    // 1, which is in no map, and swallowed stdout entirely, so a caller got
+    // neither the events nor an explanation.
+    try {
+      stream.validate({ requireFinished: true });
+    } catch (error) {
+      exitCode = runFinished("aborted", "internal_error").exitCode;
+      stderr.write(
+        `the run produced a transcript this build cannot validate — this is a bug in LocalHarness, not in the run:\n  ${String(error)}\n  transcript: ${transcriptPath}\n`,
+      );
+    }
+  }
+  // Machine output is the same append-only stream written to the artifact.
+  process.stdout.write(stream.toJsonl());
+  return exitCode;
+}

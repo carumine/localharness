@@ -1,0 +1,140 @@
+/**
+ * What the shared tool composition derives from the profile: the read_file
+ * limit held to the context window, and the wait ceiling of the background
+ * process tools.
+ */
+
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { validateConfig } from "@localharness/core";
+import { BackgroundProcessManager } from "@localharness/tools-node";
+import { composeHostTools, readFileLimit } from "../src/tools.js";
+import { sessionPromptOptions } from "../src/memory.js";
+import { artifactLocation, artifactNoticeLine, localArtifactPath } from "../src/artifacts.js";
+
+describe("readFileLimit", () => {
+  it("holds editing.maxReadFileChars to the share of the declared window", () => {
+    // A real GLM profile once had 262,144 characters against a
+    // 45,056-token window. One read could be larger than the window.
+    const glm = validateConfig({
+      model: { contextSize: 45_056 },
+      editing: { maxReadFileChars: 262_144 },
+    });
+    // 45,056 x 0.2 x 3.5 bytes = 31,539; nine tenths of it for the text.
+    expect(readFileLimit(glm)).toBe(28_385);
+
+    const qwen = validateConfig({
+      model: { contextSize: 196_608 },
+      editing: { maxReadFileChars: 262_144 },
+    });
+    expect(readFileLimit(qwen)).toBe(123_862);
+  });
+
+  it("leaves a limit already under the share, an undeclared window and a share of 0 alone", () => {
+    expect(
+      readFileLimit(validateConfig({ model: { contextSize: 196_608 }, editing: { maxReadFileChars: 65_536 } })),
+    ).toBe(65_536);
+    expect(readFileLimit(validateConfig({ editing: { maxReadFileChars: 262_144 } }))).toBe(262_144);
+    expect(
+      readFileLimit(
+        validateConfig({
+          model: { contextSize: 45_056 },
+          agent: { toolResultContextShare: 0 },
+          editing: { maxReadFileChars: 262_144 },
+        }),
+      ),
+    ).toBe(262_144);
+    // A profile that wants a quarter of the window says so in one place.
+    expect(
+      readFileLimit(
+        validateConfig({
+          model: { contextSize: 45_056 },
+          agent: { toolResultContextShare: 0.25 },
+          editing: { maxReadFileChars: 262_144 },
+        }),
+      ),
+    ).toBe(35_481);
+  });
+});
+
+describe("composeHostTools", () => {
+  let workspace: string;
+  beforeEach(async () => {
+    workspace = await mkdtemp(join(tmpdir(), "localharness-host-tools-"));
+  });
+  afterEach(async () => {
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  it("makes read_file stop at the window's share and say where to continue", async () => {
+    await writeFile(join(workspace, "big.txt"), `${"line of text\n".repeat(20_000)}`, "utf8");
+    const config = validateConfig({
+      model: { contextSize: 45_056 },
+      editing: { maxReadFileChars: 262_144 },
+    });
+    const read = composeHostTools({ workspaceRoot: workspace, config }).find(
+      (tool) => tool.spec.name === "read_file",
+    )!;
+    const raw = await read.execute({ path: "big.txt" });
+    const output = raw.observations.map((entry) => entry.message).join("\n");
+    expect(output).toContain("[... read_file truncated: first 28385 of 260000 chars");
+  });
+
+  it("lets await_process_output wait as long as the profile lets a command run", () => {
+    const manager = new BackgroundProcessManager();
+    const config = validateConfig({
+      tools: { backgroundProcesses: true, commandTimeouts: { maxMs: 1_200_000 } },
+    });
+    const awaitTool = composeHostTools({ workspaceRoot: workspace, config, processManager: manager }).find(
+      (tool) => tool.spec.name === "await_process_output",
+    )!;
+    expect(JSON.stringify(awaitTool.spec.parameters)).toContain("100..1200000 ms");
+  });
+});
+
+describe("artifact_publish in the composition", () => {
+  it("is offered only when the profile enables artifacts", () => {
+    const names = (raw: unknown) =>
+      composeHostTools({ workspaceRoot: tmpdir(), config: validateConfig(raw) }).map((tool) => tool.spec.name);
+    expect(names({})).not.toContain("artifact_publish");
+    expect(names({ artifacts: { enabled: false } })).not.toContain("artifact_publish");
+    expect(names({ artifacts: { enabled: true, directory: join(tmpdir(), "lh-artifacts-test") } })).toContain(
+      "artifact_publish",
+    );
+  });
+});
+
+describe("artifacts in the session prompt and on this machine", () => {
+  const context = { workspaceRoot: "/work" };
+  it("adds the artifacts block only for a profile that enables artifacts", async () => {
+    const off = sessionPromptOptions({ config: validateConfig({}), context });
+    expect(off.systemMessage).not.toContain("artifact_publish");
+    expect(off.systemPromptSourceBytes?.artifacts).toBeUndefined();
+    const on = sessionPromptOptions({ config: validateConfig({ artifacts: { enabled: true } }), context });
+    expect(on.systemMessage).toContain("[Artifacts.");
+    expect(on.systemPromptSourceBytes?.artifacts).toBeGreaterThan(0);
+    // A compaction composes it again.
+    expect((await on.refreshSystemPrompt!())?.message).toContain("[Artifacts.");
+  });
+
+  it("opens the URL, else the local copy, and never joins a path of another shape", () => {
+    const config = validateConfig({ artifacts: { enabled: true, directory: "/home/user/pagine" } });
+    const artifact = {
+      id: "0123456789ab",
+      name: "bench",
+      title: "Bench",
+      kind: "html" as const,
+      version: 2,
+      file: "2026-11-20/bench-0123456789ab.html",
+      publishedAt: "2026-11-20T10:00:00.000Z",
+      sizeBytes: 10,
+    };
+    expect(localArtifactPath(config, artifact)).toBe(join("/home/user/pagine", "2026-11-20", "bench-0123456789ab.html"));
+    expect(artifactLocation(config, { ...artifact, url: "http://127.0.0.1:8087/x" })).toBe("http://127.0.0.1:8087/x");
+    expect(localArtifactPath(config, { file: "../../etc/passwd" })).toBeUndefined();
+    expect(localArtifactPath(validateConfig({}), artifact)).toBeUndefined();
+    expect(artifactNoticeLine(artifact, "/tmp/x.html")).toBe('artifact "Bench" v2 · html → /tmp/x.html');
+  });
+});

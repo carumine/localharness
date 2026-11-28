@@ -1,0 +1,33 @@
+{
+  "name": "@localharness/lsp-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "LSP client bridge for LocalHarness agent",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch"
+  },
+  "dependencies": {
+    "@localharness/protocol": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "@types/node": "^22.20.4"
+  }
+}

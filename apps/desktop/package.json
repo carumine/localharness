@@ -1,0 +1,68 @@
+{
+  "name": "localharness-desktop",
+  "productName": "LocalHarness",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Installable LocalHarness desktop chat for Windows",
+  "author": "carumine",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc --build && npm run bundle",
+    "bundle": "node scripts/bundle.mjs",
+    "dev": "npm run build && electron .",
+    "package": "npm run build && electron-builder --win nsis --x64",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@localharness/web": "*",
+    "@types/node": "^22.20.4",
+    "electron": "44.11.5",
+    "electron-builder": "^26.15.3",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.6.3",
+    "vitest": "^5.0.2"
+  },
+  "build": {
+    "appId": "dev.localharness.desktop",
+    "copyright": "Copyright (c) 2026 carumine",
+    "productName": "LocalHarness",
+    "artifactName": "LocalHarness-Setup-${version}-${arch}.${ext}",
+    "asar": true,
+    "asarUnpack": [
+      "dist/syntax-wasm/**"
+    ],
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.map",
+      "package.json"
+    ],
+    "extraFiles": [
+      {
+        "from": "../../LICENSE",
+        "to": "LOCALHARNESS-LICENSE.txt"
+      },
+      {
+        "from": "../../THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      }
+    ],
+    "directories": {
+      "output": "../../release/desktop"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "../vscode-extension/media/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LocalHarness",
+      "uninstallDisplayName": "LocalHarness"
+    }
+  }
+}
