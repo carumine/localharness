@@ -20,6 +20,13 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # 0.x: a minor release moved the wasm out of the package exports; the
+      # grammar loader in packages/syntax-tree has to follow by hand.
+      - dependency-name: "web-tree-sitter"
+        update-types: ["version-update:semver-minor"]
+      # The types must match the oldest VS Code the extension accepts
+      # (engines.vscode), not the newest.
+      - dependency-name: "@types/vscode"
   - package-ecosystem: github-actions
     directory: /
     schedule:
