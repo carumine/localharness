@@ -77,6 +77,38 @@ function readManifest(relativePath) {
 }
 
 /**
+ * The Node versions whose distribution license is vendored in legal/. The
+ * standalone executable embeds a copy of the Node that builds it, so only a
+ * version whose matching notices ship with this repository may produce one.
+ * The list is read from the folder, never written here: vendoring a new
+ * license file is the only step a future bump needs.
+ */
+export function vendoredNodeVersions(directory = join(REPOSITORY_ROOT, "legal")) {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory)
+    .map((name) => /^NODE-(.+)-LICENSE$/u.exec(name)?.[1])
+    .filter((version) => version !== undefined)
+    .sort();
+}
+
+/**
+ * Fail before the first compile when the standalone CLI would embed a Node
+ * whose license is not vendored. build-standalone.mjs refuses the same thing,
+ * but only after every workspace has been built: minutes of waiting for an
+ * answer the legal/ folder already had. With --skip-build no standalone
+ * build runs, so the running Node does not matter.
+ */
+export function assertStandaloneNodeLicense({ installable, build, nodeVersion, licenses }) {
+  if (!build || !installable.includes("cli") || licenses.includes(nodeVersion)) return;
+  throw new Error(
+    `the standalone CLI embeds the Node that builds it, and legal/ has no license for Node ${nodeVersion}.\n`
+    + `Allowed versions (from legal/): ${licenses.length > 0 ? licenses.join(", ") : "(none vendored)"}.\n`
+    + "Switch to one of them, or skip the standalone executable and run the CLI from the build:\n"
+    + "  npm run build && node apps/cli/dist/main.js",
+  );
+}
+
+/**
  * The names this installer depends on, read from the manifests that define
  * them: the artifact names are templates in the packaging configuration, so
  * hardcoding them here would be a second source that can diverge.
@@ -290,6 +322,22 @@ export function formatSummary(results) {
     lines.push(`  ${label} : ${status} -> ${result.detail}`);
   }
   return lines.join("\n");
+}
+
+/**
+ * The closing hint, naming only what was actually installed on this platform:
+ * a `--only cli` run has no reason to hear about VS Code, and a Linux user
+ * has no Start menu to find a desktop app in.
+ */
+export function nextStepMessage({ results, platform }) {
+  const installed = (surface) =>
+    results.some((result) => result.surface === surface && result.status === "installed");
+  const steps = [];
+  if (installed("cli")) steps.push("open a new terminal and run `localharness` inside your project");
+  if (installed("vscode")) steps.push("restart VS Code to load the extension");
+  if (platform === "win32" && installed("desktop")) steps.push("find the desktop app in the Start menu");
+  if (steps.length === 0) return "";
+  return `\nNext: ${steps.join("; ")}.\n`;
 }
 
 // --- process helpers --------------------------------------------------------
@@ -606,6 +654,14 @@ function main() {
   if (installable.includes("desktop")) {
     assertSeparateDirectories({ cliDirectory, desktopDirectory, platform });
   }
+  // Before any compiling: the standalone build would refuse this Node only
+  // after every workspace had been built.
+  assertStandaloneNodeLicense({
+    installable,
+    build: options.build,
+    nodeVersion: process.version.slice(1),
+    licenses: vendoredNodeVersions(),
+  });
 
   let artifacts = resolveArtifacts(context);
 
@@ -706,10 +762,7 @@ function main() {
   process.stdout.write(`${formatSummary(results)}\n`);
   const exitCode = exitCodeFor(results);
   if (exitCode === 0) {
-    process.stdout.write(
-      "\nNext: open a new terminal and run `localharness` inside your project;"
-      + " restart VS Code to load the extension; find the desktop app in the Start menu.\n",
-    );
+    process.stdout.write(nextStepMessage({ results, platform }));
   } else {
     process.stdout.write(
       "\nAt least one requested surface is not installed. The lines above say which"

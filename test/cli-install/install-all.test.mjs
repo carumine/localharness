@@ -3,17 +3,20 @@ import { test } from "node:test";
 import { defaultInstallLayout } from "../../scripts/install-cli.mjs";
 import {
   assertSeparateDirectories,
+  assertStandaloneNodeLicense,
   codeCliCandidates,
   defaultDesktopDirectory,
   exitCodeFor,
   formatSummary,
   INSTALL_ORDER,
   locateArtifact,
+  nextStepMessage,
   parseInstallAllArgs,
   parseSurfaceList,
   pickNewest,
   productContext,
   resolveSurfaces,
+  vendoredNodeVersions,
 } from "../../scripts/install-all.mjs";
 
 const WINDOWS_ENV = {
@@ -159,6 +162,91 @@ test("reports a surface it could not install as not installed, and fails", () =>
   assert.match(summary, /NOT INSTALLED -> code CLI not found/u);
   assert.match(summary, /cli\s*: installed/u);
   assert.ok(!/vscode\s*: installed/u.test(summary));
+});
+
+test("reads the allowed Node versions from legal/, not from a list in code", async () => {
+  const versions = vendoredNodeVersions();
+  // Whatever legal/ holds today, the list is exactly those files and nothing
+  // else: vendoring a new license is the only step a future bump needs.
+  assert.ok(versions.length > 0);
+  assert.ok(versions.every((version) => /^\d+\.\d+\.\d+$/u.test(version)));
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "localharness-legal-"));
+  try {
+    await writeFile(join(root, "NODE-9.9.9-LICENSE"), "x", "utf8");
+    await writeFile(join(root, "NODE-8.8.8-LICENSE"), "x", "utf8");
+    await writeFile(join(root, "README.md"), "x", "utf8");
+    assert.deepEqual(vendoredNodeVersions(root), ["8.8.8", "9.9.9"]);
+    assert.deepEqual(vendoredNodeVersions(join(root, "absent")), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("refuses to build the standalone CLI on a Node without a vendored license", () => {
+  // The refusal is the point: it must arrive before the build, not after it.
+  assert.throws(
+    () => assertStandaloneNodeLicense({
+      installable: ["cli", "vscode"],
+      build: true,
+      nodeVersion: "20.0.0",
+      licenses: ["24.13.0", "24.19.0"],
+    }),
+    /no license for Node 20\.0\.0[\s\S]*24\.13\.0, 24\.19\.0[\s\S]*npm run build && node apps\/cli\/dist\/main\.js/u,
+  );
+  assert.doesNotThrow(() => assertStandaloneNodeLicense({
+    installable: ["cli"],
+    build: true,
+    nodeVersion: "24.19.0",
+    licenses: ["24.13.0", "24.19.0"],
+  }));
+  // --skip-build runs no standalone build, so the running Node is irrelevant;
+  // a vscode-only install never touches the standalone executable either.
+  assert.doesNotThrow(() => assertStandaloneNodeLicense({
+    installable: ["cli"],
+    build: false,
+    nodeVersion: "20.0.0",
+    licenses: ["24.19.0"],
+  }));
+  assert.doesNotThrow(() => assertStandaloneNodeLicense({
+    installable: ["vscode"],
+    build: true,
+    nodeVersion: "20.0.0",
+    licenses: ["24.19.0"],
+  }));
+});
+
+test("the closing hint names only what was installed, on the platform running", () => {
+  const installed = (surface) => ({ surface, status: "installed", detail: "ok" });
+  // CLI only, on Linux: no VS Code, no Start menu.
+  assert.equal(
+    nextStepMessage({ results: [installed("cli")], platform: "linux" }),
+    "\nNext: open a new terminal and run `localharness` inside your project.\n",
+  );
+  // CLI + extension on Linux: VS Code appears, the Start menu never does.
+  assert.equal(
+    nextStepMessage({ results: [installed("cli"), installed("vscode")], platform: "linux" }),
+    "\nNext: open a new terminal and run `localharness` inside your project;"
+    + " restart VS Code to load the extension.\n",
+  );
+  // The full Windows set is the only case that mentions the Start menu.
+  assert.match(
+    nextStepMessage({
+      results: [installed("desktop"), installed("cli"), installed("vscode")],
+      platform: "win32",
+    }),
+    /; find the desktop app in the Start menu\.\n$/u,
+  );
+  // Nothing installed (an all-failing run) prints no hint at all.
+  assert.equal(
+    nextStepMessage({
+      results: [{ surface: "cli", status: "not installed", detail: "no" }],
+      platform: "linux",
+    }),
+    "",
+  );
 });
 
 test("locates an artifact by its expected name before falling back", async () => {
