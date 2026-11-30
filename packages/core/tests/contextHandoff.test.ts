@@ -274,6 +274,83 @@ describe("context handoff", () => {
     expect(handoffs(transcript)).toHaveLength(1);
   });
 
+  it("hands off again when a fresh context that started past the trigger has grown", async () => {
+    const { generate } = script([
+      { message: call("c1"), promptTokens: 85_000 },
+      { message: text("Goal: go.\nNext: the second call."), promptTokens: 85_500 },
+      { message: call("c2"), promptTokens: 86_000 },
+      { message: call("c3"), promptTokens: 90_000 },
+      { message: call("c4"), promptTokens: 96_000 },
+      { message: text("Goal: go.\nNext: deliver."), promptTokens: 96_500 },
+      { message: text("delivered"), promptTokens: 20_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    expect(result.finalText).toBe("delivered");
+    expect(handoffs(transcript)).toHaveLength(2);
+  });
+
+  // Found in review: with no cap on handoffs, a batch whose results the
+  // provider refuses even from a fresh context handed off 60 times out of 60.
+  it("stops when the provider refuses the results again after a handoff", async () => {
+    const overflow = (): Error =>
+      Object.assign(new Error("request exceeds the available context size"), { code: "PROVIDER_CONTEXT_EXCEEDED" });
+    const steps: Step[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      steps.push(
+        { message: call(`c${i}`), promptTokens: 50_000 },
+        { error: overflow(), promptTokens: 0 },
+        { message: text(`Goal: go.\nNext: step ${i + 1}.`), promptTokens: 50_500 },
+      );
+    }
+    const { generate } = script(steps);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("context_exhausted");
+    expect(result.detail).toContain("again after a handoff");
+    expect(handoffs(transcript).length).toBeLessThanOrEqual(2);
+  });
+
+  it("carries a long new request whole when the turn starts with a handoff", async () => {
+    const { generate, sent } = script([
+      { message: text("first answer"), promptTokens: 170_000 },
+      { message: text("Goal: the second request.\nNext: do it."), promptTokens: 171_000 },
+      { message: text("second answer"), promptTokens: 9_000 },
+    ]);
+    const transcript = new Transcript();
+    const orchestrator = new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 196_608,
+      contextHandoff: { triggerRatio: 0.8 },
+    });
+    await orchestrator.runTurn("first request");
+    const long = `New task. ${"rule ".repeat(1_700)}LAST-RULE`;
+    const second = await orchestrator.runTurn(long);
+
+    expect(second.stopReason).toBe("completed");
+    expect(handoffs(transcript)[0]?.reason).toBe("turn_start");
+    const fresh = sent[2]!.map((message) => String(message.content)).join("\n");
+    expect(fresh).toContain("LAST-RULE");
+    expect(fresh).not.toContain("cut by the host");
+  });
+
   it("keeps the requests of an earlier handoff when a resumed chat hands off again", () => {
     const controller = new ContextHandoffController({ triggerRatio: 0.8 }, [
       {

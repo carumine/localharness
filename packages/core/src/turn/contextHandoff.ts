@@ -63,6 +63,8 @@ const MAX_SUMMARY_CHARS = 16_000;
 const MAX_FOCUS_CHARS = 500;
 
 const MAX_REQUESTS = 6;
+/** Growth, as a share of the window, that rearms a fresh context started past the trigger. */
+const REARM_GROWTH = 0.05;
 const MAX_REQUEST_CHARS = 2_000;
 /**
  * The first request is usually the task, and often the only statement of its
@@ -266,6 +268,16 @@ export class ContextHandoffController {
    * of five, the window filled a sixth time and the turn stopped mid-edit.
    */
   private fitSinceHandoff = true;
+  /**
+   * The first occupancy measured after the latest handoff. A fresh context
+   * that starts past the trigger hands off again once it has grown by
+   * REARM_GROWTH of the window: the work has moved on since, so the next
+   * fresh context is not the same one, and the turn does not end at the stop
+   * ratio with nothing delivered.
+   */
+  private startAfterHandoff: number | undefined;
+  /** The newest request has not reached the model: carry it whole. */
+  private newestUnread = false;
 
   constructor(
     private readonly policy: ContextHandoffPolicy | undefined,
@@ -341,12 +353,23 @@ export class ContextHandoffController {
 
   beginTurn(): void {
     this.fitSinceHandoff = true;
+    this.startAfterHandoff = undefined;
+  }
+
+  /**
+   * The next handoff comes before any generation has read the newest request
+   * (the check at a turn start): that request is carried whole, as after a
+   * refusal, instead of its first MAX_REQUEST_CHARS.
+   */
+  carryNewestWhole(): void {
+    this.newestUnread = true;
   }
 
   /** Remember the latest known occupancy, for the check at the next turn start. */
   observe(usage: HandoffUsage | undefined): void {
     if (!usage) return;
     this.lastUsage = usage;
+    if (!this.fitSinceHandoff && this.startAfterHandoff === undefined) this.startAfterHandoff = usage.used;
     if (this.policy && usage.contextSize > 0 && usage.used < usage.contextSize * this.policy.triggerRatio) {
       this.fitSinceHandoff = true;
     }
@@ -365,14 +388,18 @@ export class ContextHandoffController {
     return this.policy !== undefined;
   }
 
-  /** Past the trigger, and the fresh context of the previous handoff was seen to fit. */
+  /**
+   * Past the trigger, and the previous handoff made progress: its fresh
+   * context was seen to fit, or has grown by REARM_GROWTH of the window since
+   * it started.
+   */
   due(usage: HandoffUsage | undefined): usage is HandoffUsage {
+    if (this.policy === undefined || usage === undefined || usage.contextSize <= 0) return false;
+    if (usage.used < usage.contextSize * this.policy.triggerRatio) return false;
+    if (this.fitSinceHandoff) return true;
     return (
-      this.policy !== undefined &&
-      usage !== undefined &&
-      usage.contextSize > 0 &&
-      usage.used >= usage.contextSize * this.policy.triggerRatio &&
-      this.fitSinceHandoff
+      this.startAfterHandoff !== undefined &&
+      usage.used >= this.startAfterHandoff + usage.contextSize * REARM_GROWTH
     );
   }
 
@@ -510,7 +537,7 @@ export class ContextHandoffController {
       Math.floor(usage.contextSize * FIRST_REQUEST_SHARE * FIRST_REQUEST_CHARS_PER_TOKEN),
     );
     return kept.map((text, index) => {
-      const whole = refusal?.requestUnread === true && index === kept.length - 1;
+      const whole = (refusal?.requestUnread === true || this.newestUnread) && index === kept.length - 1;
       const body = whole ? text.trim() : clipRequest(text.trim(), index === 0 ? firstMax : MAX_REQUEST_CHARS);
       return `${index + 1}. ${body.replace(/\n/g, `\n${REQUEST_INDENT}`)}`;
     });
@@ -693,6 +720,8 @@ export class ContextHandoffController {
     this.handoffs += 1;
     this.lastUsage = undefined;
     this.fitSinceHandoff = false;
+    this.startAfterHandoff = undefined;
+    this.newestUnread = false;
     return this.handoffs;
   }
 }

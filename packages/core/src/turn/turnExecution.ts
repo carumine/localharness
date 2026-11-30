@@ -299,6 +299,12 @@ export class TurnExecution {
     // generation completes. A second refusal in between means the cut was not
     // enough, and the turn goes on to the handoff it would have taken at once.
     let resultsRecut = false;
+    // Handoffs on a refusal since a generation last read tool results. A
+    // second one means the fresh context asked for the same work and the
+    // provider refused its results again: without a cap on handoffs this
+    // repeated forever (measured: 60 rounds out of 60).
+    let rejectedSinceRead = 0;
+    let resultsPending = false;
     /** Continue in a fresh context; false only when the user cancelled. */
     const handOff = async (
       reason: HandoffReason,
@@ -357,8 +363,12 @@ export class TurnExecution {
     // A session that ended its last turn past the trigger starts this one
     // fresh, before the first generation adds to a window already that full.
     const carried = handoff.previousUsage;
-    if (handoff.due(carried) && !(await handOff("turn_start", carried))) {
-      return stopTurn(compactionFailure ? "context_exhausted" : "cancelled", compactionFailure ?? "user cancelled during the context handoff");
+    if (handoff.due(carried)) {
+      // The request of this turn has not reached the model yet.
+      handoff.carryNewestWhole();
+      if (!(await handOff("turn_start", carried))) {
+        return stopTurn(compactionFailure ? "context_exhausted" : "cancelled", compactionFailure ?? "user cancelled during the context handoff");
+      }
     }
 
     while (true) {
@@ -442,7 +452,16 @@ export class TurnExecution {
           const refused = handoff.available
             ? this.refusedRequest(error, requestUnread)
             : undefined;
+          if (refused !== undefined && rejectedSinceRead >= 1) {
+            return stopTurn(
+              "context_exhausted",
+              "provider refused the tool results again after a handoff: the work does not fit the window " +
+                `even from a fresh context: ${String(error)}`,
+            );
+          }
           if (refused !== undefined) {
+            rejectedSinceRead += 1;
+            resultsPending = false;
             if (!(await handOff("provider_rejected", refused.usage, refused.refusal))) {
               return stopTurn(compactionFailure ? "context_exhausted" : "cancelled", compactionFailure ?? "user cancelled during the context handoff");
             }
@@ -482,6 +501,10 @@ export class TurnExecution {
       }
 
       phase.move("provider_message");
+      if (resultsPending) {
+        rejectedSinceRead = 0;
+        resultsPending = false;
+      }
       freshContextUntried = false;
       resultsRecut = false;
       requestUnread = false;
@@ -611,6 +634,7 @@ export class TurnExecution {
 
       phase.move("tool_batch");
       const batchDecision = await toolBatch.run(toolCalls, signal);
+      resultsPending = toolCalls.length > 0;
       if (batchDecision.kind === "stop") {
         return stopTurn(batchDecision.reason, batchDecision.detail);
       }
