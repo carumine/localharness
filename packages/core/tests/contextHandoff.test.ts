@@ -659,7 +659,8 @@ describe("a request the provider refuses for its size", () => {
   // Of 319 requests in recorded transcripts, 20 were longer than
   // the 2,000 characters a handoff keeps of each, 9 of them past 20,000.
   it("carries whole a request that never reached the model", async () => {
-    const answered = `an earlier request ${"x".repeat(3_000)} END-OF-FIRST`;
+    // Longer than the first request's share of a 32,000-token window (4,800).
+    const answered = `an earlier request ${"x".repeat(6_000)} END-OF-FIRST`;
     const unread = `${"one line of a long specification. ".repeat(120)}The last requirement: KEEP-ME.`;
     const { generate, sent } = script([
       { message: text("first answer"), promptTokens: 20_000 },
@@ -684,8 +685,9 @@ describe("a request the provider refuses for its size", () => {
     // The handoff message is the only place the unread request survives.
     expect(unread.length).toBeGreaterThan(2_000);
     expect(start).toContain("The last requirement: KEEP-ME.");
-    // A request the model already answered is still cut to its opening.
+    // A request the model already answered is still cut to its opening, and says so.
     expect(start).not.toContain("END-OF-FIRST");
+    expect(start).toContain(`[cut by the host: the first 4800 of ${answered.length} characters of this request]`);
   });
 
   it("ends the turn when the fresh context is refused as well", async () => {
@@ -851,6 +853,81 @@ describe("a request the provider refuses for its size", () => {
     expect(unstated).toContain('- read_file {"path":"big.log"}: succeeded, result of 400000 bytes');
     expect(unstated).not.toContain("they added about");
     expect(unstated).not.toContain("Their results alone");
+  });
+});
+
+// A delegated task, written in a file: 9,250 characters with headings of its
+// own. Cut at 2,000 it lost every rule after its first, and a model on its
+// second context rebuilt the work on a design of its own (30/11/2026).
+describe("the task across handoffs", () => {
+  const task = [
+    "# Task: draw the parts",
+    "Work only in the folder given.",
+    "## Coordinates",
+    "x 0..640, y 0..830.\n".repeat(60),
+    "## Joints (decided, do not change)",
+    "1. Everything is a 10 mm plane.",
+    "4. The corner is an INNER L-shaped post.",
+    "rule text. ".repeat(500),
+    "## Delivery",
+    "The last requirement: RUN-THE-CHECK.",
+  ].join("\n");
+  const big = { used: 158_000, contextSize: 196_608 };
+
+  it("keeps the whole first request up to a share of the window", () => {
+    expect(task.length).toBeGreaterThan(5_000);
+    for (const style of ["handoff", "compact"] as const) {
+      const message = new ContextHandoffController({ triggerRatio: 0.8, style }, [{ role: "user", content: task }])
+        .compose("Goal: g\nNext: n", big, undefined, undefined, { style });
+      expect(message).toContain("RUN-THE-CHECK");
+      expect(message).toContain("INNER L-shaped post");
+      expect(message).not.toContain("[cut by the host");
+    }
+  });
+
+  it("says how much of a request it cut", () => {
+    const message = new ContextHandoffController({ triggerRatio: 0.8 }, [{ role: "user", content: task }])
+      .compose("Goal: g\nNext: n", { used: 26_000, contextSize: 32_000 });
+    expect(message).not.toContain("RUN-THE-CHECK");
+    expect(message).toContain(`[cut by the host: the first 4800 of ${task.length} characters of this request]`);
+  });
+
+  it("cuts a later request at 2,000 characters", () => {
+    const later = `${"y".repeat(3_000)} LATER-END`;
+    const message = new ContextHandoffController({ triggerRatio: 0.8 }, [
+      { role: "user", content: task },
+      { role: "user", content: later },
+    ]).compose("Goal: g\nNext: n", big);
+    expect(message).toContain("RUN-THE-CHECK");
+    expect(message).not.toContain("LATER-END");
+    expect(message).toContain(`[cut by the host: the first 2000 of ${later.length} characters of this request]`);
+  });
+
+  it("reads the task back whole when a resumed chat hands off again", () => {
+    const first = new ContextHandoffController({ triggerRatio: 0.8 }, [{ role: "user", content: task }])
+      .compose("Goal: g\nNext: n", big);
+    // A heading inside the task must not end the requests section.
+    expect(first).not.toMatch(/\n## Coordinates/);
+    const again = new ContextHandoffController({ triggerRatio: 0.8 }, [
+      { role: "user", content: first },
+      { role: "user", content: "and one more thing" },
+    ]).compose("Goal: g\nNext: n", big);
+    expect(again).toContain("RUN-THE-CHECK");
+    expect(again).toContain("1. # Task: draw the parts");
+    expect(again).toContain("2. and one more thing");
+    const requests = again.slice(again.indexOf("## The user's requests, in order"), again.indexOf("## Files changed"));
+    expect(requests.length).toBeGreaterThan(task.length);
+    expect(requests.length).toBeLessThan(task.length * 1.2);
+  });
+
+  it("does not cut again a request an earlier handoff already cut", () => {
+    const small = { used: 26_000, contextSize: 32_000 };
+    const first = new ContextHandoffController({ triggerRatio: 0.8 }, [{ role: "user", content: task }])
+      .compose("Goal: g\nNext: n", small);
+    const again = new ContextHandoffController({ triggerRatio: 0.8 }, [{ role: "user", content: first }])
+      .compose("Goal: g\nNext: n", small);
+    expect(again.match(/\[cut by the host/g)).toHaveLength(1);
+    expect(again).toContain(`the first 4800 of ${task.length} characters`);
   });
 });
 

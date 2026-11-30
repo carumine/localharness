@@ -65,6 +65,18 @@ const MAX_FOCUS_CHARS = 500;
 const DEFAULT_MAX_PER_TURN = 2;
 const MAX_REQUESTS = 6;
 const MAX_REQUEST_CHARS = 2_000;
+/**
+ * The first request is usually the task, and often the only statement of its
+ * rules: it keeps up to this share of the window, in characters at
+ * FIRST_REQUEST_CHARS_PER_TOKEN, instead of MAX_REQUEST_CHARS. A delegated task
+ * of 9,250 characters cut at 2,000 lost every rule after its first, and the
+ * model rebuilt the work on a design of its own.
+ */
+const FIRST_REQUEST_SHARE = 0.05;
+/** Conservative: prose runs at 3.5-4 characters a token, so the share is not exceeded. */
+const FIRST_REQUEST_CHARS_PER_TOKEN = 3;
+/** Lines after a request's first carry this indent, so no line of a request opens a "## " section. */
+const REQUEST_INDENT = "   ";
 const MAX_FILES = 60;
 /** Paths a command was seen to touch; fewer, because they are a hint. */
 const MAX_OBSERVED_FILES = 20;
@@ -268,7 +280,7 @@ export class ContextHandoffController {
         // A resumed chat that already handed off: its requests section is the
         // only record of the requests that came before it.
         const section = sectionOf(message.content, REQUESTS_HEADING);
-        if (section) this.requests.push(section);
+        if (section) this.requests.push(...requestsOfSection(section));
         for (const [heading, target] of [[FILES_HEADING, this.changed], [OBSERVED_HEADING, this.observed]] as const) {
           for (const line of (sectionOf(message.content, heading) ?? "").split("\n")) {
             const match = /^- (.+) \(([^()]*)\)$/.exec(line);
@@ -483,6 +495,26 @@ export class ContextHandoffController {
   }
 
   /**
+   * The requests section, one numbered entry per request. The first keeps up
+   * to FIRST_REQUEST_SHARE of the window, the others MAX_REQUEST_CHARS, and an
+   * unread newest request is carried whole (see HandoffRefusal). A cut says
+   * how much was kept. Lines after an entry's first are indented, so a heading
+   * inside a request cannot end the section when a resumed chat reads it back.
+   */
+  private requestLines(usage: HandoffUsage, refusal: HandoffRefusal | undefined): string[] {
+    const kept = this.requests.length <= MAX_REQUESTS ? this.requests : [this.requests[0]!, ...this.requests.slice(-(MAX_REQUESTS - 1))];
+    const firstMax = Math.max(
+      MAX_REQUEST_CHARS,
+      Math.floor(usage.contextSize * FIRST_REQUEST_SHARE * FIRST_REQUEST_CHARS_PER_TOKEN),
+    );
+    return kept.map((text, index) => {
+      const whole = refusal?.requestUnread === true && index === kept.length - 1;
+      const body = whole ? text.trim() : clipRequest(text.trim(), index === 0 ? firstMax : MAX_REQUEST_CHARS);
+      return `${index + 1}. ${body.replace(/\n/g, `\n${REQUEST_INDENT}`)}`;
+    });
+  }
+
+  /**
    * The user message a fresh context starts from. `plan` is the host's own
    * record of the last update_plan: the one account of where the work stands
    * that does not depend on the model writing a good note. `refusal` is given
@@ -500,11 +532,7 @@ export class ContextHandoffController {
     if (request.style === "compact") {
       return this.composeCompaction(note, usage, plan, refusal, request, carry);
     }
-    const kept = this.requests.length <= MAX_REQUESTS ? this.requests : [this.requests[0]!, ...this.requests.slice(-(MAX_REQUESTS - 1))];
-    const requests = kept.map((request, index) => {
-      const whole = refusal?.requestUnread === true && index === kept.length - 1;
-      return `${index + 1}. ${whole ? request.trim() : clip(request.trim(), MAX_REQUEST_CHARS)}`;
-    });
+    const requests = this.requestLines(usage, refusal);
     const files = [...this.changed].slice(-MAX_FILES).map(([path, operation]) => `- ${path} (${operation})`);
     const observed = [...this.observed]
       .slice(-MAX_OBSERVED_FILES)
@@ -572,11 +600,7 @@ export class ContextHandoffController {
     request: HandoffRequest,
     carry: CompactionCarry,
   ): string {
-    const kept = this.requests.length <= MAX_REQUESTS ? this.requests : [this.requests[0]!, ...this.requests.slice(-(MAX_REQUESTS - 1))];
-    const requests = kept.map((text, index) => {
-      const whole = refusal?.requestUnread === true && index === kept.length - 1;
-      return `${index + 1}. ${whole ? text.trim() : clip(text.trim(), MAX_REQUEST_CHARS)}`;
-    });
+    const requests = this.requestLines(usage, refusal);
     const files = [...this.changed].slice(-MAX_FILES).map(([path, operation]) => `- ${path} (${operation})`);
     const observed = [...this.observed].slice(-MAX_OBSERVED_FILES).map(([path, operation]) => `- ${path} (${operation})`);
     const steps = (plan?.items ?? []).map((item) => `- [${item.status}] ${item.id}: ${item.title}`);
@@ -673,6 +697,39 @@ export class ContextHandoffController {
 
 function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)}…`;
+}
+
+const CUT_NOTE = /…\n\[cut by the host: the first \d+ of \d+ characters of this request\]$/;
+
+/** Like clip, and says so: a model should know it holds only the opening of a request. */
+function clipRequest(text: string, max: number): string {
+  if (text.length <= max) return text;
+  // Read back from an earlier handoff, already cut within this limit: cutting
+  // it again would replace a true count with one about the cut text.
+  const earlier = CUT_NOTE.exec(text);
+  if (earlier && earlier.index <= max) return text;
+  return `${text.slice(0, max)}…\n[cut by the host: the first ${max} of ${text.length} characters of this request]`;
+}
+
+/**
+ * The requests a handoff message listed. A section written by requestLines
+ * (every line numbered, indented or empty) splits back into its requests, so
+ * each keeps its own limit at the next handoff; an older section, where a
+ * request's lines were not indented, stays one request as it always was.
+ */
+function requestsOfSection(section: string): string[] {
+  const lines = section.split("\n");
+  const structured =
+    /^\d+\. /.test(lines[0] ?? "") &&
+    lines.every((line) => line === "" || line.trim() === "" || /^\d+\. /.test(line) || line.startsWith(REQUEST_INDENT));
+  if (!structured) return [section];
+  const requests: string[] = [];
+  for (const line of lines) {
+    const numbered = /^\d+\. /.exec(line);
+    if (numbered && !line.startsWith(REQUEST_INDENT)) requests.push(line.slice(numbered[0].length));
+    else requests[requests.length - 1] += `\n${line.startsWith(REQUEST_INDENT) ? line.slice(REQUEST_INDENT.length) : line.trim()}`;
+  }
+  return requests;
 }
 
 /**
