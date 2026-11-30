@@ -225,12 +225,6 @@ export function assertContextHandoffPolicy(policy: ContextHandoffPolicy | undefi
       `contextHandoff.triggerRatio must be >= ${CONTEXT_HANDOFF_MIN_TRIGGER_RATIO} and < ${CONTEXT_STOP_RATIO}`,
     );
   }
-  if (
-    policy.maxPerTurn !== undefined &&
-    (!Number.isInteger(policy.maxPerTurn) || policy.maxPerTurn < 1)
-  ) {
-    throw new Error("contextHandoff.maxPerTurn must be a positive integer");
-  }
   for (const [name, value] of [
     ["keepRecentRatio", policy.keepRecentRatio],
     ["restoreRatio", policy.restoreRatio],
@@ -248,7 +242,6 @@ export function assertContextHandoffPolicy(policy: ContextHandoffPolicy | undefi
  */
 export class ContextHandoffController {
   private handoffs = 0;
-  private turnHandoffs = 0;
   private readonly requests: string[] = [];
   private readonly changed = new Map<string, string>();
   /** Paths a command's footprint reported: seen to change, promised by no tool. */
@@ -267,8 +260,10 @@ export class ContextHandoffController {
   /**
    * Whether a measurement under the trigger came after the latest handoff of
    * this turn. A handoff is worth another only once the fresh context it made
-   * has been seen to fit: without a cap on their number, this is what stops a
-   * fresh context that starts past the trigger from handing off forever.
+   * has been seen to fit: handoffs are unlimited, so that a long task reaches
+   * its delivery, and this is what stops a fresh context that starts past the
+   * trigger from handing off forever. Measured on a delegated run: with a cap
+   * of five, the window filled a sixth time and the turn stopped mid-edit.
    */
   private fitSinceHandoff = true;
 
@@ -345,7 +340,6 @@ export class ContextHandoffController {
   }
 
   beginTurn(): void {
-    this.turnHandoffs = 0;
     this.fitSinceHandoff = true;
   }
 
@@ -363,35 +357,23 @@ export class ContextHandoffController {
   }
 
   /**
-   * A handoff left in this turn's allowance, whatever the occupancy. It is
+   * A handoff is possible, whatever the occupancy: handoffs are unlimited. It is
    * the whole test when the provider refuses a request: the refusal settles
    * what the trigger can only estimate from the last measurement.
    */
   get available(): boolean {
-    return this.policy !== undefined && this.withinAllowance();
+    return this.policy !== undefined;
   }
 
-  /** Past the trigger, with a handoff left in this turn's allowance. */
+  /** Past the trigger, and the fresh context of the previous handoff was seen to fit. */
   due(usage: HandoffUsage | undefined): usage is HandoffUsage {
     return (
       this.policy !== undefined &&
       usage !== undefined &&
       usage.contextSize > 0 &&
       usage.used >= usage.contextSize * this.policy.triggerRatio &&
-      this.fitSinceHandoff &&
-      this.withinAllowance()
+      this.fitSinceHandoff
     );
-  }
-
-  /**
-   * No cap unless the profile sets one: a long task handed off as often as it
-   * fills the window and reaches its delivery. Measured on a delegated run:
-   * five handoffs, then the window filled a sixth time and the turn stopped
-   * mid-edit, with nothing delivered.
-   */
-  private withinAllowance(): boolean {
-    const max = this.policy?.maxPerTurn;
-    return max === undefined || this.turnHandoffs < max;
   }
 
   /** Pick up requests and verified changes recorded since the last look. */
@@ -708,7 +690,6 @@ export class ContextHandoffController {
 
   /** Count one handoff; returns its 1-based number in the session. */
   record(): number {
-    this.turnHandoffs += 1;
     this.handoffs += 1;
     this.lastUsage = undefined;
     this.fitSinceHandoff = false;

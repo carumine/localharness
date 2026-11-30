@@ -99,6 +99,8 @@ export const TURN_COST_KEYS = ["warnTokens", "stopTokens"] as const;
 export const CONTEXT_HANDOFF_KEYS = [
   "enabled",
   "triggerRatio",
+  // Accepted and ignored: handoffs are unlimited, and a configuration
+  // written when they were capped must still load.
   "maxPerTurn",
   "style",
   "keepRecentRatio",
@@ -378,10 +380,6 @@ export function buildAgent(sections: AgentSections): AgentConfig {
     if (handoffRatio < 0.25 || handoffRatio >= 0.95) {
       throw new ConfigError(`"${handoffPath}.triggerRatio" must be >= 0.25 and < 0.95`);
     }
-    const maxPerTurn = optionalNumber(contextHandoff, handoffPath, "maxPerTurn", {
-      integer: true,
-      min: 1,
-    });
     // "compact" keeps the newest messages and the current text of recent
     // files beside a detailed summary; "handoff" stays the default because it
     // is the one the benchmark suite measured.
@@ -397,7 +395,6 @@ export function buildAgent(sections: AgentSections): AgentConfig {
     }
     handoffPolicy = {
       triggerRatio: handoffRatio,
-      ...(maxPerTurn === undefined ? {} : { maxPerTurn }),
       ...(style === undefined ? {} : { style }),
       ...ratios,
     };

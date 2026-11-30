@@ -1757,7 +1757,7 @@ A profile accepts the sections below.
 | `toolResultContextShare` | 0.2 | Share of the window one tool result may take (max 0.5) |
 | `textLoopGuard`, `degenerateOutputRetries`, `providerRetries` | true, 1, 1 | Guards against loops, degenerate output and dropped streams |
 | `reanchorPolicy` | false | Repeat the policy reminder for models with an aggressive sliding window |
-| `contextHandoff` | off | `enabled`, `triggerRatio` (0.8; 0.25 to <0.95), `maxPerTurn` (no cap by default; a positive integer caps the handoffs of one turn), `style` (`handoff` · `compact`), `keepRecentRatio`, `restoreRatio`: a fresh context with a note when the window fills |
+| `contextHandoff` | off | `enabled`, `triggerRatio` (0.8; 0.25 to <0.95), `style` (`handoff` · `compact`), `keepRecentRatio`, `restoreRatio`: a fresh context with a note whenever the window fills, with no limit on how many |
 | `contextEpoch` | off | Provider-only reasoning-history epochs: `triggerRatio` (0.9 to <0.95), `minimumReclaimBytes`, `minimumGeneration`, `minimumGenerationGap`; the transcript is never rewritten |
 | `selfCorrection` | on | `enabled`, `settleMs` (500), `maxAttempts` (2, max 10), `maxDiagnostics` (20, max 100): LSP check after each change |
 | `turnCost` | warn 150,000 | `warnTokens`, `stopTokens` (0 = no stop) |

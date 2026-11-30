@@ -227,29 +227,9 @@ describe("context handoff", () => {
     expect(start).toContain("2. second request");
   });
 
-  it("allows at most maxPerTurn handoffs in one turn", async () => {
-    const { generate } = script([
-      { message: call("c1"), promptTokens: 85_000 },
-      { message: text("Goal: go.\nNext: the second call."), promptTokens: 85_500 },
-      { message: call("c2"), promptTokens: 88_000 },
-      { message: text("done"), promptTokens: 89_000 },
-    ]);
-    const transcript = new Transcript();
-    const result = await new TurnOrchestrator({
-      generate,
-      tools: [readAdapter()],
-      transcript,
-      getContextSize: () => 100_000,
-      contextHandoff: { triggerRatio: 0.8, maxPerTurn: 1 },
-    }).runTurn("go");
-
-    expect(result.stopReason).toBe("completed");
-    expect(handoffs(transcript)).toHaveLength(1);
-  });
-
-  // Measured on a delegated run: five handoffs, the cap of the time, then the
-  // window filled a sixth time and the turn stopped mid-edit.
-  it("hands off as often as the window fills when no cap is set", async () => {
+  // Measured on a delegated run: with a cap of five handoffs, the window filled
+  // a sixth time and the turn stopped mid-edit.
+  it("hands off as often as the window fills, with no limit", async () => {
     const steps: Step[] = [];
     for (let i = 0; i < 7; i += 1) {
       steps.push(
@@ -751,16 +731,17 @@ describe("a request the provider refuses for its size", () => {
       tools: [readAdapter()],
       transcript,
       getContextSize: () => 100_000,
-      contextHandoff: { triggerRatio: 0.8, maxPerTurn: 5 },
+      contextHandoff: { triggerRatio: 0.8 },
     }).runTurn("go");
 
     expect(result.stopReason).toBe("context_exhausted");
     expect(result.detail).toContain("fresh context as well");
-    // One handoff, not the five the allowance would have paid for.
+    // One handoff: with no limit on their number, a refused fresh context
+    // still ends the turn instead of handing off again.
     expect(handoffs(transcript)).toHaveLength(1);
   });
 
-  it("ends the turn once the allowance is spent, and the next turn starts over", async () => {
+  it("hands off again in the same turn when a later request is refused", async () => {
     const { generate } = script([
       { message: call("c1"), promptTokens: 85_000 },
       { message: text("Goal: go.\nNext: the second call."), promptTokens: 85_500 },
@@ -771,22 +752,15 @@ describe("a request the provider refuses for its size", () => {
       { message: text("answer"), promptTokens: 2_000 },
     ]);
     const transcript = new Transcript();
-    const orchestrator = new TurnOrchestrator({
+    const result = await new TurnOrchestrator({
       generate,
       tools: [readAdapter()],
       transcript,
       getContextSize: () => 100_000,
-      contextHandoff: { triggerRatio: 0.8, maxPerTurn: 1 },
-    });
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
 
-    const first = await orchestrator.runTurn("go");
-    expect(first.stopReason).toBe("context_exhausted");
-    expect(first.detail).toContain("context-window limit");
-    expect(handoffs(transcript)).toHaveLength(1);
-
-    // The same history is refused again, and this turn has its own allowance.
-    const second = await orchestrator.runTurn("and now?");
-    expect(second.stopReason).toBe("completed");
+    expect(result.stopReason).toBe("completed");
     expect(handoffs(transcript).map((event) => event.reason)).toEqual([
       "context_pressure",
       "provider_rejected",
@@ -986,9 +960,14 @@ describe("agent.contextHandoff config", () => {
     expect(validateConfig({ agent: { contextHandoff: { enabled: true } } }).agent.contextHandoff)
       .toEqual({ triggerRatio: 0.8 });
     expect(
-      validateConfig({ agent: { contextHandoff: { enabled: true, triggerRatio: 0.7, maxPerTurn: 3 } } })
+      validateConfig({ agent: { contextHandoff: { enabled: true, triggerRatio: 0.7 } } })
         .agent.contextHandoff,
-    ).toEqual({ triggerRatio: 0.7, maxPerTurn: 3 });
+    ).toEqual({ triggerRatio: 0.7 });
+    // maxPerTurn is a key of configurations written when handoffs were
+    // capped: it still loads, and does nothing.
+    expect(
+      validateConfig({ agent: { contextHandoff: { enabled: true, maxPerTurn: 5 } } }).agent.contextHandoff,
+    ).toEqual({ triggerRatio: 0.8 });
     expect(() => validateConfig({ agent: { contextHandoff: { enabled: true, triggerRatio: 0.97 } } }))
       .toThrow("must be >= 0.25 and < 0.95");
     expect(() => validateConfig({ agent: { contextHandoff: { triggerRatio: 0.8 } } }))
