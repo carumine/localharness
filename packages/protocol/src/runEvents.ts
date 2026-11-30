@@ -27,6 +27,7 @@ export type RunEventType =
   | "mutation_applied"
   | "mutation_verified"
   | "rollback_finished"
+  | "context_handoff"
   | "run_finished";
 
 export type RunOutcome =
@@ -171,6 +172,27 @@ export interface RunRollbackFinishedEvent extends RunEventBase {
   detail: string;
 }
 
+/**
+ * The conversation went on in a fresh context: from here the model sees the
+ * system message and `text`, and nothing that came before. An additive v1
+ * event, like `reasoning`: before it a handoff in a run left no trace but a
+ * drop in `promptTokens`, and what the model kept of the task could not be
+ * read back. `text` is that message exactly as sent.
+ */
+export interface RunContextHandoffEvent extends RunEventBase {
+  type: "context_handoff";
+  /** 1-based count of handoffs in this run. */
+  handoff: number;
+  reason: "context_pressure" | "context_exhausted" | "turn_start" | "provider_rejected" | "manual";
+  style: "handoff" | "compact";
+  usedTokens: number;
+  contextSize: number;
+  /** Provider history the fresh context no longer carries. */
+  removedMessages: number;
+  removedBytes: number;
+  text: string;
+}
+
 export interface RunFinishedEvent extends RunEventBase {
   type: "run_finished";
   outcome: RunOutcome;
@@ -193,6 +215,7 @@ export type RunEventV1 =
   | RunMutationAppliedEvent
   | RunMutationVerifiedEvent
   | RunRollbackFinishedEvent
+  | RunContextHandoffEvent
   | RunFinishedEvent;
 
 export type RunEventPayload<T extends RunEventType> = Omit<
@@ -413,6 +436,7 @@ export const RUN_EVENT_FIELDS_V1: Readonly<Record<RunEventType, readonly string[
   mutation_applied: ["callId", "transactionId", "paths"],
   mutation_verified: ["callId", "transactionId", "status", "paths", "detail"],
   rollback_finished: ["callId", "transactionId", "status", "paths", "detail"],
+  context_handoff: ["handoff", "reason", "style", "usedTokens", "contextSize", "removedMessages", "removedBytes", "text"],
   run_finished: ["outcome", "reason", "exitCode"],
 };
 
@@ -447,6 +471,7 @@ export function validateRunEvent(value: unknown, line?: number): RunEventV1 {
       "mutation_applied",
       "mutation_verified",
       "rollback_finished",
+      "context_handoff",
       "run_finished",
     ] as const,
     "event.type",
@@ -545,6 +570,21 @@ export function validateRunEvent(value: unknown, line?: number): RunEventV1 {
       enumValue(entry.status, ["success", "failure"] as const, "event.status", line);
       stringArray(entry.paths, "event.paths", line);
       string(entry.detail, "event.detail", line);
+      break;
+    case "context_handoff":
+      nonNegativeInteger(entry.handoff, "event.handoff", line);
+      enumValue(
+        entry.reason,
+        ["context_pressure", "context_exhausted", "turn_start", "provider_rejected", "manual"] as const,
+        "event.reason",
+        line,
+      );
+      enumValue(entry.style, ["handoff", "compact"] as const, "event.style", line);
+      nonNegativeInteger(entry.usedTokens, "event.usedTokens", line);
+      nonNegativeInteger(entry.contextSize, "event.contextSize", line);
+      nonNegativeInteger(entry.removedMessages, "event.removedMessages", line);
+      nonNegativeInteger(entry.removedBytes, "event.removedBytes", line);
+      string(entry.text, "event.text", line);
       break;
     case "run_finished": {
       const outcome = enumValue(entry.outcome, ["succeeded", "failed", "denied", "cancelled", "timed_out", "aborted"] as const, "event.outcome", line);

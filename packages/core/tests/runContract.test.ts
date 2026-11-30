@@ -134,6 +134,14 @@ describe("RunEventV1", () => {
     expect(() => validateRunEvent({ ...base, seq: 0, type: "run_finished", outcome: "succeeded", reason: "done", exitCode: 0, phantom: true }, 1)).toThrow(/unknown field "phantom"/);
   });
 
+  it("accepts a context_handoff event and rejects one with a stray field", () => {
+    const handoff = { ...base, seq: 0, type: "context_handoff", handoff: 1, reason: "context_pressure", style: "handoff",
+      usedTokens: 158_136, contextSize: 196_608, removedMessages: 120, removedBytes: 460_000, text: "[LocalHarness host: context handoff]" };
+    expect(validateRunEvent(handoff, 1).type).toBe("context_handoff");
+    expect(() => validateRunEvent({ ...handoff, note: "x" }, 1)).toThrow(/unknown field "note"/);
+    expect(() => validateRunEvent({ ...handoff, style: "summary" }, 1)).toThrow(/event.style/);
+  });
+
   it("rejects unknown fields in message events", () => {
     expect(() => validateRunEvent({ ...base, seq: 0, type: "message", role: "user", text: "hi", extra: 42 }, 1)).toThrow(/unknown field "extra"/);
   });

@@ -221,6 +221,18 @@ export function projectTranscriptEvent(
       }
       break;
     }
+    case "context_handoff":
+      append(stream, "context_handoff", {
+        handoff: event.handoff,
+        reason: event.reason,
+        style: event.style ?? "handoff",
+        usedTokens: event.usedTokens,
+        contextSize: event.contextSize,
+        removedMessages: event.removedMessages,
+        removedBytes: event.removedBytes,
+        text: event.message,
+      });
+      break;
     default:
       // Context ledgers, warnings and UI-only plan events stay in the durable
       // session transcript but are not part of the minimal run contract yet.
