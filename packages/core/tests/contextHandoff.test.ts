@@ -247,6 +247,53 @@ describe("context handoff", () => {
     expect(handoffs(transcript)).toHaveLength(1);
   });
 
+  // Measured on a delegated run: five handoffs, the cap of the time, then the
+  // window filled a sixth time and the turn stopped mid-edit.
+  it("hands off as often as the window fills when no cap is set", async () => {
+    const steps: Step[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      steps.push(
+        { message: call(`low${i}`), promptTokens: 20_000 },
+        { message: call(`high${i}`), promptTokens: 85_000 },
+        { message: text(`Goal: go.\nNext: step ${i + 1}.`), promptTokens: 85_500 },
+      );
+    }
+    steps.push({ message: text("delivered"), promptTokens: 20_000 });
+    const { generate } = script(steps);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    expect(handoffs(transcript)).toHaveLength(7);
+  });
+
+  it("does not hand off again before the fresh context has been seen to fit", async () => {
+    const { generate } = script([
+      { message: call("c1"), promptTokens: 85_000 },
+      { message: text("Goal: go.\nNext: the second call."), promptTokens: 85_500 },
+      { message: call("c2"), promptTokens: 86_000 },
+      { message: call("c3"), promptTokens: 87_000 },
+      { message: text("done"), promptTokens: 88_000 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [readAdapter()],
+      transcript,
+      getContextSize: () => 100_000,
+      contextHandoff: { triggerRatio: 0.8 },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    expect(handoffs(transcript)).toHaveLength(1);
+  });
+
   it("keeps the requests of an earlier handoff when a resumed chat hands off again", () => {
     const controller = new ContextHandoffController({ triggerRatio: 0.8 }, [
       {

@@ -83,7 +83,7 @@ export interface ContextEpochPolicy {
 export interface ContextHandoffPolicy {
   /** Occupancy after which the next safe checkpoint hands off (0.25 <= ratio < 0.95). */
   triggerRatio: number;
-  /** Handoffs allowed inside one human turn (default 2). */
+  /** Handoffs allowed inside one human turn (default: no cap). */
   maxPerTurn?: number;
   /**
    * "handoff" (default): a short note and host facts, nothing else kept.

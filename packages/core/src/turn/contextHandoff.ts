@@ -62,7 +62,6 @@ export const MAX_RESTORED_FILES = 5;
 const MAX_SUMMARY_CHARS = 16_000;
 const MAX_FOCUS_CHARS = 500;
 
-const DEFAULT_MAX_PER_TURN = 2;
 const MAX_REQUESTS = 6;
 const MAX_REQUEST_CHARS = 2_000;
 /**
@@ -228,9 +227,9 @@ export function assertContextHandoffPolicy(policy: ContextHandoffPolicy | undefi
   }
   if (
     policy.maxPerTurn !== undefined &&
-    (!Number.isInteger(policy.maxPerTurn) || policy.maxPerTurn < 1 || policy.maxPerTurn > 5)
+    (!Number.isInteger(policy.maxPerTurn) || policy.maxPerTurn < 1)
   ) {
-    throw new Error("contextHandoff.maxPerTurn must be an integer from 1 to 5");
+    throw new Error("contextHandoff.maxPerTurn must be a positive integer");
   }
   for (const [name, value] of [
     ["keepRecentRatio", policy.keepRecentRatio],
@@ -265,6 +264,13 @@ export class ContextHandoffController {
   private readonly commandFacts: CommandFact[] = [];
   private lastSeq = -1;
   private lastUsage: HandoffUsage | undefined;
+  /**
+   * Whether a measurement under the trigger came after the latest handoff of
+   * this turn. A handoff is worth another only once the fresh context it made
+   * has been seen to fit: without a cap on their number, this is what stops a
+   * fresh context that starts past the trigger from handing off forever.
+   */
+  private fitSinceHandoff = true;
 
   constructor(
     private readonly policy: ContextHandoffPolicy | undefined,
@@ -340,11 +346,16 @@ export class ContextHandoffController {
 
   beginTurn(): void {
     this.turnHandoffs = 0;
+    this.fitSinceHandoff = true;
   }
 
   /** Remember the latest known occupancy, for the check at the next turn start. */
   observe(usage: HandoffUsage | undefined): void {
-    if (usage) this.lastUsage = usage;
+    if (!usage) return;
+    this.lastUsage = usage;
+    if (this.policy && usage.contextSize > 0 && usage.used < usage.contextSize * this.policy.triggerRatio) {
+      this.fitSinceHandoff = true;
+    }
   }
 
   get previousUsage(): HandoffUsage | undefined {
@@ -357,10 +368,7 @@ export class ContextHandoffController {
    * what the trigger can only estimate from the last measurement.
    */
   get available(): boolean {
-    return (
-      this.policy !== undefined &&
-      this.turnHandoffs < (this.policy.maxPerTurn ?? DEFAULT_MAX_PER_TURN)
-    );
+    return this.policy !== undefined && this.withinAllowance();
   }
 
   /** Past the trigger, with a handoff left in this turn's allowance. */
@@ -370,8 +378,20 @@ export class ContextHandoffController {
       usage !== undefined &&
       usage.contextSize > 0 &&
       usage.used >= usage.contextSize * this.policy.triggerRatio &&
-      this.turnHandoffs < (this.policy.maxPerTurn ?? DEFAULT_MAX_PER_TURN)
+      this.fitSinceHandoff &&
+      this.withinAllowance()
     );
+  }
+
+  /**
+   * No cap unless the profile sets one: a long task handed off as often as it
+   * fills the window and reaches its delivery. Measured on a delegated run:
+   * five handoffs, then the window filled a sixth time and the turn stopped
+   * mid-edit, with nothing delivered.
+   */
+  private withinAllowance(): boolean {
+    const max = this.policy?.maxPerTurn;
+    return max === undefined || this.turnHandoffs < max;
   }
 
   /** Pick up requests and verified changes recorded since the last look. */
@@ -691,6 +711,7 @@ export class ContextHandoffController {
     this.turnHandoffs += 1;
     this.handoffs += 1;
     this.lastUsage = undefined;
+    this.fitSinceHandoff = false;
     return this.handoffs;
   }
 }

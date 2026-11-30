@@ -381,7 +381,6 @@ export function buildAgent(sections: AgentSections): AgentConfig {
     const maxPerTurn = optionalNumber(contextHandoff, handoffPath, "maxPerTurn", {
       integer: true,
       min: 1,
-      max: 5,
     });
     // "compact" keeps the newest messages and the current text of recent
     // files beside a detailed summary; "handoff" stays the default because it
