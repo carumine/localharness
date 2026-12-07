@@ -136,3 +136,24 @@ describe("the mirror tee", () => {
     expect(await readFile(second.filePath, "utf8")).toBe(await readFile(first.filePath, "utf8"));
   });
 });
+
+describe("the mirror tee and the events kept for a rebuild", () => {
+  it("forwards the same number of events, the raw reasoning without its text", async () => {
+    const sink = spySink();
+    const storage = await storageWith(() => sink);
+    const writer = storage.openWriter(WORKSPACE);
+    const kept = [
+      { type: "user_message", seq: 0, timestamp: "2026-12-07T10:00:00Z", text: "hello" },
+      { type: "reasoning_replay", seq: 1, timestamp: "2026-12-07T10:00:01Z", generation: 1, text: "raw thoughts" },
+      { type: "assistant_text", seq: 2, timestamp: "2026-12-07T10:00:02Z", text: "hi" },
+    ] as unknown as TranscriptEvent[];
+    for (const event of kept) writer.listener(event);
+    await writer.flush();
+    // The hub acknowledges by position: one event out for each one written.
+    expect(sink.sent.map((event) => event.seq)).toEqual([0, 1, 2]);
+    expect(JSON.stringify(sink.sent)).not.toContain("raw thoughts");
+    expect(sink.sent[1]).toMatchObject({ type: "reasoning_replay", generation: 1, text: "" });
+    // The file keeps it: the rebuild reads it from there.
+    expect(JSON.stringify(writer.events)).toContain("raw thoughts");
+  });
+});

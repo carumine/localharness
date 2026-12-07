@@ -40,7 +40,7 @@ export {
   type PrivacyVocabulary,
   type ProtectedText,
 } from "./privacy/scanner.js";
-export { DEFAULT_TAIL_REMINDER } from "./tailReminder.js";
+export { DEFAULT_TAIL_REMINDER, type PlacedReminder } from "./tailReminder.js";
 // contextLedger.js is absent: the orchestrator emits the measurement, and a
 // host calling it on its own would write into the transcript a line no turn
 // produced.

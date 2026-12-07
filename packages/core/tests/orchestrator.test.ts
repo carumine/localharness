@@ -545,9 +545,19 @@ describe("TurnOrchestrator", () => {
       content: expect.stringContaining("host policy"),
     });
     expect(calls[1]?.slice(0, calls[0]?.length)).toEqual(calls[0]);
-    expect(transcript.all()).not.toContainEqual(
+    // The reminder never becomes conversation: only its placement is
+    // recorded (reminder_placed), for a rebuild on the same endpoint, and the
+    // replay of profile switches and undo ignores it.
+    expect(
+      transcript.all().filter((event) => event.type !== "reminder_placed"),
+    ).not.toContainEqual(
       expect.objectContaining({ text: expect.stringContaining("host policy") }),
     );
+    expect(
+      historyFromEvents(transcript.all()).some((message) =>
+        String(message.content).includes("host policy"),
+      ),
+    ).toBe(false);
     expect(calls[1]?.some((message) => message.role === "tool")).toBe(true);
   });
 

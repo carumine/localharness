@@ -42,7 +42,11 @@ export {
 } from "./generate.js";
 export {
   profileOrchestratorOptions,
+  rebuildConversation,
+  sameChatProfile,
+  type HistoryRebuildCause,
   type ProfileOrchestratorOptions,
+  type RebuiltConversation,
 } from "./orchestration.js";
 export {
   HostMemory,

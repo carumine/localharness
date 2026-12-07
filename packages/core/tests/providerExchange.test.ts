@@ -57,6 +57,7 @@ describe("ProviderExchange", () => {
     expect(history).toHaveLength(2);
     expect(history[1]?.role).toBe("assistant");
     expect(transcript.all().map(({ type }) => type)).toEqual([
+      "reminder_placed",
       "context_accounting",
       "assistant_text",
       "generation_metrics",
