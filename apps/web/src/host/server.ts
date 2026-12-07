@@ -35,7 +35,7 @@ import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { isTranscriptOnlyEvent } from "@localharness/protocol";
+import { isTranscriptOnlyEvent, outsideTranscriptView } from "@localharness/protocol";
 import { deleteChat, resolveChatPath } from "@localharness/tools-node";
 import { WEB_HTML, WEB_STYLES } from "../page/assets.js";
 import { SERVICE_WORKER_JS, TOKEN_PAGE_HTML, TOKEN_PAGE_STYLE_HASH, WEB_MANIFEST } from "../page/pwa.js";
@@ -677,9 +677,12 @@ export async function startWebServer(
           return;
         }
         // The chat as a reader sees it: the raw reasoning kept for a rebuild
-        // stays in the file (see isTranscriptOnlyEvent).
+        // stays in the file (see isTranscriptOnlyEvent), and so does the
+        // reasoning of the messages a compaction kept (outsideTranscriptView).
         const events = await session.storage.readEvents(filePath);
-        json(response, 200, { events: events.filter((event) => !isTranscriptOnlyEvent(event)) });
+        json(response, 200, {
+          events: events.filter((event) => !isTranscriptOnlyEvent(event)).map(outsideTranscriptView),
+        });
         return;
       }
       if (method === "GET" && url.pathname === "/api/push") {

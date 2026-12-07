@@ -21,7 +21,7 @@ import {
   type RemoteConfig,
 } from "@localharness/core";
 import type { SystemPromptSourceBytes } from "@localharness/protocol";
-import { isTranscriptOnlyEvent, type TranscriptEvent } from "@localharness/protocol";
+import { isTranscriptOnlyEvent, outsideTranscriptView, type TranscriptEvent } from "@localharness/protocol";
 import { browserManagerFor, HostMemory, memoryOpenOptions, missingConfigText, sessionPromptOptions, type OpenedMemory } from "@localharness/host";
 import {
   BackgroundProcessManager,
@@ -989,7 +989,7 @@ export class ChatViewProvider
       { profileName, config },
       (resume?.events ?? [])
         .filter((event) => !isTranscriptOnlyEvent(event))
-        .map((event) => ({ type: "event", event })),
+        .map((event) => ({ type: "event", event: outsideTranscriptView(event) })),
     );
     return session;
   }

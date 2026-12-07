@@ -90,6 +90,7 @@ import {
 
 import {
   isTranscriptOnlyEvent,
+  outsideTranscriptView,
   RunEventBuffer,
   runFinished,
   type ChatMessage,
@@ -692,7 +693,7 @@ export class WebSession {
     }
     // Raw reasoning kept for a rebuild only: the page draws nothing from it,
     // and it would cross the network to every connected device.
-    if (!isTranscriptOnlyEvent(event)) this.publish({ type: "event", event });
+    if (!isTranscriptOnlyEvent(event)) this.publish({ type: "event", event: outsideTranscriptView(event) });
   }
 
   /** Directory whose transcripts belong to this surface; the chat store lists it. */
@@ -1125,7 +1126,9 @@ export class WebSession {
       services: [...this.mcpRuntime.summaries, ...this.lspRuntime.summaries],
       ...(this.recovery ? { recovery: this.recovery } : {}),
       // Without the raw reasoning kept for a rebuild (see recordEvent).
-      events: this.allEvents().filter((event) => !isTranscriptOnlyEvent(event)),
+      events: this.allEvents()
+        .filter((event) => !isTranscriptOnlyEvent(event))
+        .map(outsideTranscriptView),
       pendingDecisions: this.decisions.pending(),
       chatId: this.chatId,
     };

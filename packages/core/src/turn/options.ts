@@ -250,10 +250,11 @@ export interface OrchestratorOptions {
   transcriptReasoning?: TranscriptReasoningPolicy;
   /**
    * The exact reasoning kept for a rebuild (`reasoning_replay`). Absent: on,
-   * with the built-in secret patterns only. `false`: off (the host read
+   * with the built-in strong secret rules only. `false`: off (the host read
    * `LOCALHARNESS_REASONING_REPLAY=0`), so a rebuilt chat goes without
-   * reasoning, as before. A reasoning in which the patterns, or one of
-   * `secretValues`, find something is never written (`reasoning_withheld`).
+   * reasoning, as before. A reasoning in which the strong rules
+   * (hasStrongSecret in reasoningRecord.ts), or one of `secretValues`, find
+   * something is never written (`reasoning_withheld`).
    */
   reasoningReplay?: false | { secretValues?: readonly string[] };
   tools: ToolAdapter[];

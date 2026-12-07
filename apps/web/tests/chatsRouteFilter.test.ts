@@ -56,6 +56,15 @@ describe("GET /api/chats/<id>", () => {
       { type: "reasoning_replay", seq: 1, timestamp: "2026-12-07T10:00:01Z", generation: 1, text: "raw thoughts" },
       { type: "reasoning_withheld", seq: 2, timestamp: "2026-12-07T10:00:01Z", generation: 2, reason: "secret" },
       { type: "assistant_text", seq: 3, timestamp: "2026-12-07T10:00:02Z", text: "hi" },
+      {
+        type: "context_handoff",
+        seq: 4,
+        timestamp: "2026-12-07T10:00:03Z",
+        reason: "context_pressure",
+        style: "compact",
+        message: "summary",
+        keptMessages: [{ role: "assistant", content: "kept answer", reasoning_content: "kept thoughts" }],
+      },
     ] as unknown as TranscriptEvent[];
     const session = {
       chatRoot: "/tmp/unused-ws",
@@ -70,8 +79,15 @@ describe("GET /api/chats/<id>", () => {
       const cookie = String(page.setCookie).split(";")[0]!;
       const reply = await get(port, "/api/chats/20261207-old-unused-ws.jsonl", cookie);
       expect(reply.status).toBe(200);
-      expect(reply.body.events.map((event: { type: string }) => event.type)).toEqual(["user_message", "assistant_text"]);
+      expect(reply.body.events.map((event: { type: string }) => event.type)).toEqual([
+        "user_message",
+        "assistant_text",
+        "context_handoff",
+      ]);
       expect(JSON.stringify(reply.body)).not.toContain("raw thoughts");
+      // The messages a compaction kept leave without their reasoning.
+      expect(JSON.stringify(reply.body)).not.toContain("kept thoughts");
+      expect(reply.body.events[2].keptMessages).toEqual([{ role: "assistant", content: "kept answer" }]);
     } finally {
       await handle.close();
     }

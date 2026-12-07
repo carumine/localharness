@@ -22,6 +22,7 @@ import type {
   HistoryRebuiltEvent,
   TranscriptEvent,
 } from "@localharness/protocol";
+import { modelEndpointIsPrivate } from "./history.js";
 
 /** The orchestrator options that are a pure function of the active profile. */
 export type ProfileOrchestratorOptions = Pick<
@@ -199,6 +200,11 @@ export interface RebuiltConversation {
  * rebuild as before, without them: the reasoning is not carried to another
  * endpoint, and an undo already changes the conversation.
  *
+ * The messages a compaction kept verbatim (`keptMessages`) keep their
+ * reasoning only in an exact rebuild toward an endpoint on this machine or the
+ * user's own network (modelEndpointIsPrivate: loopback, private ranges, the
+ * tailnet, `.ts.net`, ULA). Every other rebuild sends them without it.
+ *
  * The projection is the profile's, the one the live loop applies: see
  * `observationProjection` above.
  */
@@ -211,7 +217,9 @@ export function rebuildConversation(
   const projection = config.agent.observationProjection;
   const exact = cause !== "profile_switch" && cause !== "undo";
   if (exact) {
-    const conversation = conversationFromEvents(events, projection);
+    const conversation = conversationFromEvents(events, projection, {
+      keptReasoning: modelEndpointIsPrivate(config),
+    });
     return {
       initialHistory: conversation.history,
       initialReminders: conversation.reminders,

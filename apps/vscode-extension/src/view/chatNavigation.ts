@@ -6,7 +6,7 @@
  * testable without building a webview, MCP servers or a profile catalog.
  */
 
-import { isTranscriptOnlyEvent, type TranscriptEvent } from "@localharness/protocol";
+import { isTranscriptOnlyEvent, outsideTranscriptView, type TranscriptEvent } from "@localharness/protocol";
 import type { ChatSummary } from "@localharness/tools-node";
 import type { ResumedChat } from "../chat/session.js";
 
@@ -156,7 +156,7 @@ export class ChatNavigationController {
     this.host.post({ type: "chat_reset" });
     // Raw reasoning kept for a rebuild only: the webview draws nothing from it.
     for (const event of events) {
-      if (!isTranscriptOnlyEvent(event)) this.host.post({ type: "event", event });
+      if (!isTranscriptOnlyEvent(event)) this.host.post({ type: "event", event: outsideTranscriptView(event) });
     }
     this.host.post({
       type: "chat_mode",

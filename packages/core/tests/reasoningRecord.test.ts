@@ -17,6 +17,7 @@ import { validateConfig } from "../src/config/validate.js";
 import { TurnOrchestrator, type GenerateFn } from "../src/orchestrator.js";
 import {
   DEFAULT_REASONING_MAX_BYTES,
+  hasStrongSecret,
   recordReasoning,
   redactSecretText,
 } from "../src/reasoningRecord.js";
@@ -277,5 +278,38 @@ describe("transcripts.reasoning in the profile", () => {
       validateConfig({ ...base, transcripts: { maxTotalBytes: 67_108_864, reasoning: "yes" } }),
     ).toThrow();
     expect(() => validateConfig({ ...base, transcripts: { maxTotalBytes: 67_108_864, reasonin: true } })).toThrow();
+  });
+});
+
+describe("strong secret rules (what keeps a reasoning off the disk)", () => {
+  // Every value below is made up for the test.
+  it("a credential assignment in code is not one, though redactSecretText still masks it", () => {
+    for (const text of [
+      "I will write `token: x` in the fixture.",
+      "const config = { token: 'abc123xyz', apiKey: \"placeholder-value\" };",
+      "DB_PASSWORD=changeme-later in the example .env",
+    ]) {
+      expect(hasStrongSecret(text)).toBe(false);
+      expect(redactSecretText(text).redactions).toBeGreaterThan(0);
+    }
+    expect(hasStrongSecret("The token count is fine; Bearer tokens are covered by the middleware.")).toBe(false);
+  });
+
+  it("a private key, a real Bearer value, URL credentials, a token shape and an environment value are", () => {
+    expect(hasStrongSecret("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----")).toBe(true);
+    expect(hasStrongSecret("curl -H 'Authorization: Bearer abcdefghijklmnop123' ...")).toBe(true);
+    expect(hasStrongSecret("connect to postgres://admin:pa55word@db.example:5432/app")).toBe(true);
+    expect(hasStrongSecret("the key ghp_abcdefghijklmnopqrstuvwxyz0123456789 is in the log")).toBe(true);
+    expect(hasStrongSecret("and AIzaabcdefghijklmnopqrstuvwxyz0123456 for maps")).toBe(true);
+    const envValue = "fake-env-value-0123456789";
+    expect(hasStrongSecret(`the command printed ${envValue}`)).toBe(false);
+    expect(hasStrongSecret(`the command printed ${envValue}`, [envValue, "short"])).toBe(true);
+    // Short values are ignored, as redactSecretText ignores them.
+    expect(hasStrongSecret("short words here", ["short"])).toBe(false);
+  });
+
+  it("gives the same answer when called again (no regex state between calls)", () => {
+    const text = "Authorization: Bearer abcdefghijklmnop123";
+    expect([hasStrongSecret(text), hasStrongSecret(text), hasStrongSecret(text)]).toEqual([true, true, true]);
   });
 });

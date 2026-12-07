@@ -441,6 +441,9 @@ describe("historyReadsAreCloud", () => {
     expect(at("http://192.168.0.20:8080")).toBe(false);
     expect(at("http://host.tail1234.ts.net:8080")).toBe(false);
     expect(at("https://api.example.com/v1")).toBe(true);
+    // ULA is an IPv6 address; a public name that starts with fd/fc is not one.
+    expect(at("http://[fd7a:115c:a1e0::1]:8080")).toBe(false);
+    expect(at("https://fd-api.example.com/v1")).toBe(true);
     expect(historyReadsAreCloud(validateConfig({ model: { apiBase: "http://127.0.0.1:8080" }, history: { enabled: true, cloud: true } }))).toBe(true);
   });
 });

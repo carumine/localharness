@@ -12,7 +12,7 @@ import {
   withPlacedReminders,
   type PlacedReminder,
 } from "../tailReminder.js";
-import { recordReasoning, redactSecretText } from "../reasoningRecord.js";
+import { hasStrongSecret, recordReasoning } from "../reasoningRecord.js";
 import { accountGenerationContext } from "./contextLedger.js";
 import {
   ContextEpochController,
@@ -230,7 +230,9 @@ export class ProviderExchange {
   /**
    * What the history holds, for a rebuild that must send the same prefix: the
    * exact reasoning bytes, not the audit record (masked, cut, opt-in). Never a
-   * reasoning in which the secret patterns find something, and nothing when
+   * reasoning in which the strong secret rules find something (hasStrongSecret:
+   * credential values of the environment, private keys, token shapes, URL
+   * credentials, authorization schemes), and nothing when
    * the host switched the record off: that message is rebuilt without its
    * reasoning and `reasoning_withheld` says so. A message with neither text
    * nor calls is marked `bare` whatever its reasoning, because a turn closed
@@ -249,7 +251,7 @@ export class ProviderExchange {
     const withheld =
       policy === false
         ? "disabled"
-        : redactSecretText(reasoning, policy?.secretValues).redactions > 0
+        : hasStrongSecret(reasoning, policy?.secretValues)
           ? "secret"
           : undefined;
     this.options.transcript.append(

@@ -77,6 +77,7 @@ import {
 // Aliased: the turn loop below already owns a `runFinished` flag.
 import {
   isTranscriptOnlyEvent,
+  outsideTranscriptView,
   RunEventBuffer,
   runFinished as decideRunFinished,
 } from "@localharness/protocol";
@@ -340,7 +341,7 @@ export class ChatSession {
           this.writer.recording ? this.writer.filePath : NOT_RECORDED,
         );
         // Raw reasoning kept for a rebuild only: the webview draws nothing from it.
-        if (!isTranscriptOnlyEvent(event)) this.post({ type: "event", event });
+        if (!isTranscriptOnlyEvent(event)) this.post({ type: "event", event: outsideTranscriptView(event) });
       },
       nextSeq,
       transcriptJsonlBytes(resume?.events ?? []),

@@ -90,6 +90,61 @@ describe("rebuildConversation", () => {
   });
 });
 
+describe("rebuildConversation: the messages a compaction kept verbatim", () => {
+  const KEPT = [
+    at({ type: "chat_profile", profile: "p", model: "m", location: "local" }),
+    ...EVENTS,
+    at({
+      type: "context_handoff",
+      reason: "context_pressure",
+      style: "compact",
+      message: "summary",
+      keptMessages: [
+        { role: "assistant", content: "", reasoning_content: "kept thought", tool_calls: [] },
+        { role: "assistant", content: "kept answer" },
+      ],
+    }),
+  ] as unknown as TranscriptEvent[];
+  const at_ = (apiBase: string, extra: Record<string, unknown> = {}): LocalHarnessConfig => ({
+    ...structuredClone(DEFAULT_CONFIG),
+    model: { ...structuredClone(DEFAULT_CONFIG.model), apiBase, ...extra },
+  });
+  const kept = (history: readonly { reasoning_content?: string }[]) =>
+    history.some((message) => message.reasoning_content === "kept thought");
+
+  it.each(["http://127.0.0.1:8080/v1", "http://100.101.102.103:8080/v1", "http://z6.tail1234.ts.net:8080/v1", "http://[fd7a:115c:a1e0::1]:8080/v1"])(
+    "keep their reasoning in an exact rebuild toward a local endpoint (%s)",
+    (apiBase) => {
+      const rebuilt = rebuildConversation(KEPT, at_(apiBase), "reopen", "web");
+      expect(kept(rebuilt.initialHistory)).toBe(true);
+      expect(rebuilt.event).toMatchObject({ exact: true, reasoningMessages: 1 });
+    },
+  );
+
+  it.each(["https://api.example.com/v1", "http://fd-api.example.com/v1", "not a url"])(
+    "lose it in an exact rebuild toward a remote endpoint (%s)",
+    (apiBase) => {
+      const rebuilt = rebuildConversation(KEPT, at_(apiBase), "reopen", "web");
+      expect(kept(rebuilt.initialHistory)).toBe(false);
+      expect(JSON.stringify(rebuilt.initialHistory)).not.toContain("kept thought");
+      expect(rebuilt.initialHistory.some((message) => message.content === "kept answer")).toBe(true);
+    },
+  );
+
+  it("lose it toward a hosted provider, whatever history.cloud says", () => {
+    const anthropic = at_("http://127.0.0.1:8080/v1", { provider: "anthropic" });
+    expect(kept(rebuildConversation(KEPT, anthropic, "reload", "cli").initialHistory)).toBe(false);
+    const declared = { ...at_("https://api.example.com/v1"), history: { enabled: true, cloud: false } } as LocalHarnessConfig;
+    expect(kept(rebuildConversation(KEPT, declared, "reload", "cli").initialHistory)).toBe(false);
+  });
+
+  it.each(["profile_switch", "undo"] as HistoryRebuildCause[])("lose it on %s, even toward a local endpoint", (cause) => {
+    const rebuilt = rebuildConversation(KEPT, at_("http://127.0.0.1:8080/v1"), cause, "vscode");
+    expect(JSON.stringify(rebuilt.initialHistory)).not.toContain("kept thought");
+    expect(rebuilt.event).toMatchObject({ exact: false, reasoningMessages: 0 });
+  });
+});
+
 describe("sameChatProfile: an exact rebuild only under the profile the chat ran on", () => {
   const stored = [
     at({ type: "chat_profile", profile: "local", model: "qwen", location: "local" }),

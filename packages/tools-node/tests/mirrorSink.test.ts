@@ -146,14 +146,27 @@ describe("the mirror tee and the events kept for a rebuild", () => {
       { type: "user_message", seq: 0, timestamp: "2026-12-07T10:00:00Z", text: "hello" },
       { type: "reasoning_replay", seq: 1, timestamp: "2026-12-07T10:00:01Z", generation: 1, text: "raw thoughts" },
       { type: "assistant_text", seq: 2, timestamp: "2026-12-07T10:00:02Z", text: "hi" },
+      {
+        type: "context_handoff",
+        seq: 3,
+        timestamp: "2026-12-07T10:00:03Z",
+        reason: "context_pressure",
+        style: "compact",
+        message: "summary",
+        keptMessages: [{ role: "assistant", content: "kept answer", reasoning_content: "kept thoughts" }],
+      },
     ] as unknown as TranscriptEvent[];
     for (const event of kept) writer.listener(event);
     await writer.flush();
     // The hub acknowledges by position: one event out for each one written.
-    expect(sink.sent.map((event) => event.seq)).toEqual([0, 1, 2]);
+    expect(sink.sent.map((event) => event.seq)).toEqual([0, 1, 2, 3]);
     expect(JSON.stringify(sink.sent)).not.toContain("raw thoughts");
+    // The messages a compaction kept leave without their reasoning.
+    expect(JSON.stringify(sink.sent)).not.toContain("kept thoughts");
+    expect(sink.sent[3]).toMatchObject({ type: "context_handoff", keptMessages: [{ role: "assistant", content: "kept answer" }] });
     expect(sink.sent[1]).toMatchObject({ type: "reasoning_replay", generation: 1, text: "" });
     // The file keeps it: the rebuild reads it from there.
     expect(JSON.stringify(writer.events)).toContain("raw thoughts");
+    expect(JSON.stringify(writer.events)).toContain("kept thoughts");
   });
 });

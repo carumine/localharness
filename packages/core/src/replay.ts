@@ -25,7 +25,9 @@ import { utf8Bytes } from "./bytes.js";
  * event arriving while the open assistant message already carries tool calls
  * marks the start of a new, text-less generation. The reasoning and the
  * reminder envelopes are left out: profile switches and undo rebuild without
- * them (see conversationFromEvents for a chat that keeps its endpoint).
+ * them (see conversationFromEvents for a chat that keeps its endpoint). That
+ * includes the reasoning of the messages a compaction kept verbatim
+ * (`keptMessages`), so a history rebuilt this way carries no reasoning at all.
  */
 export function historyFromEvents(
   events: readonly TranscriptEvent[],
@@ -38,7 +40,18 @@ export function historyFromEvents(
    */
   observationProjection?: ObservationProjectionPolicy,
 ): ChatMessage[] {
-  return foldEvents(events, observationProjection, false).history;
+  return foldEvents(events, observationProjection, false, false).history;
+}
+
+/** How conversationFromEvents treats what the chat's own endpoint wrote. */
+export interface ConversationRebuildOptions {
+  /**
+   * Keep the reasoning of the messages a compaction kept verbatim
+   * (`keptMessages`). Only for a history that goes back to the local endpoint
+   * that produced it, where the cached prefix holds them; absent or false,
+   * they come back without it, like every message of historyFromEvents.
+   */
+  keptReasoning?: boolean;
 }
 
 /** A chat rebuilt to continue on the same endpoint: see conversationFromEvents. */
@@ -80,8 +93,14 @@ export interface ResumedConversation {
 export function conversationFromEvents(
   events: readonly TranscriptEvent[],
   observationProjection?: ObservationProjectionPolicy,
+  options: ConversationRebuildOptions = {},
 ): ResumedConversation {
-  const { history, reminders, withheld } = foldEvents(events, observationProjection, true);
+  const { history, reminders, withheld } = foldEvents(
+    events,
+    observationProjection,
+    true,
+    options.keptReasoning === true,
+  );
   let reasoningMessages = 0;
   let reasoningBytes = 0;
   for (const message of history) {
@@ -96,6 +115,7 @@ function foldEvents(
   events: readonly TranscriptEvent[],
   observationProjection: ObservationProjectionPolicy | undefined,
   exact: boolean,
+  keptReasoning: boolean,
 ): { history: ChatMessage[]; reminders: PlacedReminder[]; withheld: number } {
   const history: ChatMessage[] = [];
   // Exact mode only. The reasoning of the generation being folded, until the
@@ -112,9 +132,10 @@ function foldEvents(
   // Exact mode only: messages with neither text nor calls, which the live loop
   // keeps when a turn closes on them and drops when it continues.
   const bareMessages = new Set<ChatMessage>();
-  // Exact mode only: messages whose reasoning came from `reasoning_replay`.
-  // The ones a compaction kept verbatim (`keptMessages`) carry their own, in
-  // both modes, and stay as historyFromEvents has them.
+  // Exact mode only: messages whose reasoning came from `reasoning_replay`,
+  // and the ones a compaction kept verbatim (`keptMessages`) when their
+  // reasoning may stay (`keptReasoning`). Everywhere else a kept message comes
+  // back without its reasoning, as historyFromEvents has it.
   const replayedReasoning = new Set<ChatMessage>();
   // Exact mode only: the profile of the last `chat_profile`.
   let chatProfile: string | undefined;
@@ -315,8 +336,17 @@ function foldEvents(
         placed.length = 0;
         pendingReasoning = undefined;
         history.push({ role: "user", content: event.message });
-        // A compaction kept the newest messages verbatim after it.
-        if (event.keptMessages) history.push(...structuredClone(event.keptMessages));
+        // A compaction kept the newest messages verbatim after it, with the
+        // reasoning they were sent with: that stays only for the endpoint
+        // that wrote it (exact mode with keptReasoning), and goes with the
+        // rest of the exact state if a later rebuild drops it.
+        for (const message of structuredClone(event.keptMessages ?? [])) {
+          if (typeof message.reasoning_content === "string") {
+            if (exact && keptReasoning) replayedReasoning.add(message);
+            else delete message.reasoning_content;
+          }
+          history.push(message);
+        }
         break;
       case "change_diagnostics":
         if (event.message) {

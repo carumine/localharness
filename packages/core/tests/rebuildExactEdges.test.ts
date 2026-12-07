@@ -7,8 +7,11 @@
  *   message in the live history (continueWith drops it, stopTurn does not);
  * - after a rebuild without reasoning (undo, another profile) the live session
  *   has no reasoning and no reminders from before it;
- * - a reasoning with a secret in it, or with the record switched off, is not
- *   written, and the rebuild says so.
+ * - a reasoning with a secret in it by the strong rules, or with the record
+ *   switched off, is not written, and the rebuild says so; a credential
+ *   assignment in code the model writes (`token: x`) is written;
+ * - the messages a compaction kept verbatim keep their reasoning only in an
+ *   exact rebuild toward the endpoint that wrote it.
  */
 
 import { describe, expect, it } from "vitest";
@@ -196,8 +199,21 @@ describe("a turn closed on a generation with neither text nor a call", () => {
 });
 
 describe("a reasoning that is not written", () => {
+  it("a credential assignment in code (`token: x`) is not a strong secret: written, prefix whole", async () => {
+    const { liveAfter, rebuiltAfter, events, conversation } = await liveAndRebuilt(
+      turns(" const config = { token: 'fake-code-value', password = placeholder1 };"),
+      3,
+    );
+    expect(events.some((event) => event.type === "reasoning_withheld")).toBe(false);
+    expect(
+      events.some((event) => event.type === "reasoning_replay" && event.text.includes("token: 'fake-code-value'")),
+    ).toBe(true);
+    expect(conversation.reasoningWithheld).toBe(0);
+    expect(rebuiltAfter).toEqual(liveAfter);
+  });
+
   it("with a secret in it: no event carries it, the message comes back without it, positions hold", async () => {
-    const secret = " password=hunter2-correct-horse";
+    const secret = " Authorization: Bearer hunter2correcthorse";
     const { liveAfter, rebuiltAfter, events, conversation } = await liveAndRebuilt(turns(secret), 3);
     expect(JSON.stringify(events)).not.toContain("hunter2");
     expect(events.filter((event) => event.type === "reasoning_withheld")).toEqual([
@@ -350,7 +366,7 @@ describe("an exact rebuild after a rebuild without reasoning", () => {
 });
 
 describe("right after a rebuild without reasoning", () => {
-  it("the exact fold is the plain one, the messages a compaction kept verbatim included", () => {
+  it("the exact fold is the plain one: the messages a compaction kept verbatim lose their reasoning too", () => {
     let seq = 0;
     const at = <T extends object>(event: T) => ({ ...event, seq: seq++, timestamp: "2026-12-07T10:00:00.000Z" });
     const events = [
@@ -382,11 +398,12 @@ describe("right after a rebuild without reasoning", () => {
         reminders: 0,
       }),
     ] as unknown as TranscriptEvent[];
-    const exact = conversationFromEvents(events);
+    // Even where the kept reasoning may stay, the session rebuilt with
+    // historyFromEvents did not have it: neither does the exact fold.
+    const exact = conversationFromEvents(events, undefined, { keptReasoning: true });
     expect(exact.history).toEqual(historyFromEvents(events));
-    // The kept message keeps its reasoning in both: that is what the live
-    // session rebuilt with historyFromEvents had.
-    expect(exact.history.find((message) => message.content === "kept")?.reasoning_content).toBe("kept thought");
+    expect(exact.history.find((message) => message.content === "kept")).toEqual({ role: "assistant", content: "kept" });
+    expect(JSON.stringify(exact.history)).not.toContain("kept thought");
     expect(exact.reminders).toEqual([]);
   });
 });

@@ -299,11 +299,23 @@ export function isTranscriptOnlyEvent(event: TranscriptEvent): boolean {
  * The form of an event that may leave the file. A reader that counts events
  * (the mirror hub acknowledges by position) gets the same number of events,
  * with the content of the transcript-only ones taken out; a reader that only
- * shows them should filter with isTranscriptOnlyEvent instead.
+ * shows them filters with isTranscriptOnlyEvent and maps the rest through
+ * here. Either way the messages a compaction kept verbatim
+ * (`context_handoff.keptMessages`) leave without their raw reasoning.
  */
 export function outsideTranscriptView(event: TranscriptEvent): TranscriptEvent {
-  if (event.type !== "reasoning_replay" || event.text === "") return event;
-  return { ...event, text: "" };
+  if (event.type === "reasoning_replay") return event.text === "" ? event : { ...event, text: "" };
+  if (event.type === "context_handoff" && event.keptMessages?.some((message) => "reasoning_content" in message)) {
+    return {
+      ...event,
+      keptMessages: event.keptMessages.map((message) => {
+        if (!("reasoning_content" in message)) return message;
+        const { reasoning_content: _reasoning, ...rest } = message;
+        return rest;
+      }),
+    };
+  }
+  return event;
 }
 
 /**
