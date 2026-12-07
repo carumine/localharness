@@ -267,9 +267,13 @@ export interface HistoryRebuiltEvent extends EventBase {
    * `reopen`: a stored chat opened again; `reload`: the host restarted on the
    * chat it had; `permission_mode` / `ssh_policy`: a session policy changed
    * mid-chat; `profile_switch` and `undo`: rebuilt without reasoning, as before.
+   * Any cause toward an endpoint outside the user's network is not exact.
    */
   cause: "reopen" | "reload" | "permission_mode" | "ssh_policy" | "profile_switch" | "undo";
-  /** Whether recorded reasoning and reminder placements were restored. */
+  /**
+   * Whether recorded reasoning and reminder placements were restored: only
+   * toward an endpoint on this machine or the user's own network.
+   */
   exact: boolean;
   /** Messages of the rebuilt history, the system message excluded. */
   messageCount: number;

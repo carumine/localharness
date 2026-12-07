@@ -986,8 +986,10 @@ with, as a `reasoning_replay` event, and the position of every host reminder
 (`reminder_placed`). A chat reopened under the profile it ran on, a host
 restarted on its chat, or a changed permission or SSH mode then rebuilds the
 same history the model already has cached. A chat opened under another
-profile, and an undo, rebuild without them, as before, so one endpoint's
-reasoning never goes to another. A reasoning in which the strong secret rules
+profile, an undo, and any rebuild toward a model outside this machine and the
+user's own network (a hosted provider, a public URL), rebuild without them, as
+before, so one endpoint's reasoning never goes to another and stored reasoning
+never leaves the user's network. A reasoning in which the strong secret rules
 find anything is not written (`reasoning_withheld` takes its place, and that
 message comes back without it): the values of credential-named environment
 variables, private keys, known token shapes, credentials in a URL and
@@ -998,10 +1000,10 @@ host's environment stops writing it at all. These events follow `storage` like
 every other event, add roughly a fifth to a transcript's size, and never leave
 the file: the web page, the editor and `GET /api/chats/<id>` do not receive
 them, and the mirror gets those lines without their text. The messages a
-compaction keeps verbatim come back with their reasoning only when the chat is
-rebuilt exactly toward a model on this machine or the user's own network
-(loopback, private ranges, the tailnet, `.ts.net`, ULA); every other rebuild,
-and every copy that leaves the file, drops it. Each rebuild writes a
+compaction keeps verbatim come back with their reasoning only in an exact
+rebuild, which happens only toward a model on this machine or the user's own
+network (loopback, private ranges, the tailnet, `.ts.net`, ULA); every other
+rebuild, and every copy that leaves the file, drops it. Each rebuild writes a
 `history_rebuilt` line saying why and with what.
 
 The reasoning *record* is separate and off unless the profile says

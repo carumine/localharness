@@ -82,6 +82,23 @@ describe("rebuildConversation", () => {
     },
   );
 
+  it.each(["reopen", "reload", "permission_mode", "ssh_policy"] as HistoryRebuildCause[])(
+    "puts no recorded reasoning back toward the same remote profile (%s)",
+    (cause) => {
+      const remote: LocalHarnessConfig = {
+        ...structuredClone(DEFAULT_CONFIG),
+        model: { ...structuredClone(DEFAULT_CONFIG.model), apiBase: "https://api.example.com/v1" },
+      };
+      const rebuilt = rebuildConversation(EVENTS, remote, cause, "cli");
+      expect(rebuilt.initialHistory).toEqual(historyFromEvents(EVENTS));
+      expect(JSON.stringify(rebuilt.initialHistory)).not.toContain("alpha first");
+      expect(rebuilt.initialReminders).toBeUndefined();
+      expect(rebuilt.event).toMatchObject({ cause, exact: false, reasoningMessages: 0, reminders: 0 });
+      const hosted = { ...remote, model: { ...remote.model, apiBase: "http://127.0.0.1:8080/v1", provider: "anthropic" } } as LocalHarnessConfig;
+      expect(JSON.stringify(rebuildConversation(EVENTS, hosted, cause, "cli").initialHistory)).not.toContain("alpha first");
+    },
+  );
+
   it.each(["profile_switch", "undo"] as HistoryRebuildCause[])("rebuilds as before on %s", (cause) => {
     const rebuilt = rebuildConversation(EVENTS, config, cause, "web");
     expect(rebuilt.initialHistory).toEqual(historyFromEvents(EVENTS));
@@ -122,12 +139,13 @@ describe("rebuildConversation: the messages a compaction kept verbatim", () => {
   );
 
   it.each(["https://api.example.com/v1", "http://fd-api.example.com/v1", "not a url"])(
-    "lose it in an exact rebuild toward a remote endpoint (%s)",
+    "lose it toward a remote endpoint, where no rebuild is exact (%s)",
     (apiBase) => {
       const rebuilt = rebuildConversation(KEPT, at_(apiBase), "reopen", "web");
       expect(kept(rebuilt.initialHistory)).toBe(false);
       expect(JSON.stringify(rebuilt.initialHistory)).not.toContain("kept thought");
       expect(rebuilt.initialHistory.some((message) => message.content === "kept answer")).toBe(true);
+      expect(rebuilt.event).toMatchObject({ exact: false });
     },
   );
 

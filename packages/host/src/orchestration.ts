@@ -194,16 +194,15 @@ export interface RebuiltConversation {
  *
  * A rebuild that keeps the endpoint (a chat reopened under the profile it
  * ran on, see sameChatProfile; the host reloaded; a session policy changed)
- * restores the reasoning and the reminder envelopes
- * the provider history carried, so the next request has the last one as its
- * prefix and llama-server keeps its cache. A profile switch and an undo
- * rebuild as before, without them: the reasoning is not carried to another
- * endpoint, and an undo already changes the conversation.
- *
- * The messages a compaction kept verbatim (`keptMessages`) keep their
- * reasoning only in an exact rebuild toward an endpoint on this machine or the
- * user's own network (modelEndpointIsPrivate: loopback, private ranges, the
- * tailnet, `.ts.net`, ULA). Every other rebuild sends them without it.
+ * is exact only toward an endpoint on this machine or the user's own network
+ * (modelEndpointIsPrivate: loopback, private ranges, the tailnet, `.ts.net`,
+ * ULA). It restores the reasoning and the reminder envelopes the provider
+ * history carried, the messages a compaction kept verbatim (`keptMessages`)
+ * included, so the next request has the last one as its prefix and
+ * llama-server keeps its cache. A profile switch, an undo and any rebuild
+ * toward a remote endpoint or a hosted provider rebuild as before, without
+ * them: stored reasoning never goes back out of the user's network, and an
+ * undo already changes the conversation.
  *
  * The projection is the profile's, the one the live loop applies: see
  * `observationProjection` above.
@@ -215,11 +214,9 @@ export function rebuildConversation(
   surface: HistoryRebuiltEvent["surface"],
 ): RebuiltConversation {
   const projection = config.agent.observationProjection;
-  const exact = cause !== "profile_switch" && cause !== "undo";
+  const exact = cause !== "profile_switch" && cause !== "undo" && modelEndpointIsPrivate(config);
   if (exact) {
-    const conversation = conversationFromEvents(events, projection, {
-      keptReasoning: modelEndpointIsPrivate(config),
-    });
+    const conversation = conversationFromEvents(events, projection, { keptReasoning: true });
     return {
       initialHistory: conversation.history,
       initialReminders: conversation.reminders,
