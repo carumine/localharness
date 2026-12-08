@@ -166,9 +166,8 @@ export interface AssistantTextEvent extends EventBase {
  * Written right after the generation's `context_accounting` and before its
  * `assistant_text`, `generation_metrics` and `tool_call_proposed` events, and
  * linked to them by `generation`. It is a record, never an input: replay
- * skips it (a chat rebuilt on the same endpoint takes its reasoning from
- * `reasoning_replay`, never from here), and neither a compaction nor the
- * shared work history reads it. What the live session
+ * skips it, so a resumed chat carries no reasoning (as before), and neither
+ * a compaction nor the shared work history reads it. What the live session
  * sends back to the model is decided by the in-memory history alone and does
  * not change when this event is switched on.
  *
@@ -189,137 +188,6 @@ export interface AssistantReasoningEvent extends EventBase {
   truncated: boolean;
   /** Secret-looking values replaced by the masking rules. */
   redactions: number;
-}
-
-/**
- * The reasoning (`reasoning_content`) the assistant message of one generation
- * carries in the live provider history, byte for byte: not masked, not cut.
- *
- * It exists so that a chat rebuilt from its transcript (reopened from the
- * history, the host reloaded, the session permissions changed) sends the
- * provider the same prefix it already holds in its cache, instead of a history
- * without reasoning that llama-server reads again from the first divergence.
- * Written right after the generation's `assistant_reasoning` (when that one is
- * on) and before its `assistant_text`; for a non-empty reasoning, and with an
- * empty `text` for a message that has neither text nor calls (`bare`). Unlike
- * `assistant_reasoning`, which is an audit record and never an input, replay
- * reads this one, and only where the rebuild keeps the same endpoint: a
- * profile switch and an undo rebuild without it, as before. A reasoning in
- * which the secret patterns find something is not written here at all (see
- * `reasoning_withheld`). It follows `storage` (recording and encryption) like
- * every other event and never leaves the file (see isTranscriptOnlyEvent).
- */
-export interface ReasoningReplayEvent extends EventBase {
-  type: "reasoning_replay";
-  /** Same counter as `context_accounting.generation`. */
-  generation: number;
-  text: string;
-  /**
-   * The message has neither text nor tool calls. A turn that closes on such a
-   * generation keeps it in the live history, and replay has no other event to
-   * rebuild it from: without it every later reminder position would be off by
-   * one.
-   */
-  bare?: true;
-}
-
-/**
- * The reasoning of one generation was not written to `reasoning_replay`:
- * `secret` when the secret patterns found something in it, `disabled` when the
- * host switched the record off (`LOCALHARNESS_REASONING_REPLAY=0`). A rebuild
- * gives that message no reasoning, so the provider's cached prefix ends there,
- * once; `history_rebuilt.reasoningWithheld` counts these messages.
- */
-export interface ReasoningWithheldEvent extends EventBase {
-  type: "reasoning_withheld";
-  /** Same counter as `context_accounting.generation`. */
-  generation: number;
-  reason: "secret" | "disabled";
-  /** As in `reasoning_replay`: the message has neither text nor calls. */
-  bare?: true;
-}
-
-/**
- * A host reminder envelope placed in the provider-bound history: where it
- * stands and what it says. The envelope never enters canonical history, so a
- * rebuilt chat needs this event to put every reminder back at its position and
- * keep the provider's cached prefix. Written just before the generation's
- * `context_accounting`, only when a new reminder is placed.
- */
-export interface ReminderPlacedEvent extends EventBase {
-  type: "reminder_placed";
-  /** Same counter as `context_accounting.generation`. */
-  generation: number;
-  /** Position in the provider history, the system message included. */
-  index: number;
-  text: string;
-}
-
-/**
- * The orchestrator was rebuilt from the transcript: why, on which surface, and
- * what the rebuilt history carries. A trace of the fluency cost: a rebuild
- * without reasoning or reminders sends a prefix the provider has not cached.
- */
-export interface HistoryRebuiltEvent extends EventBase {
-  type: "history_rebuilt";
-  surface: "cli" | "web" | "vscode";
-  /**
-   * `reopen`: a stored chat opened again; `reload`: the host restarted on the
-   * chat it had; `permission_mode` / `ssh_policy`: a session policy changed
-   * mid-chat; `profile_switch` and `undo`: rebuilt without reasoning, as before.
-   * Any cause toward an endpoint outside the user's network is not exact.
-   */
-  cause: "reopen" | "reload" | "permission_mode" | "ssh_policy" | "profile_switch" | "undo";
-  /**
-   * Whether recorded reasoning and reminder placements were restored: only
-   * toward an endpoint on this machine or the user's own network.
-   */
-  exact: boolean;
-  /** Messages of the rebuilt history, the system message excluded. */
-  messageCount: number;
-  /** Assistant messages of the rebuilt history that carry reasoning. */
-  reasoningMessages: number;
-  /** UTF-8 bytes of that reasoning. */
-  reasoningBytes: number;
-  /**
-   * Assistant messages rebuilt without the reasoning they were sent with
-   * (`reasoning_withheld`): the cached prefix ends at the first of them.
-   */
-  reasoningWithheld: number;
-  /** Reminder envelopes put back at their positions. */
-  reminders: number;
-}
-
-/**
- * Events that exist only to rebuild a chat from its own file and never leave
- * it: not to a page, a webview, an HTTP reader or a mirror. `reasoning_replay`
- * holds the raw reasoning, unmasked and possibly megabytes long.
- */
-export function isTranscriptOnlyEvent(event: TranscriptEvent): boolean {
-  return event.type === "reasoning_replay" || event.type === "reasoning_withheld";
-}
-
-/**
- * The form of an event that may leave the file. A reader that counts events
- * (the mirror hub acknowledges by position) gets the same number of events,
- * with the content of the transcript-only ones taken out; a reader that only
- * shows them filters with isTranscriptOnlyEvent and maps the rest through
- * here. Either way the messages a compaction kept verbatim
- * (`context_handoff.keptMessages`) leave without their raw reasoning.
- */
-export function outsideTranscriptView(event: TranscriptEvent): TranscriptEvent {
-  if (event.type === "reasoning_replay") return event.text === "" ? event : { ...event, text: "" };
-  if (event.type === "context_handoff" && event.keptMessages?.some((message) => "reasoning_content" in message)) {
-    return {
-      ...event,
-      keptMessages: event.keptMessages.map((message) => {
-        if (!("reasoning_content" in message)) return message;
-        const { reasoning_content: _reasoning, ...rest } = message;
-        return rest;
-      }),
-    };
-  }
-  return event;
 }
 
 /**
@@ -1000,10 +868,6 @@ export type TranscriptEvent =
   | UserMessageEvent
   | AssistantTextEvent
   | AssistantReasoningEvent
-  | ReasoningReplayEvent
-  | ReasoningWithheldEvent
-  | ReminderPlacedEvent
-  | HistoryRebuiltEvent
   | ImageRequestEvent
   | ImageResultEvent
   | TurnContinuationEvent

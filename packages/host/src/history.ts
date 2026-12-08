@@ -88,30 +88,20 @@ export interface HistoryContext {
  */
 export function historyReadsAreCloud(config: LocalHarnessConfig): boolean {
   if (config.history?.cloud !== undefined) return config.history.cloud;
-  return !modelEndpointIsPrivate(config);
-}
-
-/**
- * Whether the profile's model runs on this machine or a network of the user's
- * own: loopback, a private IPv4 range, the tailnet (100.64/10, ULA, `.ts.net`)
- * or a `.local` name. A hosted provider and an unparseable address are not.
- * No override: this is where the tokens go, whatever a profile says.
- */
-export function modelEndpointIsPrivate(config: LocalHarnessConfig): boolean {
-  if (config.model.provider === "anthropic") return false;
+  if (config.model.provider === "anthropic") return true;
   let hostname: string;
   try {
     hostname = new URL(config.model.apiBase).hostname.toLowerCase().replace(/^\[|\]$/gu, "");
   } catch {
-    return false;
+    return true;
   }
   if (hostname === "localhost" || hostname === "::1" || hostname.endsWith(".local") || hostname.endsWith(".ts.net")) {
-    return true;
+    return false;
   }
   const parts = hostname.split(".").map(Number);
   if (parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)) {
     const [a, b] = parts as [number, number, number, number];
-    return (
+    return !(
       a === 127 ||
       a === 10 ||
       (a === 172 && b >= 16 && b <= 31) ||
@@ -119,8 +109,8 @@ export function modelEndpointIsPrivate(config: LocalHarnessConfig): boolean {
       (a === 100 && b >= 64 && b <= 127)
     );
   }
-  // ULA, the tailnet's IPv6: an address, not a name that happens to start so.
-  return hostname.includes(":") && (hostname.startsWith("fd") || hostname.startsWith("fc"));
+  if (hostname.startsWith("fd") || hostname.startsWith("fc")) return false; // ULA, the tailnet's IPv6
+  return true;
 }
 
 /** The chat id from its transcript path, or a fresh one. */

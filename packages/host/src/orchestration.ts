@@ -10,19 +10,10 @@
 import {
   DEFAULT_REASONING_MAX_BYTES,
   DEFAULT_TAIL_REMINDER,
-  conversationFromEvents,
-  historyFromEvents,
-  latestChatProfile,
   type LocalHarnessConfig,
   type OrchestratorOptions,
   type TranscriptReasoningPolicy,
 } from "@localharness/core";
-import type {
-  ChatMessage,
-  HistoryRebuiltEvent,
-  TranscriptEvent,
-} from "@localharness/protocol";
-import { modelEndpointIsPrivate } from "./history.js";
 
 /** The orchestrator options that are a pure function of the active profile. */
 export type ProfileOrchestratorOptions = Pick<
@@ -39,7 +30,6 @@ export type ProfileOrchestratorOptions = Pick<
   | "toolResultContextShare"
   | "stagnation"
   | "transcriptReasoning"
-  | "reasoningReplay"
   | "maxReadOnlyCallsBeforeProgressNudge"
   | "maxProgressNudges"
   | "getContextSize"
@@ -91,9 +81,6 @@ export function profileOrchestratorOptions(
     // and the same rule in every host, so the bench, the field runs and the
     // editor record the same thing.
     ...(transcriptReasoning ? { transcriptReasoning } : {}),
-    // Exact reasoning for a rebuild that keeps the endpoint: on by default,
-    // off with LOCALHARNESS_REASONING_REPLAY=0, never a profile key.
-    reasoningReplay: reasoningReplayPolicy(env),
     // Progress nudges stay disarmed unless the profile asks. A long analysis
     // can contain many valid reads, so the host imposes nothing; a profile
     // whose turns are analyses can arm agent.progressNudge and be told, once,
@@ -125,133 +112,11 @@ export function reasoningPolicy(
   env: NodeJS.ProcessEnv = process.env,
 ): TranscriptReasoningPolicy | undefined {
   if (config.transcripts?.reasoning !== true) return undefined;
-  const secretValues = credentialValues(env);
+  const secretValues = Object.entries(env)
+    .filter(([name, value]) => CREDENTIAL_NAME.test(name) && typeof value === "string" && value.length >= 8)
+    .map(([, value]) => value as string);
   return {
     maxBytes: config.transcripts.reasoningMaxBytes ?? DEFAULT_REASONING_MAX_BYTES,
     ...(secretValues.length > 0 ? { secretValues } : {}),
-  };
-}
-
-/** Values of the credential-named environment variables, 8 characters or more. */
-function credentialValues(env: NodeJS.ProcessEnv): string[] {
-  return Object.entries(env)
-    .filter(([name, value]) => CREDENTIAL_NAME.test(name) && typeof value === "string" && value.length >= 8)
-    .map(([, value]) => value as string);
-}
-
-/** Set to `0` to stop writing the exact reasoning a rebuild needs. */
-export const REASONING_REPLAY_ENV = "LOCALHARNESS_REASONING_REPLAY";
-
-/**
- * The exact-reasoning record a rebuild reads (`reasoning_replay`): on unless
- * `LOCALHARNESS_REASONING_REPLAY=0` (or `off`, `false`, `no`). An environment
- * variable, not a profile key, so the configuration shared with older hosts
- * does not change. When on, the values of credential-named environment
- * variables join the built-in secret patterns: a reasoning that quotes one is
- * not written.
- */
-export function reasoningReplayPolicy(
-  env: NodeJS.ProcessEnv = process.env,
-): OrchestratorOptions["reasoningReplay"] {
-  const value = env[REASONING_REPLAY_ENV]?.trim().toLowerCase();
-  if (value === "0" || value === "off" || value === "false" || value === "no") return false;
-  const secretValues = credentialValues(env);
-  return secretValues.length > 0 ? { secretValues } : {};
-}
-
-/**
- * Whether a stored chat is reopened under the profile it last ran on, at the
- * same kind of endpoint. Only then may a rebuild be exact: the reasoning a
- * local model wrote must not travel to another endpoint (a cloud profile)
- * because the chat was opened while that one was active. Read the events as
- * stored, before the host appends its own `chat_profile`. A chat that names no
- * profile is not the same one.
- */
-export function sameChatProfile(
-  events: readonly TranscriptEvent[],
-  active: { profile: string; location?: "local" | "remote" },
-): boolean {
-  const stored = latestChatProfile(events);
-  if (stored === undefined || stored.profile !== active.profile) return false;
-  return stored.location === undefined || active.location === undefined || stored.location === active.location;
-}
-
-/** Why a host rebuilt its orchestrator from the transcript. */
-export type HistoryRebuildCause = HistoryRebuiltEvent["cause"];
-
-/** The rebuilt conversation, and the trace line that says why and with what. */
-export interface RebuiltConversation {
-  initialHistory: ChatMessage[];
-  /** Present only for a rebuild that keeps the endpoint. */
-  initialReminders?: OrchestratorOptions["initialReminders"];
-  /** For the transcript: append it before the orchestrator is built. */
-  event: Omit<HistoryRebuiltEvent, "seq" | "timestamp">;
-}
-
-/**
- * Rebuild a chat's history from its events for a new orchestrator, the one
- * seam every host uses (CLI, web, editor).
- *
- * A rebuild that keeps the endpoint (a chat reopened under the profile it
- * ran on, see sameChatProfile; the host reloaded; a session policy changed)
- * is exact only toward an endpoint on this machine or the user's own network
- * (modelEndpointIsPrivate: loopback, private ranges, the tailnet, `.ts.net`,
- * ULA). It restores the reasoning and the reminder envelopes the provider
- * history carried, the messages a compaction kept verbatim (`keptMessages`)
- * included, so the next request has the last one as its prefix and
- * llama-server keeps its cache. A profile switch, an undo and any rebuild
- * toward a remote endpoint or a hosted provider rebuild as before, without
- * them: stored reasoning never goes back out of the user's network, and an
- * undo already changes the conversation.
- *
- * The projection is the profile's, the one the live loop applies: see
- * `observationProjection` above.
- */
-export function rebuildConversation(
-  events: readonly TranscriptEvent[],
-  config: LocalHarnessConfig,
-  cause: HistoryRebuildCause,
-  surface: HistoryRebuiltEvent["surface"],
-): RebuiltConversation {
-  const projection = config.agent.observationProjection;
-  const exact = cause !== "profile_switch" && cause !== "undo" && modelEndpointIsPrivate(config);
-  if (exact) {
-    const conversation = conversationFromEvents(events, projection, { keptReasoning: true });
-    return {
-      initialHistory: conversation.history,
-      initialReminders: conversation.reminders,
-      event: {
-        type: "history_rebuilt",
-        surface,
-        cause,
-        exact,
-        messageCount: conversation.history.length,
-        reasoningMessages: conversation.reasoningMessages,
-        reasoningBytes: conversation.reasoningBytes,
-        reasoningWithheld: conversation.reasoningWithheld,
-        reminders: conversation.reminders.length,
-      },
-    };
-  }
-  const history = historyFromEvents(events, projection);
-  const reasoning = history.filter(
-    (message) => typeof message.reasoning_content === "string" && message.reasoning_content !== "",
-  );
-  return {
-    initialHistory: history,
-    event: {
-      type: "history_rebuilt",
-      surface,
-      cause,
-      exact,
-      messageCount: history.length,
-      reasoningMessages: reasoning.length,
-      reasoningBytes: reasoning.reduce(
-        (total, message) => total + Buffer.byteLength(message.reasoning_content ?? "", "utf8"),
-        0,
-      ),
-      reasoningWithheld: 0,
-      reminders: 0,
-    },
   };
 }

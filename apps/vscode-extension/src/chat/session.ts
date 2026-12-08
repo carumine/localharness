@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import * as vscode from "vscode";
 import { randomUUID } from "node:crypto";
 import {
+  historyFromEvents,
   latestChatProfile,
   latestPlanFromEvents,
   LspSelfCorrection,
@@ -37,8 +38,6 @@ import {
   parseRecordCommand,
   recordingStatus,
   profileOrchestratorOptions,
-  rebuildConversation,
-  sameChatProfile,
   chatCommands,
   chatHelpText,
   memoryCommandText,
@@ -75,12 +74,7 @@ import {
   type WorkspacePolicy,
 } from "@localharness/tools-node";
 // Aliased: the turn loop below already owns a `runFinished` flag.
-import {
-  isTranscriptOnlyEvent,
-  outsideTranscriptView,
-  RunEventBuffer,
-  runFinished as decideRunFinished,
-} from "@localharness/protocol";
+import { RunEventBuffer, runFinished as decideRunFinished } from "@localharness/protocol";
 import type {
   RunEventV1,
   RunFinishedDecision,
@@ -129,12 +123,6 @@ export interface ResumedChat {
   written?: number;
   /** Whether the chat keeps recording, when carried over from a live session. */
   recording?: boolean;
-  /**
-   * Why the chat is rebuilt: `reopen` (the default) restores the reasoning and
-   * the reminders, so the next request keeps the provider's cached prefix;
-   * `profile_switch` rebuilds without them, as before.
-   */
-  cause?: "reopen" | "profile_switch";
 }
 
 /** Session-owned messages are routed by the provider to the visible chat. */
@@ -178,10 +166,9 @@ export class ChatSession {
    * by a date. Holding the line until the first real event means a chat that
    * is never used leaves no file at all, while a chat that goes on to exist
    * gets byte-for-byte the file it always had: provenance first, then the
-   * message that created it. A reopened chat holds its rebuild trace
-   * (`history_rebuilt`) here too, for the same reason.
+   * message that created it.
    */
-  private pendingPrologue: TranscriptDraft[] = [];
+  private pendingPrologue: TranscriptDraft | undefined;
   /** Immutable prefix loaded before this session instance began appending. */
   private readonly resumedEvents: readonly TranscriptEvent[];
   /** Legacy advisor transcripts remain readable evidence, never executable agents. */
@@ -340,8 +327,7 @@ export class ChatSession {
           event,
           this.writer.recording ? this.writer.filePath : NOT_RECORDED,
         );
-        // Raw reasoning kept for a rebuild only: the webview draws nothing from it.
-        if (!isTranscriptOnlyEvent(event)) this.post({ type: "event", event: outsideTranscriptView(event) });
+        this.post({ type: "event", event });
       },
       nextSeq,
       transcriptJsonlBytes(resume?.events ?? []),
@@ -351,35 +337,13 @@ export class ChatSession {
     if (previousProfile?.profile !== profileName) {
       // Held, not appended: see `pendingPrologue`. A reopened chat that keeps
       // its profile has no prologue to write at all, exactly as before.
-      this.pendingPrologue.push({
+      this.pendingPrologue = {
         type: "chat_profile",
         profile: profileName,
         ...(config.model.model ? { model: config.model.model } : {}),
         location: endpointLocation(config.model.apiBase),
-      });
+      };
     }
-    // The same seam as the CLI and the web: the history with its reasoning
-    // and reminders when the endpoint stays (see rebuildConversation). The
-    // trace line is held like the provenance one, so opening a chat to read
-    // it leaves its file as it was.
-    // Exact only under the profile the chat ran on (see sameChatProfile):
-    // chatView adopts the stored profile first, so this guards the chats that
-    // name none or the ones whose profile now points elsewhere.
-    const sameProfile =
-      resume !== undefined &&
-      sameChatProfile(resume.events, {
-        profile: profileName,
-        location: endpointLocation(config.model.apiBase),
-      });
-    const rebuilt = resume
-      ? rebuildConversation(
-          resume.events,
-          config,
-          sameProfile ? (resume.cause ?? "reopen") : "profile_switch",
-          "vscode",
-        )
-      : undefined;
-    if (rebuilt && rebuilt.event.messageCount > 0) this.pendingPrologue.push(rebuilt.event);
 
     this.orchestrator = new TurnOrchestrator({
       generate: this.generateFn(config),
@@ -408,8 +372,9 @@ export class ChatSession {
       // The projection must be the SAME one the live loop used, or the rebuilt
       // tool messages would differ from the bytes the provider already has
       // cached and the resumed chat would pay a full re-prefill.
-      initialHistory: rebuilt?.initialHistory,
-      ...(rebuilt?.initialReminders?.length ? { initialReminders: rebuilt.initialReminders } : {}),
+      initialHistory: resume
+        ? historyFromEvents(resume.events, config.agent.observationProjection)
+        : undefined,
       initialPlan: resume ? latestPlanFromEvents(resume.events) : undefined,
       ...profileOrchestratorOptions(config, () => this.contextSize),
       selfCorrection: new LspSelfCorrection(
@@ -589,9 +554,9 @@ export class ChatSession {
    */
   private ensurePrologue(): void {
     const prologue = this.pendingPrologue;
-    if (prologue.length === 0) return;
-    this.pendingPrologue = [];
-    for (const draft of prologue) this.transcript.append(draft);
+    if (prologue === undefined) return;
+    this.pendingPrologue = undefined;
+    this.transcript.append(prologue);
   }
 
   /**

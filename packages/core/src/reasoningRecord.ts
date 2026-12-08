@@ -152,25 +152,6 @@ export function redactSecretText(
   return { text: safe, redactions };
 }
 
-/**
- * Whether a text holds a secret by the strong rules only: an exact value of
- * `secretValues` (8 characters or more, as redactSecretText reads them), a
- * private-key block, credentials in a URL, an authorization scheme with its
- * token, a well-known token shape (the release scanner's included). The
- * credential-assignment rule is left out on purpose: `token: x` and
- * `password = y` are mostly code the model is writing, and the same text is
- * already whole in the tool results of the same file. This decides whether
- * the exact reasoning a rebuild reads is written (`reasoning_replay`); the
- * masking of everything that leaves LocalHarness stays redactSecretText.
- */
-export function hasStrongSecret(text: string, secretValues: readonly string[] = []): boolean {
-  for (const value of secretValues) {
-    if (typeof value === "string" && value.length >= 8 && text.includes(value)) return true;
-  }
-  const strong = [PRIVATE_KEY_BLOCK, URL_CREDENTIALS, AUTH_SCHEME, ...TOKEN_SHAPES, ...PREFLIGHT_SHAPES];
-  return strong.some((pattern) => new RegExp(pattern.source, pattern.flags.replace("g", "")).test(text));
-}
-
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 

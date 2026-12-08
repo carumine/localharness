@@ -32,6 +32,7 @@ import {
   LspSelfCorrection,
   latestPlanFromEvents,
   policyFromConfig,
+  historyFromEvents,
   TurnOrchestrator,
   type GenerateFn,
 } from "@localharness/core";
@@ -60,10 +61,6 @@ import {
   probeRuntime,
   type ModelReadiness,
   profileOrchestratorOptions,
-  rebuildConversation,
-  sameChatProfile,
-  type HistoryRebuildCause,
-  type RebuiltConversation,
   renderDiagnosticReport,
   formatSessionCost,
   recordingStatus,
@@ -667,13 +664,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
    * the new model from zero — exactly what a switch must not do.
    * @param initialPlan the last persisted plan, when a chat is reopened from
    * disk: without it, /resume would restart without the plan the chat had.
-   * @param initialReminders the reminder envelopes the provider history
-   * carried, for a rebuild that keeps the endpoint (see rebuildConversation).
    */
   const buildOrchestrator = (
-    initialHistory?: RebuiltConversation["initialHistory"],
+    initialHistory?: ReturnType<typeof historyFromEvents>,
     initialPlan?: PlanSnapshot,
-    initialReminders?: RebuiltConversation["initialReminders"],
   ): TurnOrchestrator => {
     // Stream text to the terminal while assembling the assistant turn. The
     // trailing newline is owned here rather than by the shared generator: only
@@ -782,7 +776,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       ...promptOptions,
       ...(initialHistory ? { initialHistory } : {}),
       ...(initialPlan ? { initialPlan } : {}),
-      ...(initialReminders?.length ? { initialReminders } : {}),
       ...profileOrchestratorOptions(config, () => contextSize),
       ...(lspRuntime.bridge
         ? {
@@ -815,25 +808,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
           : undefined;
       },
     });
-  };
-  /**
-   * Replace the orchestrator with one rebuilt from `events`, and say why in
-   * the transcript. A rebuild that keeps the endpoint carries the reasoning
-   * and the reminders, so the next request keeps the provider's cached prefix
-   * (see rebuildConversation); a profile switch and an undo rebuild as before.
-   */
-  const rebuildOrchestrator = (
-    events: Parameters<typeof rebuildConversation>[0],
-    cause: HistoryRebuildCause,
-    withPlan = true,
-  ): TurnOrchestrator => {
-    const rebuilt = rebuildConversation(events, config, cause, "cli");
-    if (rebuilt.event.messageCount > 0) transcript.append(rebuilt.event);
-    return buildOrchestrator(
-      rebuilt.initialHistory,
-      withPlan ? latestPlanFromEvents(events) : undefined,
-      rebuilt.initialReminders,
-    );
   };
   let orchestrator = buildOrchestrator();
 
@@ -900,7 +874,9 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     // one about to send the history: a switch that changed the observation
     // budgets already invalidates the cached prefix, and rebuilding with the
     // old policy would only hide which bytes the new provider receives.
-    orchestrator = rebuildOrchestrator(chats.allEvents(), "profile_switch", false);
+    orchestrator = buildOrchestrator(
+      historyFromEvents(chats.allEvents(), config.agent.observationProjection),
+    );
     chats.appendProfile(activeProfileIdentity());
     await writer.flush();
     stdout.write(statusLine("ok", `profile "${name}" · ${endpointLocation(apiBase)}`, stdout));
@@ -956,9 +932,8 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   const resumeChat = async (id: string): Promise<void> => {
     await closeHistory();
     let events: Awaited<ReturnType<typeof chats.reopen>>["events"];
-    const identity = activeProfileIdentity();
     try {
-      ({ events } = await chats.reopen(id, identity));
+      ({ events } = await chats.reopen(id, activeProfileIdentity()));
     } catch (error) {
       stdout.write(`[resume] ${error instanceof Error ? error.message : String(error)}\n\n`);
       return;
@@ -974,12 +949,9 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     writer = chats.writer;
     transcript = chats.transcript;
     resetSessionModes();
-    // `events` is the file as stored, before the reopen appended the active
-    // profile: exact only under the profile the chat ran on, so the reasoning
-    // of one endpoint is never sent to another (see sameChatProfile).
-    orchestrator = rebuildOrchestrator(
-      events,
-      sameChatProfile(events, identity) ? "reopen" : "profile_switch",
+    orchestrator = buildOrchestrator(
+      historyFromEvents(events, config.agent.observationProjection),
+      latestPlanFromEvents(events),
     );
     stdout.write(statusLine("ok", `chat ${id} reopened · ${events.length} events`, stdout));
     if (verbose) stdout.write(statusLine("info", `transcript ${writer.filePath}`, stdout));
@@ -1126,7 +1098,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     });
     await writer.flush();
     if (result.status === "restored") {
-      orchestrator = rebuildOrchestrator(chats.allEvents(), "undo");
+      orchestrator = buildOrchestrator(
+        historyFromEvents(chats.allEvents(), config.agent.observationProjection),
+        latestPlanFromEvents(chats.allEvents()),
+      );
     }
     stdout.write("\n");
   };
@@ -1136,7 +1111,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     const profile = profileConfigs.get(profileName);
     if (!profile) return;
     config = configForSession(profile, mode, sshMode);
-    orchestrator = rebuildOrchestrator(chats.allEvents(), "permission_mode");
+    orchestrator = buildOrchestrator(
+      historyFromEvents(chats.allEvents(), config.agent.observationProjection),
+      latestPlanFromEvents(chats.allEvents()),
+    );
     stdout.write(
       `${statusLine("ok", `session permissions: ${permissionModeLabel(mode)} · ${permissionsSummary(config)}`, stdout)}\n`,
     );
@@ -1146,7 +1124,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     if (!profile) return;
     sshMode = mode;
     config = configForSession(profile, permissionMode, sshMode);
-    orchestrator = rebuildOrchestrator(chats.allEvents(), "ssh_policy");
+    orchestrator = buildOrchestrator(
+      historyFromEvents(chats.allEvents(), config.agent.observationProjection),
+      latestPlanFromEvents(chats.allEvents()),
+    );
     const label = mode === "profile" ? "profile default" : mode === "allow" ? "allow" : "blocked";
     stdout.write(
       `${statusLine("ok", `ssh ${label} · ${permissionsSummary(config)}`, stdout)}\n`,

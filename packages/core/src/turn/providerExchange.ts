@@ -12,7 +12,7 @@ import {
   withPlacedReminders,
   type PlacedReminder,
 } from "../tailReminder.js";
-import { hasStrongSecret, recordReasoning } from "../reasoningRecord.js";
+import { recordReasoning } from "../reasoningRecord.js";
 import { accountGenerationContext } from "./contextLedger.js";
 import {
   ContextEpochController,
@@ -31,8 +31,6 @@ type ProviderExchangeOptions = Pick<
   OrchestratorOptions,
   | "generate"
   | "contextEpoch"
-  | "initialReminders"
-  | "reasoningReplay"
   | "maxToolCallsPerGeneration"
   | "prepareProviderMessages"
   | "systemPromptSourceBytes"
@@ -78,12 +76,6 @@ export class ProviderExchange {
   ) {
     this.contextEpoch = new ContextEpochController(options.contextEpoch);
     this.systemPromptSources = options.systemPromptSourceBytes;
-    // A rebuilt chat puts its reminders back where the provider last saw
-    // them, or the first request after the rebuild loses the cached prefix
-    // at the first envelope (see conversationFromEvents in replay.ts).
-    if (options.initialReminders) {
-      this.reminders.push(...options.initialReminders.map((entry) => ({ ...entry })));
-    }
   }
 
   /** The history was replaced by a context handoff; drop index-based state. */
@@ -118,23 +110,12 @@ export class ProviderExchange {
     const tools = [...input.tools];
     this.generation += 1;
     const generation = this.generation;
-    const placedBefore = this.reminders.length;
     placeReminder(
       this.reminders,
       input.tailReminder,
       providerHistory.length,
       generation,
     );
-    // Recorded so that a rebuild can put the envelope back at its place.
-    const placed = this.reminders.length > placedBefore ? this.reminders.at(-1) : undefined;
-    if (placed) {
-      this.options.transcript.append({
-        type: "reminder_placed",
-        generation,
-        index: placed.index,
-        text: placed.text,
-      });
-    }
     const { messages, reminders } = withPlacedReminders(
       providerHistory,
       this.reminders,
@@ -164,11 +145,11 @@ export class ProviderExchange {
         DEFAULT_MAX_TOOL_CALLS_PER_GENERATION,
     );
     const historyCalls = providerSafeToolCalls(limited.calls);
-    const historyMessage =
+    this.history.push(
       deduped.report || limited.report || historyCalls.sanitized
         ? { ...message, tool_calls: [...historyCalls.calls] }
-        : message;
-    this.history.push(historyMessage);
+        : message,
+    );
 
     // The reasoning record comes first, as the reasoning came first in the
     // stream. It is written from the result, after the message entered the
@@ -186,11 +167,6 @@ export class ProviderExchange {
       typeof message.content === "string" && message.content
         ? message.content
         : undefined;
-    this.recordReasoningReplay(
-      generation,
-      typeof message.reasoning_content === "string" ? message.reasoning_content : "",
-      assistantText === undefined && !historyMessage.tool_calls?.length,
-    );
     if (assistantText) {
       this.options.transcript.append({
         type: "assistant_text",
@@ -225,39 +201,5 @@ export class ProviderExchange {
       toolCalls: limited.calls,
       ...(assistantText ? { assistantText } : {}),
     };
-  }
-
-  /**
-   * What the history holds, for a rebuild that must send the same prefix: the
-   * exact reasoning bytes, not the audit record (masked, cut, opt-in). Never a
-   * reasoning in which the strong secret rules find something (hasStrongSecret:
-   * credential values of the environment, private keys, token shapes, URL
-   * credentials, authorization schemes), and nothing when
-   * the host switched the record off: that message is rebuilt without its
-   * reasoning and `reasoning_withheld` says so. A message with neither text
-   * nor calls is marked `bare` whatever its reasoning, because a turn closed
-   * on it keeps it in the history and replay has nothing else to rebuild it
-   * from.
-   */
-  private recordReasoningReplay(generation: number, reasoning: string, bare: boolean): void {
-    const flag = bare ? { bare: true as const } : {};
-    if (reasoning === "") {
-      if (bare) {
-        this.options.transcript.append({ type: "reasoning_replay", generation, text: "", ...flag });
-      }
-      return;
-    }
-    const policy = this.options.reasoningReplay;
-    const withheld =
-      policy === false
-        ? "disabled"
-        : hasStrongSecret(reasoning, policy?.secretValues)
-          ? "secret"
-          : undefined;
-    this.options.transcript.append(
-      withheld
-        ? { type: "reasoning_withheld", generation, reason: withheld, ...flag }
-        : { type: "reasoning_replay", generation, text: reasoning, ...flag },
-    );
   }
 }

@@ -21,7 +21,7 @@ import {
   type RemoteConfig,
 } from "@localharness/core";
 import type { SystemPromptSourceBytes } from "@localharness/protocol";
-import { isTranscriptOnlyEvent, outsideTranscriptView, type TranscriptEvent } from "@localharness/protocol";
+import type { TranscriptEvent } from "@localharness/protocol";
 import { browserManagerFor, HostMemory, memoryOpenOptions, missingConfigText, sessionPromptOptions, type OpenedMemory } from "@localharness/host";
 import {
   BackgroundProcessManager,
@@ -929,8 +929,6 @@ export class ChatViewProvider
         filePath: transcriptPath,
         events,
         ...(fromMemory ? { written: live.written, recording: live.recording } : {}),
-        // Another endpoint: the history goes without reasoning, as before.
-        cause: "profile_switch",
       });
       // Never relaxed by a switch: see permissionModeAfterProfileSwitch.
       const carried = permissionModeAfterProfileSwitch(previousPermission, nextConfig.tools);
@@ -987,9 +985,7 @@ export class ChatViewProvider
     this.liveChats.register(
       session,
       { profileName, config },
-      (resume?.events ?? [])
-        .filter((event) => !isTranscriptOnlyEvent(event))
-        .map((event) => ({ type: "event", event: outsideTranscriptView(event) })),
+      (resume?.events ?? []).map((event) => ({ type: "event", event })),
     );
     return session;
   }

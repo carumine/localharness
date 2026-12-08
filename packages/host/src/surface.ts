@@ -241,11 +241,11 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     byHost: {
       vscode: { state: "yes", note: "initialHistory from the transcript" },
       // The CLI reopens a chat from disk with /resume: the
-      // same rebuildConversation replay it already ran on a profile switch, with
+      // same historyFromEvents replay it already ran on a profile switch, with
       // disk as the source instead of the live transcript.
       cli: {
         state: "yes",
-        note: "/resume reopens a stored chat; same rebuildConversation replay as profile switch",
+        note: "/resume reopens a stored chat; same historyFromEvents replay as profile switch",
       },
       web: {
         state: "yes",
@@ -256,11 +256,11 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
       vscode: { file: "apps/vscode-extension/src/chat/session.ts", mustContain: ["initialHistory"] },
       cli: {
         file: "apps/cli/src/app.ts",
-        mustContain: ["chats.reopen", "rebuildOrchestrator(", "sameChatProfile(events"],
+        mustContain: ["chats.reopen", "historyFromEvents(events"],
       },
       web: {
         file: "apps/web/src/host/session.ts",
-        mustContain: ["resumeChat", "storage.readEvents", "rebuildConversation(events", "sameChatProfile(events"],
+        mustContain: ["resumeChat", "storage.readEvents", "historyFromEvents(events"],
       },
     },
   },

@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import {
+  historyFromEvents,
   latestChatProfile,
   latestPlanFromEvents,
   LspSelfCorrection,
@@ -56,10 +57,6 @@ import {
   unreachableMessage,
   productVersion,
   profileOrchestratorOptions,
-  rebuildConversation,
-  sameChatProfile,
-  type HistoryRebuildCause,
-  type RebuiltConversation,
   HostMemory,
   memoryOpenOptions,
   parseCompactCommand,
@@ -89,8 +86,6 @@ import {
 } from "@localharness/host";
 
 import {
-  isTranscriptOnlyEvent,
-  outsideTranscriptView,
   RunEventBuffer,
   runFinished,
   type ChatMessage,
@@ -691,9 +686,7 @@ export class WebSession {
     if (this.activeRun) {
       projectTranscriptEvent(event, this.activeRun.stream, this.activeRun.projection);
     }
-    // Raw reasoning kept for a rebuild only: the page draws nothing from it,
-    // and it would cross the network to every connected device.
-    if (!isTranscriptOnlyEvent(event)) this.publish({ type: "event", event: outsideTranscriptView(event) });
+    this.publish({ type: "event", event });
   }
 
   /** Directory whose transcripts belong to this surface; the chat store lists it. */
@@ -784,7 +777,7 @@ export class WebSession {
    * only newly appended events. Its sequence and byte counters start after that
    * prefix, and the orchestrator is rebuilt from the complete conversation.
    */
-  async resumeChat(id: string, cause: "reopen" | "reload" = "reopen"): Promise<boolean> {
+  async resumeChat(id: string): Promise<boolean> {
     if (this.running || this.disposed) return false;
     const filePath = resolveChatPath(this.workspaceRoot, id);
     if (filePath === this.writer.filePath) {
@@ -809,12 +802,6 @@ export class WebSession {
       transcriptJsonlBytes(events),
     );
     const modesReset = this.resetSessionModes();
-    // Exact only under the profile the chat ran on: the reasoning of one
-    // endpoint is not sent to another (see sameChatProfile).
-    const sameProfile = sameChatProfile(events, {
-      profile: this.profileName,
-      location: endpointLocation(this.config.model.apiBase),
-    });
     if (latestChatProfile(events)?.profile !== this.profileName) {
       this.transcript.append({
         type: "chat_profile",
@@ -823,7 +810,7 @@ export class WebSession {
         location: endpointLocation(this.config.model.apiBase),
       });
     }
-    this.orchestrator = this.rebuildFromTranscript(sameProfile ? cause : "profile_switch");
+    this.orchestrator = this.rebuildFromTranscript();
     this.publish({ type: "bootstrap", state: this.snapshot() });
     if (modesReset) this.noticeModesReset();
     this.chatChangeListener?.(this.chatId);
@@ -912,7 +899,7 @@ export class WebSession {
       try {
         await this.writer.flush().catch(() => undefined);
         if (results.some((result) => result.status === "restored")) {
-          this.orchestrator = this.rebuildFromTranscript("undo");
+          this.orchestrator = this.rebuildFromTranscript();
         }
       } finally {
         this.running = false;
@@ -1125,10 +1112,7 @@ export class WebSession {
       },
       services: [...this.mcpRuntime.summaries, ...this.lspRuntime.summaries],
       ...(this.recovery ? { recovery: this.recovery } : {}),
-      // Without the raw reasoning kept for a rebuild (see recordEvent).
-      events: this.allEvents()
-        .filter((event) => !isTranscriptOnlyEvent(event))
-        .map(outsideTranscriptView),
+      events: this.allEvents(),
       pendingDecisions: this.decisions.pending(),
       chatId: this.chatId,
     };
@@ -1364,7 +1348,7 @@ export class WebSession {
   setPermissionMode(mode: WebPermissionMode): boolean {
     if (this.running || this.disposed) return false;
     this.permissionMode = mode;
-    this.orchestrator = this.rebuildFromTranscript("permission_mode");
+    this.orchestrator = this.rebuildFromTranscript();
     this.publish({ type: "session_state", state: this.snapshot() });
     return true;
   }
@@ -1378,7 +1362,7 @@ export class WebSession {
   setSshPolicy(mode: WebSshMode): boolean {
     if (this.running || this.disposed) return false;
     this.sshMode = mode;
-    this.orchestrator = this.rebuildFromTranscript("ssh_policy");
+    this.orchestrator = this.rebuildFromTranscript();
     this.publish({ type: "session_state", state: this.snapshot() });
     return true;
   }
@@ -1424,7 +1408,7 @@ export class WebSession {
       ...(this.config.model.model ? { model: this.config.model.model } : {}),
       location: endpointLocation(this.config.model.apiBase),
     });
-    this.orchestrator = this.rebuildFromTranscript("profile_switch");
+    this.orchestrator = this.rebuildFromTranscript();
     this.publish({ type: "session_state", state: this.snapshot() });
     await this.probeActiveProfile();
     return true;
@@ -1555,19 +1539,14 @@ export class WebSession {
    * The orchestrator holds its history internally, so replacing it means
    * replaying that history into the new one. The transcript is the source, which
    * is what makes a profile switch and a permission change continuations rather
-   * than restarts — the same seam the CLI and the extension use
-   * (rebuildConversation). Where the endpoint stays, the reasoning and the
-   * reminders come back too, so the next request keeps the cached prefix; the
-   * transcript says why the rebuild happened.
+   * than restarts — the same seam the CLI and the extension use.
    */
-  private rebuildFromTranscript(cause: HistoryRebuildCause): TurnOrchestrator {
+  private rebuildFromTranscript(): TurnOrchestrator {
+    const projection = this.config.agent.observationProjection;
     const events = this.allEvents();
-    const rebuilt = rebuildConversation(events, this.config, cause, "web");
-    if (rebuilt.event.messageCount > 0) this.transcript.append(rebuilt.event);
     return this.buildOrchestrator(
-      rebuilt.initialHistory,
+      historyFromEvents(events, projection),
       latestPlanFromEvents(events),
-      rebuilt.initialReminders,
     );
   }
 
@@ -1587,9 +1566,8 @@ export class WebSession {
    * still decides what the answer means.
    */
   private buildOrchestrator(
-    initialHistory?: RebuiltConversation["initialHistory"],
+    initialHistory?: ReturnType<typeof historyFromEvents>,
     initialPlan?: ReturnType<typeof latestPlanFromEvents>,
-    initialReminders?: RebuiltConversation["initialReminders"],
   ): TurnOrchestrator {
     this.browserManager =
       this.mode === "workspace"
@@ -1666,7 +1644,6 @@ export class WebSession {
       ...promptOptions,
       ...(initialHistory ? { initialHistory } : {}),
       ...(initialPlan ? { initialPlan } : {}),
-      ...(initialReminders?.length ? { initialReminders } : {}),
       ...profileOptions,
       ...(this.lspRuntime.bridge
         ? {

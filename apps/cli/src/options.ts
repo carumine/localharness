@@ -230,9 +230,6 @@ Environment
                           the hub's token file, as --mirror-token-file
   LOCALHARNESS_MIRROR_HOST  the label the hub shows, as --mirror-host
   LOCALHARNESS_MIRROR_REDACT  on: mask credentials in the copy
-  LOCALHARNESS_REASONING_REPLAY
-                          0: do not keep the exact reasoning a reopened chat
-                          needs to reuse the model's cache
   NO_COLOR                any value: no colours
   A variable holding a secret should have KEY, SECRET, TOKEN or PASSWORD in its
   name: the host removes such variables from the commands the model runs.

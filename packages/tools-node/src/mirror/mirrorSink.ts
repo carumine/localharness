@@ -14,7 +14,7 @@
  * slow or gone must not be able to slow down a turn or fail a tool call.
  */
 
-import { outsideTranscriptView, type TranscriptEvent } from "@localharness/protocol";
+import type { TranscriptEvent } from "@localharness/protocol";
 import type { ChatRecorder } from "../storage/chatRecorder.js";
 
 /** Where a mirrored chat lives, as the viewer needs to see it. */
@@ -100,9 +100,7 @@ export function withMirror(recorder: ChatRecorder, sink: MirrorSink): ChatRecord
     if (sink.active === false) return;
     const upTo = recorder.written;
     if (upTo <= forwarded) return;
-    // Same count, so the hub's positions stay the recorder's; the raw
-    // reasoning kept for a rebuild leaves without its text.
-    const batch = recorder.events.slice(forwarded, upTo).map(outsideTranscriptView);
+    const batch = recorder.events.slice(forwarded, upTo);
     forwarded = upTo;
     sink.send(batch);
   };

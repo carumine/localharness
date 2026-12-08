@@ -634,7 +634,6 @@ Common optional overrides are:
 | `LOCALHARNESS_MIRROR_TOKEN_FILE` | File holding the hub's mirror token (what `--mirror-token-file` sets; over `mirror.tokenFile`) |
 | `LOCALHARNESS_MIRROR_HOST` | The label the hub shows for this machine (what `--mirror-host` sets; over `mirror.host`) |
 | `LOCALHARNESS_MIRROR_REDACT=on` | Mask credentials in the copy before they leave (what `--mirror-redact` sets; over `mirror.redact`) |
-| `LOCALHARNESS_REASONING_REPLAY=0` | Do not keep in the transcript the exact reasoning a reopened chat needs to reuse the model's cache (CLI, web host and editor) |
 | `NO_COLOR` | Disable colours in the CLI |
 
 A variable that holds a secret should have `KEY`, `SECRET`, `TOKEN` or
@@ -980,43 +979,16 @@ cap; the oldest JSONL files beyond it are removed at startup, while the newest
 three always survive. See [Data and privacy](#data-and-privacy) before using a
 remote model, web tools, MCP, or a non-loopback web listener.
 
-To reopen a chat without the model reading it all again, the chat transcript
-keeps the exact reasoning (`reasoning_content`) each assistant message was sent
-with, as a `reasoning_replay` event, and the position of every host reminder
-(`reminder_placed`). A chat reopened under the profile it ran on, a host
-restarted on its chat, or a changed permission or SSH mode then rebuilds the
-same history the model already has cached. A chat opened under another
-profile, an undo, and any rebuild toward a model outside this machine and the
-user's own network (a hosted provider, a public URL), rebuild without them, as
-before, so one endpoint's reasoning never goes to another and stored reasoning
-never leaves the user's network. A reasoning in which the strong secret rules
-find anything is not written (`reasoning_withheld` takes its place, and that
-message comes back without it): the values of credential-named environment
-variables, private keys, known token shapes, credentials in a URL and
-`Bearer`/`Basic`/`Token` authorization values. Credential assignments such as
-`token: x` in code the model writes do not count here; they are still masked
-everywhere text leaves LocalHarness. `LOCALHARNESS_REASONING_REPLAY=0` in the
-host's environment stops writing it at all. These events follow `storage` like
-every other event, add roughly a fifth to a transcript's size, and never leave
-the file: the web page, the editor and `GET /api/chats/<id>` do not receive
-them, and the mirror gets those lines without their text. The messages a
-compaction keeps verbatim come back with their reasoning only in an exact
-rebuild, which happens only toward a model on this machine or the user's own
-network (loopback, private ranges, the tailnet, `.ts.net`, ULA); every other
-rebuild, and every copy that leaves the file, drops it. Each rebuild writes a
-`history_rebuilt` line saying why and with what.
-
-The reasoning *record* is separate and off unless the profile says
-`transcripts.reasoning: true`. Then each completed generation gets an
+The model's reasoning (`reasoning_content`) is not recorded unless the profile
+says `transcripts.reasoning: true`. Then each completed generation gets an
 `assistant_reasoning` event in the chat transcript and a `reasoning` event in
 the RunEventV1 file, linked to the generation's answer and tool calls, masked
 with the secret rules (credential assignments, URL credentials, bearer tokens,
 private keys, known token shapes, the values of credential-named environment
 variables) and cut to `transcripts.reasoningMaxBytes` (head and tail kept, the
 cut declared). It follows `storage` like every other event, and it is a record
-only: replay (which reads `reasoning_replay` instead), compaction and the
-shared history never read it, and the requests sent to the model are the same
-with it on or off.
+only: replay, compaction and the shared history never read it, and the
+requests sent to the model are the same with it on or off.
 `localharness transcript reasoning --input <file>` prints it next to the
 actions, generation by generation. The web page shows a recorded reasoning as a
 closed **Reasoning** block (Italian: *Ragionamento*) in a reopened chat and in

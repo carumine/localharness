@@ -41,8 +41,7 @@ export interface StartupChatSession {
   readonly chatRoot: string;
   readonly chatId: string;
   readonly untouched: boolean;
-  /** `reload`: the host came back on a chat it had, for the rebuild trace. */
-  resumeChat(id: string, cause?: "reopen" | "reload"): Promise<boolean>;
+  resumeChat(id: string): Promise<boolean>;
 }
 
 export function defaultLastChatFile(): string {
@@ -177,7 +176,7 @@ export async function openStartupChat(
   let reopened = false;
   let reason = "it is empty or cannot be read";
   try {
-    reopened = await session.resumeChat(id, "reload");
+    reopened = await session.resumeChat(id);
   } catch (cause) {
     reason = (cause as Error).message;
   }

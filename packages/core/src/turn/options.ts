@@ -26,7 +26,6 @@ import type { LoopBudgetConfig } from "../budget.js";
 import type { LspSelfCorrection } from "../selfCorrection.js";
 import type { Transcript } from "../transcript.js";
 import type { TranscriptReasoningPolicy } from "../reasoningRecord.js";
-import type { PlacedReminder } from "../tailReminder.js";
 import type { ObservationProjectionPolicy } from "./observationProjection.js";
 import type { StagnationLimits } from "./stagnation.js";
 
@@ -248,15 +247,6 @@ export interface OrchestratorOptions {
    * the same either way.
    */
   transcriptReasoning?: TranscriptReasoningPolicy;
-  /**
-   * The exact reasoning kept for a rebuild (`reasoning_replay`). Absent: on,
-   * with the built-in strong secret rules only. `false`: off (the host read
-   * `LOCALHARNESS_REASONING_REPLAY=0`), so a rebuilt chat goes without
-   * reasoning, as before. A reasoning in which the strong rules
-   * (hasStrongSecret in reasoningRecord.ts), or one of `secretValues`, find
-   * something is never written (`reasoning_withheld`).
-   */
-  reasoningReplay?: false | { secretValues?: readonly string[] };
   tools: ToolAdapter[];
   transcript: Transcript;
   budget?: Partial<LoopBudgetConfig>;
@@ -389,12 +379,6 @@ export interface OrchestratorOptions {
    * resume a persisted transcript; see historyFromEvents in replay.ts.
    */
   initialHistory?: ChatMessage[];
-  /**
-   * Reminder envelopes of the previous session, at their provider-history
-   * positions, with generations counted back from this session's first
-   * (see conversationFromEvents in replay.ts). Absent: none, as before.
-   */
-  initialReminders?: readonly PlacedReminder[];
   /** Latest persisted plan snapshot when reopening an existing chat. */
   initialPlan?: PlanSnapshot;
   /** Optional host LSP feedback loop, evaluated only after verified mutations. */

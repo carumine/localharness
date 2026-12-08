@@ -16,9 +16,7 @@ function config(overrides: Partial<LocalHarnessConfig> = {}): LocalHarnessConfig
 describe("profileOrchestratorOptions", () => {
   it("derives every profile-driven option from the active config", () => {
     const base = config();
-    // An empty environment: the credential values of the real one would end
-    // up in this object (and in a failure diff).
-    const options = profileOrchestratorOptions(base, () => 65_536, {});
+    const options = profileOrchestratorOptions(base, () => 65_536);
 
     expect(options).toEqual({
       // Off by default: the digest cost ~2,100 bytes on every
@@ -36,8 +34,6 @@ describe("profileOrchestratorOptions", () => {
       getContextSize: expect.any(Function),
       budget: base.agent,
       turnCost: base.agent.turnCost,
-      // Exact reasoning for a rebuild: on, from the environment, never a key.
-      reasoningReplay: {},
     });
     expect(options.getContextSize?.()).toBe(65_536);
   });
