@@ -106,6 +106,12 @@ export interface ChatStorageOptions {
    * `/record off` and a discarded chat carry over to the copy on their own.
    */
   mirror?: MirrorSinkFactory;
+  /**
+   * Optional hand-over to a memory service (`storage.consolidate`): asked once
+   * per chat like the mirror, and wrapped around it, so it sees the same
+   * events the file got — `/record off` and a discarded chat included.
+   */
+  consolidate?: MirrorSinkFactory;
 }
 
 /** A store that may neither write nor read: encryption is required and no key is unlocked. */
@@ -166,7 +172,9 @@ export function createChatStorage(options: ChatStorageOptions = {}): ChatStorage
         ...(resume?.written === undefined ? {} : { written: resume.written }),
       });
       const sink = options.mirror?.({ workspaceRoot, transcriptPath: path });
-      return sink === undefined ? recorder : withMirror(recorder, sink);
+      const mirrored = sink === undefined ? recorder : withMirror(recorder, sink);
+      const consolidation = options.consolidate?.({ workspaceRoot, transcriptPath: path });
+      return consolidation === undefined ? mirrored : withMirror(mirrored, consolidation);
     },
     async openRunSink(runId, path, record = true) {
       if (path === undefined && (!record || locked)) return undefined;

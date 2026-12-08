@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Hand finished chats to a memory service (`storage.consolidate`).** Off
+  unless a profile enables it (`enabled`, `endpoint`, `tokenFile`; `when:
+  session-end`, `redact: true`, `deleteAfterAck: false`, `keepDays: 14`,
+  `timeoutMs: 30000` by default). When a chat's session ends (`/new`,
+  `/resume <id>`, exit) the interactive CLI posts its events — exactly what
+  reached the transcript, through the mirror's credential masking; a chat
+  without a user message is skipped — to
+  `<endpoint>/ingest/transcript` with a bearer token read from an owner-only
+  file. A delivery counts only when the answer repeats the SHA-256 of the body
+  sent, the number of events and the chat id; it is then recorded in
+  `consolidated.jsonl`. A chat that was not acknowledged stays in
+  `consolidate-queue.jsonl` (entered with its first stored event, so a killed
+  session leaves it too) and the next session start delivers it from the
+  transcript, with backoff. Neither file holds chat text, and both are
+  encrypted when `storage.encryption` is `required`. Off by itself while the
+  storage key is locked and in a `privacy.dataClass: client` workspace. Nothing
+  is deleted: `deleteAfterAck: true` is accepted and reported as not enabled in
+  this version. `localharness run`, the web host and VS Code ignore the
+  section for now.
 - **Pictures made in image mode are marked as AI-generated** (in the spirit of
   the EU AI Act, Article 50(2)). The PNG carries an XMP packet with the IPTC
   `DigitalSourceType` (`trainedAlgorithmicMedia`, or

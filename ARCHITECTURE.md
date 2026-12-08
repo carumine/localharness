@@ -100,6 +100,7 @@ the cycle.
 | CLI executable bootstrap | `apps/cli/src/main.ts` | delegates to `startCli` only | CLI build |
 | CLI interactive lifecycle | `apps/cli/src/app.ts` | typed commands, queued input and flush | CLI tests |
 | CLI chat and permissions | `apps/cli/src/chat/chatController.ts`, `sessionPermissions.ts` | writer/transcript inseparable; override not persistent | CLI tests |
+| chat hand-over to a memory service | `packages/tools-node/src/consolidate/consolidator.ts` | the mirror tee (only what the recorder wrote); a delivery counts only on a matching acknowledgement; no deletion | `consolidate.test.ts` + `storageConfig.test.ts` |
 | CLI undo | `packages/tools-node/src/git/autoCommit.ts` | after-state comparison and compare-and-swap update-ref | `gitAutoCommit.test.ts` |
 | Web session and API | `apps/web/src/host/session.ts`, `server.ts` | loopback by default, explicit Host allowlist, Host/Origin/cookie, optional shared token (`host/authToken.ts`); transcript is authoritative | Web tests + `test:contract` |
 | browser rendering | `apps/web/src/page/` (wired by `main.ts`) | safe DOM; no inferred success | `apps/web/tests/page/` |
@@ -275,6 +276,7 @@ send a choice; the host keeps the policy, the hash and the final decision.
 | `analysis/` | maps, dependencies, syntax, impact and conceptual search |
 | `browser/` | CDP over a pipe, browser discovery, origin guard, session lifecycle, page snapshot, actions, secrets, journal, report and the browser tool adapters |
 | `chat/` | mentions, transcript, retention and chat archive |
+| `consolidate/` | `storage.consolidate`: the end-of-session delivery of a chat to a memory service, the acknowledgement check, the queue and the register |
 | `config/` | global config, project instructions and workspace policy |
 | `editing/` | patches, review, journal and transactional recovery |
 | `execution/` | commands, tests and background processes |

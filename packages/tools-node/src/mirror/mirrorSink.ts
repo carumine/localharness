@@ -156,6 +156,9 @@ export function withMirror(recorder: ChatRecorder, sink: MirrorSink): ChatRecord
       // client, so a session that moves through many chats keeps one open.
       pump();
       await sink.close();
+      // A tee wrapped around another tee (mirror and consolidation) closes the
+      // inner one too; a plain recorder has nothing to close.
+      await recorder.close?.();
     },
   };
   // A sink that can be switched on later needs to ask for a send (a chat idle

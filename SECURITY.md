@@ -184,6 +184,28 @@ Keep these boundaries in mind:
   leaves: no entries, no request for the category list at the end of a chat,
   and `inject` asks only for `history.category`, never the folder or project
   name. A profile for client or confidential code keeps `share: false`;
+- the hand-over of finished chats to a memory service (`storage.consolidate`,
+  off unless the profile enables it; interactive CLI only) sends the whole
+  chat — every event its transcript holds, tool output included — to the one
+  `endpoint` the profile names, with a bearer token read from an owner-only
+  file (`0600` checked outside Windows, never logged, never in the YAML).
+  `redact: true`, the default, masks credential-looking text with the mirror's
+  masker; it is not a privacy filter, so paths, code and names travel. Only
+  what reached the transcript is sent: `/record off` keeps a chat out, and
+  discarding a chat before its session ends keeps it out too (one already
+  delivered stays with the service: deleting it there is the service's job).
+  A delivery is believed only when the answer repeats the SHA-256 of the body
+  sent, the event count and the chat id; a service that answers otherwise
+  keeps the chat queued. The queue (`consolidate-queue.jsonl`) and the
+  register (`consolidated.jsonl`) hold transcript paths, digests and counts,
+  never chat text; they are mode 0600, rewritten through a temporary file and
+  a lock file, and go through the storage codec, so they are encrypted when
+  `storage.encryption` is `required` and refused, never rewritten in plain
+  text, when the keys at hand cannot read them. The section is ignored while
+  the storage key is locked and in a workspace held to `privacy.dataClass:
+  client`. Plain `http:` is accepted, as for the mirror: keep the endpoint on
+  loopback or inside a private network such as a VPN. This version deletes
+  nothing (`deleteAfterAck` is reported as not enabled);
 - the desktop app loads only that loopback origin in a sandboxed Electron
   renderer with Node integration disabled and rejects popup/external
   navigation;

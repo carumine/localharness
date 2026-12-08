@@ -75,6 +75,7 @@ import { runTranscriptCommand } from "./transcript.js";
 import { runMemoryCommand } from "./memory.js";
 import { isEncryptedFile, readPlainRecord, runStorageCommand, runTranscriptExport, unlockStorage } from "./storage.js";
 import { runTranscriptReasoning } from "./transcriptReasoning.js";
+import { openConsolidation } from "./consolidation.js";
 import { readSecret } from "./terminal/secret.js";
 import {
   ActivityIndicator,
@@ -340,12 +341,23 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       `${statusLine("info", `chats mirrored to ${mirror.hubUrl} as ${mirror.hostLabel} · nothing runs from there${mirror.redact ? " · credentials masked" : ""}`, stdout)}\n`,
     );
   }
+  // storage.consolidate: each chat is handed to the memory service when its
+  // session ends, through the same tee as the mirror; absent, nothing changes.
+  const consolidation = await openConsolidation({
+    config,
+    workspaceRoot,
+    profile: profileName,
+    env,
+    locked: config.storage?.encryption === "required" && storageKeys === undefined,
+    storage: () => storage,
+  });
   // Whether chats reach the disk: --record/--no-record (LOCALHARNESS_RECORDING)
   // over the profile's storage.recording, tightened by the workspace policy.
   const storage = createChatStorage({
     ...(config.storage ? { encryption: config.storage.encryption } : {}),
     ...(storageKeys ? { keys: storageKeys } : {}),
     mirror: mirror.factory,
+    ...(consolidation.consolidator ? { consolidate: consolidation.consolidator.factory } : {}),
     recording: resolveRecording({
       ...(config.storage ? { storage: config.storage } : {}),
       env,
@@ -545,6 +557,9 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     }
     void drainHistoryQueue(config, env).catch(() => undefined);
   }
+  startupNotes.push(...consolidation.notes);
+  // Chats an earlier session could not hand over leave now, in the background.
+  void consolidation.consolidator?.drain().catch(() => undefined);
 
   const activeProfileIdentity = (): ChatProfileIdentity => ({
     profile: profileName,
@@ -1421,6 +1436,17 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   // After the last flush, so the copy is given the same final events the file
   // got. A hub that is not answering costs one bounded attempt, not a hang.
   await mirror.closeAll();
+  // The same for the memory service: one bounded attempt per open chat; what
+  // is not acknowledged stays queued for the next session.
+  if (consolidation.consolidator) {
+    const done = await consolidation.consolidator.closeAll();
+    for (const message of consolidation.messages) stdout.write(`${statusLine("info", message, stdout)}\n`);
+    if (done.delivered + done.queued > 0) {
+      stdout.write(
+        `${statusLine(done.queued > 0 ? "warning" : "info", `consolidation · ${done.delivered} delivered, ${done.queued} queued`, stdout)}\n`,
+      );
+    }
+  }
 }
 
 /** Executable boundary kept separate so the interactive application is testable. */

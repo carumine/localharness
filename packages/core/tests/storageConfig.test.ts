@@ -33,3 +33,86 @@ describe("storage config", () => {
     );
   });
 });
+
+describe("storage.consolidate config", () => {
+  const minimal = { enabled: true, endpoint: "http://127.0.0.1:8082", tokenFile: "~/.config/memory/token" };
+
+  it("fills the defaults and appends the route to a base URL", () => {
+    expect(validateConfig({ storage: { consolidate: minimal } }).storage).toEqual({
+      recording: "on",
+      encryption: "off",
+      consolidate: {
+        endpoint: "http://127.0.0.1:8082/ingest/transcript",
+        tokenFile: "~/.config/memory/token",
+        when: "session-end",
+        redact: true,
+        deleteAfterAck: false,
+        keepDays: 14,
+        timeoutMs: 30_000,
+      },
+    });
+  });
+
+  it("keeps a route that is already written, and every explicit value", () => {
+    const consolidate = validateConfig({
+      storage: {
+        encryption: "required",
+        consolidate: {
+          ...minimal,
+          endpoint: "https://memory.example/api/ingest/transcript/",
+          when: "session-end",
+          redact: false,
+          deleteAfterAck: true,
+          keepDays: 30,
+          timeoutMs: 5_000,
+        },
+      },
+    }).storage?.consolidate;
+    expect(consolidate).toEqual({
+      endpoint: "https://memory.example/api/ingest/transcript",
+      tokenFile: "~/.config/memory/token",
+      when: "session-end",
+      redact: false,
+      deleteAfterAck: true,
+      keepDays: 30,
+      timeoutMs: 5_000,
+    });
+  });
+
+  it("is absent when disabled, but still checked for typos", () => {
+    const config = validateConfig({ storage: { recording: "on", consolidate: { enabled: false } } });
+    expect(config.storage).toEqual({ recording: "on", encryption: "off" });
+    expect(() => validateConfig({ storage: { consolidate: { enabled: false, endpont: "x" } } })).toThrow(
+      /unknown key "storage.consolidate.endpont"/u,
+    );
+  });
+
+  it("refuses an incomplete or unsafe section", () => {
+    expect(() => validateConfig({ storage: { consolidate: { endpoint: "http://127.0.0.1:8082" } } })).toThrow(
+      /enabled" is required/u,
+    );
+    expect(() => validateConfig({ storage: { consolidate: { enabled: true, tokenFile: "/t" } } })).toThrow(
+      /endpoint" is required/u,
+    );
+    expect(() =>
+      validateConfig({ storage: { consolidate: { enabled: true, endpoint: "http://127.0.0.1:8082" } } }),
+    ).toThrow(/tokenFile" is required/u);
+    expect(() => validateConfig({ storage: { consolidate: { ...minimal, tokenFile: "token.txt" } } })).toThrow(
+      /absolute path/u,
+    );
+    expect(() =>
+      validateConfig({ storage: { consolidate: { ...minimal, endpoint: "http://user:pass@127.0.0.1:8082" } } }),
+    ).toThrow(/credentials/u);
+    expect(() => validateConfig({ storage: { consolidate: { ...minimal, endpoint: "ftp://host" } } })).toThrow(
+      /http/u,
+    );
+    expect(() => validateConfig({ storage: { consolidate: { ...minimal, when: "compaction" } } })).toThrow(
+      /session-end/u,
+    );
+    expect(() => validateConfig({ storage: { consolidate: { ...minimal, keepDays: 0 } } })).toThrow(/>= 1/u);
+    expect(() => validateConfig({ storage: { consolidate: { ...minimal, deleteAfterAck: "yes" } } })).toThrow(
+      /boolean/u,
+    );
+    expect(() => validateConfig({ storage: { consolidate: { ...minimal, timeoutMs: 10 } } })).toThrow(/>= 1000/u);
+  });
+});

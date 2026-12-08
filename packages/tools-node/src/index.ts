@@ -400,6 +400,35 @@ export {
   readMirrorTokenFile,
   type MirrorSettings,
 } from "./mirror/mirrorTarget.js";
+// Handing a finished chat to a memory service (storage.consolidate). Off unless
+// a profile enables it: the same tee as the mirror, a verified acknowledgement,
+// and a queue that never holds chat text.
+export {
+  CONSOLIDATE_DELETE_DISABLED,
+  type ConsolidateSummary,
+  ConsolidateTokenError,
+  type Consolidator,
+  type ConsolidatorOptions,
+  createConsolidator,
+  readConsolidateToken,
+} from "./consolidate/consolidator.js";
+export {
+  CONSOLIDATE_QUEUE_FILE,
+  CONSOLIDATED_REGISTER_FILE,
+  type ConsolidatedRecord,
+  type ConsolidateQueueEntry,
+  ConsolidateStore,
+  type ConsolidateStoreOptions,
+} from "./consolidate/consolidateStore.js";
+export {
+  type ConsolidateAck,
+  type ConsolidateChatInfo,
+  type ConsolidateFetch,
+  type ConsolidateRequest,
+  consolidateBody,
+  deliverChat,
+  verifyConsolidateAck,
+} from "./consolidate/consolidateProtocol.js";
 
 import type { ToolAdapter } from "@localharness/protocol";
 import { deleteFileTool, editFileTool, writeFileTool } from "./editing/fileEdits.js";

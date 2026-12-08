@@ -1325,6 +1325,60 @@ Two settings in the profile's `storage:` section, independent of each other:
 - **No plain fallback:** while the key is locked, nothing is written. A profile with encryption required never falls back to plain text.
 - **Existing history:** `storage migrate --dry-run` lists what would change, `storage migrate` encrypts and verifies, and `storage migrate --delete-plain` removes the verified plain originals. Deleting does not scrub SSD blocks or older backups.
 
+### Handing chats to a memory service
+
+`storage.consolidate` sends each chat, when its session ends, to a memory
+service you run yourself, and keeps the service's acknowledgement. It is off
+unless the profile enables it, and only the interactive CLI reads it today:
+`localharness run`, the web host and VS Code ignore the section.
+
+```yaml
+    storage:
+      consolidate:
+        enabled: true
+        endpoint: http://127.0.0.1:8082      # /ingest/transcript is appended
+        tokenFile: ~/.config/memory/ingest-token   # chmod 600, never the token itself
+        # when: session-end     # the only moment today
+        # redact: true          # default: credentials masked, as with --mirror-redact
+        # deleteAfterAck: false # default; this version never deletes
+        # keepDays: 14
+        # timeoutMs: 30000
+```
+
+- **When:** a chat is delivered when its session ends — `/new`, `/resume <id>`,
+  `/exit` — and only what reached its transcript: a chat kept off the disk with
+  `/record off` is never sent, a discarded chat leaves the queue, and a chat
+  in which you wrote nothing is neither queued nor sent. A switch to
+  another chat does not wait for the service; the exit waits at most
+  `timeoutMs` per chat.
+- **What is sent:** one `POST` with `Authorization: Bearer <token>` and the body
+  `{"version": 1, "chatId", "profile", "host", "workspace", "redacted", "events": [...]}`.
+- **What counts as delivered:** a `2xx` answer `{"sha256", "events", "chunks", "chatId"}`
+  whose `sha256` is the SHA-256 of the exact body sent, whose `events` is the
+  number of events sent and whose `chatId` is the chat's. Anything else is a
+  failure. A service that receives a chat again should replace what it holds
+  for that id.
+- **The service side:** with `endpoint: http://127.0.0.1:8082` the request goes to
+  `http://127.0.0.1:8082/ingest/transcript`. The service this was written against
+  answers `401` or `403` for a token it refuses or one without its `ingest` scope,
+  `413` above its body limit (32 MiB unless configured), `503` while it is locked
+  or busy, and the same acknowledgement again for a body it already stored.
+- **When it fails:** the chat stays in `consolidate-queue.jsonl` beside the
+  global config, and the next session start sends it again from the transcript,
+  backing off from a minute to six hours. The chat enters the queue with its
+  first stored event, so a session that is killed leaves it there too.
+- **What is kept:** `consolidated.jsonl` records each acknowledgement: chat id,
+  transcript path, digest, events, chunks, and the transcript's size and time
+  at that moment. Neither file holds chat text; both are encrypted when
+  `storage.encryption` is `required`, and a queue that cannot be read with the
+  keys at hand is reported and left alone.
+- **Off by itself:** while the storage key is locked, and in a workspace held to
+  `privacy.dataClass: client`. A token file that cannot be read is said at
+  startup; chats are then queued and nothing is sent.
+- **Deletion:** none. `deleteAfterAck: true` is accepted and the session says
+  that deletion is not enabled in this version; every transcript stays where it
+  is, and the size limit of `transcripts.maxTotalBytes` still applies.
+
 ---
 
 ## Memory and project instructions
@@ -1773,7 +1827,7 @@ A profile accepts the sections below.
 | `editing` | `maxReadFileChars`, `malformedToolCallRetries` | 65,536 · 1 |
 | `web` | `fetch.maxBytes`, `fetch.timeoutMs`, `fetch.maxRedirects`, `allowPrivateNetwork` | 2 MiB · 15 s · 3 · false |
 | `transcripts` | `maxTotalBytes`, `reasoning`, `reasoningMaxBytes` | 256 MiB per history directory · false · 256 KiB per generation |
-| `storage` | `recording`, `encryption`, `keyEnv` | `on` · `off` · — |
+| `storage` | `recording`, `encryption`, `keyEnv`, `consolidate` (`enabled`, `endpoint`, `tokenFile`, `when`, `redact`, `deleteAfterAck`, `keepDays`, `timeoutMs`) | `on` · `off` · — · absent = off (`session-end`, true, false, 14, 30 s) |
 | `memory` | `enabled`, `path`, `maxIndexChars`, `codeIndex`, `embeddings.{apiBase,model,apiKeyEnv,timeoutMs}` | absent = off · 4000 · false · 15 s |
 | `history` | `enabled`, `share`, `endpoint`, `tokenEnv`/`tokenFile`, `category`, `inject`, `injectCount`, `injectMaxChars`, `cloud`, `timeoutMs`, `writeOnClose`, `writeOnCompact` | absent = off · false · — · — · — · false · 5 · 1500 · from the endpoint · 4 s (writes 20 s) · true · true |
 | `mcp.servers.<name>` | `command`, `args`, `env`, `shell`, `timeoutMs` | — |
@@ -1899,7 +1953,10 @@ the history is gone.
 By default these files are plain text. A profile with `storage.encryption:
 required` keeps chats, run files, the memory and the code index encrypted at
 rest, and `storage.recording` decides whether a chat is written at all; see
-[Recording and encryption at rest](#recording-and-encryption-at-rest).
+[Recording and encryption at rest](#recording-and-encryption-at-rest). A
+profile with `storage.consolidate` also sends each finished chat to a memory
+service you name and run; see
+[Handing chats to a memory service](#handing-chats-to-a-memory-service).
 
 Recordings are not stored. Audio captured by the composer's microphone is
 converted in the page, forwarded through the host to the transcription service

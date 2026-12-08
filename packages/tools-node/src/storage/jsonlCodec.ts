@@ -20,9 +20,10 @@
  * and the segment header, and a decoder refuses a record whose header names
  * another purpose. `mirror` therefore keeps the hub's copies of chats that run
  * on other machines from being readable as this machine's transcripts, or
- * replayable as them.
+ * replayable as them. `consolidation` is the queue and the register of chats
+ * handed to a memory service (`storage.consolidate`).
  */
-export type StoragePurpose = "transcript" | "run" | "audit" | "mirror";
+export type StoragePurpose = "transcript" | "run" | "audit" | "mirror" | "consolidation";
 
 export interface LineCodec {
   /**

@@ -811,6 +811,34 @@ export interface StorageConfig {
   encryption: "off" | "required";
   /** Environment variable holding the storage passphrase (never the value itself). */
   keyEnv?: string;
+  /**
+   * Hand each finished chat to a memory service (`POST /ingest/transcript`)
+   * and keep its verified acknowledgement. Absent, or `enabled: false`, means
+   * nothing leaves the machine and nothing is queued.
+   */
+  consolidate?: StorageConsolidateConfig;
+}
+
+/** `storage.consolidate`: the end-of-session delivery of a chat to a memory service. */
+export interface StorageConsolidateConfig {
+  /** The URL chats are posted to, `/ingest/transcript` included. */
+  endpoint: string;
+  /** File holding the bearer token (0600). Never the token itself. */
+  tokenFile: string;
+  /** When a chat is delivered; only `session-end` today. */
+  when: "session-end";
+  /** Mask credential-looking text before sending (default true). */
+  redact: boolean;
+  /**
+   * Delete a transcript once its delivery was acknowledged and `keepDays`
+   * have passed. Default false; this version never deletes, and says so when
+   * it is set.
+   */
+  deleteAfterAck: boolean;
+  /** Days a consolidated chat stays on disk (for /resume) before it may be deleted (default 14). */
+  keepDays: number;
+  /** How long one delivery may take, milliseconds (default 30000). */
+  timeoutMs: number;
 }
 
 export interface LocalHarnessConfig {
