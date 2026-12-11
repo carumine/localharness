@@ -143,8 +143,11 @@ describe("expandFileMentions images", () => {
   it("skips oversized images and enforces the per-message image cap", async () => {
     const ws = await makeWorkspace();
     await writeFile(join(ws, "huge.png"), Buffer.alloc(4 * 1024 * 1024 + 1));
-    for (let i = 0; i < 5; i++) {
-      await writeFile(join(ws, `s${i}.png`), Buffer.from([0x89, i]));
+    const names: string[] = [];
+    for (let i = 0; i < 17; i++) {
+      const name = `s${String(i).padStart(2, "0")}.png`;
+      await writeFile(join(ws, name), Buffer.from([0x89, i]));
+      names.push(name);
     }
 
     const oversized = await expandFileMentions("@huge.png", ws);
@@ -152,16 +155,11 @@ describe("expandFileMentions images", () => {
     expect(oversized.skipped).toEqual(["huge.png"]);
 
     const capped = await expandFileMentions(
-      "@s0.png @s1.png @s2.png @s3.png @s4.png",
+      names.map((name) => `@${name}`).join(" "),
       ws,
     );
-    expect(capped.images.map((image) => image.path)).toEqual([
-      "s0.png",
-      "s1.png",
-      "s2.png",
-      "s3.png",
-    ]);
-    expect(capped.skipped).toEqual(["s4.png"]);
+    expect(capped.images.map((image) => image.path)).toEqual(names.slice(0, 16));
+    expect(capped.skipped).toEqual(names.slice(16));
   });
 });
 

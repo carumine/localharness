@@ -10,7 +10,7 @@
 import { thumbs } from "./dom.js";
 
 /** Most images one user turn may carry; the host enforces the same cap. */
-export const MAX_IMAGES = 8;
+export const MAX_IMAGES = 16;
 
 const attachments: string[] = [];
 

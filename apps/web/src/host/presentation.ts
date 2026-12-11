@@ -14,7 +14,7 @@ import {
 import type { ToolCallRequest } from "@localharness/protocol";
 
 const MAX_DETAIL_CHARS = 700;
-const MAX_IMAGES = 4;
+const MAX_IMAGES = 16;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 /**

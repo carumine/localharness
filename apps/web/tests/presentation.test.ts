@@ -11,9 +11,9 @@ describe("web image boundary", () => {
     ])).toEqual(["data:image/png;base64,aGVsbG8="]);
   });
 
-  it("caps one message at four images", () => {
+  it("caps one message at sixteen images", () => {
     const image = "data:image/jpeg;base64,YQ==";
-    expect(sanitizeImages(Array.from({ length: 8 }, () => image))).toHaveLength(4);
+    expect(sanitizeImages(Array.from({ length: 20 }, () => image))).toHaveLength(16);
   });
 });
 

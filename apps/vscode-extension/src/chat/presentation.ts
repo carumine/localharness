@@ -7,7 +7,7 @@
 import type { ToolCallRequest } from "@localharness/protocol";
 
 /** Most images a single user turn may carry. */
-export const MAX_IMAGES_PER_MESSAGE = 8;
+export const MAX_IMAGES_PER_MESSAGE = 16;
 /**
  * Per-image byte ceiling for the decoded base64 payload. The webview already
  * downscales screenshots, so this only guards against a compromised renderer

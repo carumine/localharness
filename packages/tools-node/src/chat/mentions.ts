@@ -41,7 +41,7 @@ const MAX_MENTIONS = 16;
 /** Per-file byte cap; a larger file is skipped (visible in `skipped`). */
 const MAX_MENTION_FILE_BYTES = 256 * 1024;
 /** Most images one message may attach (each costs many vision tokens). */
-const MAX_IMAGE_MENTIONS = 4;
+const MAX_IMAGE_MENTIONS = 16;
 /**
  * Per-image binary cap: 4 MiB grows to ~5.6 MiB as a base64 data URL,
  * staying under the extension's 6 MiB per-image transcript guard.
