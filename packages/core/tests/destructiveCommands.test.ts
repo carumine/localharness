@@ -129,8 +129,8 @@ describe("which command lines are destructive", () => {
 
   it("reads absolute and ~ paths inside the workspace as inside when the host says where it is", () => {
     const context = { workspaceRoot: "/home/u/Workspace", homeDir: "/home/u" };
-    expect(destructiveCommandLine("rm -rf ~/Workspace/Stampa3D/servizio/__pycache__", [], context)).toBeUndefined();
-    expect(destructiveCommandLine("rm ~/Workspace/Stampa3D/foto/prova.jpg", [], context)).toBeUndefined();
+    expect(destructiveCommandLine("rm -rf ~/Workspace/app/service/__pycache__", [], context)).toBeUndefined();
+    expect(destructiveCommandLine("rm ~/Workspace/app/photos/test.jpg", [], context)).toBeUndefined();
     expect(destructiveCommandLine("rm -f /home/u/Workspace/a.log", [], context)).toBeUndefined();
     // Still asked: a tree that no build recreates, a path outside, a climb with .., no context at all.
     expect(destructiveCommandLine("rm -rf ~/Workspace/models", [], context)).toBeDefined();

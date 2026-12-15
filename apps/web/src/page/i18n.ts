@@ -280,7 +280,7 @@ const EN = {
   contextShort: "Context {value}",
   visionChecking: "Checking whether the model can see images…",
   visionUnavailable:
-    "{model} cannot see images. Start a vision model (Gemma 4 26B or Qwen3-VL) from the workstation panel, or switch to a profile that has one.",
+    "{model} cannot see images. Start a model with vision on the server, or switch to a profile that has one.",
   onlyImagesAndText: "{name}: only images and text documents can be attached.",
   tooLarge: "{name} is too large to attach.",
   noReadableText: "{name} has no readable text.",
@@ -296,7 +296,7 @@ const EN = {
   needHttps: "Recording needs a secure page: open this chat over HTTPS.",
   recordingFailed: "Recording failed.",
   transcriptionDown:
-    "The transcription service is not answering. Start Whisper from the workstation panel and try again.",
+    "The transcription service is not answering. Start the transcription server and try again.",
   speechDown: "The speech service is not answering.",
   tapToAllowAudio: "Tap once to allow audio, then ask again.",
   reconnecting: "Reconnecting to the LocalHarness host…",
@@ -604,7 +604,7 @@ const IT: Record<StringKey, string> = {
   contextShort: "Contesto {value}",
   visionChecking: "Controllo se il modello vede le immagini…",
   visionUnavailable:
-    "{model} non vede le immagini. Avvia un modello con visione (Gemma 4 26B o Qwen3-VL) dal pannello della workstation, oppure passa a un profilo che ce l'ha.",
+    "{model} non vede le immagini. Avvia sul server un modello con visione, oppure passa a un profilo che ce l'ha.",
   onlyImagesAndText: "{name}: si possono allegare solo immagini e documenti di testo.",
   tooLarge: "{name} è troppo grande da allegare.",
   noReadableText: "{name} non contiene testo leggibile.",
@@ -620,7 +620,7 @@ const IT: Record<StringKey, string> = {
   needHttps: "Per registrare serve una pagina sicura: apri la chat in HTTPS.",
   recordingFailed: "Registrazione fallita.",
   transcriptionDown:
-    "Il servizio di trascrizione non risponde. Avvia Whisper dal pannello della workstation e riprova.",
+    "Il servizio di trascrizione non risponde. Avvia il server di trascrizione e riprova.",
   speechDown: "Il servizio vocale non risponde.",
   tapToAllowAudio: "Tocca una volta per abilitare l'audio, poi richiedi.",
   reconnecting: "Riconnessione all'host LocalHarness…",

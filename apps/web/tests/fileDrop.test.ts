@@ -19,7 +19,7 @@ describe("document attachments", () => {
   it("words a refused image as the model and the fix", () => {
     // The refusal itself, after a fresh probe, is exercised in
     // tests/page/attachments.test.ts; this pins what it says.
-    expect(i18nSource).toContain("cannot see images. Start a vision model");
+    expect(i18nSource).toContain("cannot see images. Start a model with vision");
   });
 
   it("accepts documents in the picker, not only images", () => {
