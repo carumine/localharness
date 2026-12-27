@@ -115,17 +115,23 @@ describe("readFileTool", () => {
       return workspace;
     }
 
-    it("answers an unchanged re-read with a digest pointer, not the bytes", async () => {
+    it("alternates an unchanged re-read between a digest pointer and the bytes", async () => {
       const workspace = await workspaceWith("alpha beta gamma\n");
       const tool = readFileTool(workspace);
 
       const first = await tool.execute({ path: "note.txt" });
       const second = await tool.execute({ path: "note.txt" });
+      const third = await tool.execute({ path: "note.txt" });
+      const fourth = await tool.execute({ path: "note.txt" });
 
-      expect(first.observations[0]?.message).toContain("alpha beta gamma");
+      expect(first.observations[0]?.message).toBe("alpha beta gamma\n");
+      expect(third.observations[0]?.message).toBe(first.observations[0]?.message);
       expect(second.error).toBeUndefined();
       expect(second.observations[0]?.message).not.toContain("alpha beta gamma");
       expect(second.observations[0]?.message).toContain("byte-identical");
+      expect(second.observations[0]?.message).not.toContain("(request");
+      expect(second.observations[0]?.message).toContain("request the same read again");
+      expect(fourth.observations[0]?.message).toBe(second.observations[0]?.message);
       // The pointer is a claim about current bytes, so it must still verify.
       expect(second.verificationHint?.observedSha256).toBe(
         first.verificationHint?.observedSha256,
@@ -138,32 +144,55 @@ describe("readFileTool", () => {
       const tool = readFileTool(workspace);
 
       await tool.execute({ path: "note.txt" });
+      const pointer = await tool.execute({ path: "note.txt" });
+      expect(pointer.observations[0]?.message).toContain("byte-identical");
       await writeFile(join(workspace, "note.txt"), "after\n", "utf8");
       const reread = await tool.execute({ path: "note.txt" });
 
       expect(reread.observations[0]?.message).toContain("after");
       expect(reread.observations[0]?.message).not.toContain("byte-identical");
+      const nextPointer = await tool.execute({ path: "note.txt" });
+      expect(nextPointer.observations[0]?.message).toContain("byte-identical");
+      const fullAgain = await tool.execute({ path: "note.txt" });
+      expect(fullAgain.observations[0]?.message).toBe(reread.observations[0]?.message);
     });
 
-    it("treats a different line range as a different read", async () => {
-      const workspace = await workspaceWith("one\ntwo\nthree\n");
+    it("alternates a line range without disturbing another range", async () => {
+      const workspace = await workspaceWith("one\ntwo\nthree\nfour\n");
       const tool = readFileTool(workspace);
+      const firstRange = { path: "note.txt", start_line: 1, end_line: 2 };
+      const otherRange = { path: "note.txt", start_line: 3, end_line: 4 };
 
-      await tool.execute({ path: "note.txt", start_line: 1, end_line: 1 });
-      const other = await tool.execute({ path: "note.txt", start_line: 3, end_line: 3 });
+      const first = await tool.execute(firstRange);
+      const second = await tool.execute(firstRange);
+      const other = await tool.execute(otherRange);
+      const third = await tool.execute(firstRange);
+      const fourth = await tool.execute(firstRange);
+      const otherAgain = await tool.execute(otherRange);
 
-      expect(other.observations.at(-1)?.message).toContain("three");
+      expect(first.observations.at(-1)?.message).toBe("one\ntwo\n");
+      expect(third.observations.at(-1)?.message).toBe(first.observations.at(-1)?.message);
+      expect(second.observations[0]?.message).toBe(fourth.observations[0]?.message);
+      expect(second.observations[0]?.message).toContain("lines 1-2 of note.txt");
+      expect(other.observations.at(-1)?.message).toBe("three\nfour\n");
+      expect(otherAgain.observations[0]?.message).toContain("byte-identical");
+      expect(otherAgain.observations[0]?.message).toContain("lines 3-4 of note.txt");
     });
 
-    it("warns that the earlier copy was incomplete when it was truncated", async () => {
+    it("alternates a truncated copy and warns that it was incomplete", async () => {
       const workspace = await workspaceWith("y".repeat(4_096));
       const tool = readFileTool(workspace, { maxContentChars: 64 });
 
-      await tool.execute({ path: "note.txt" });
+      const first = await tool.execute({ path: "note.txt" });
       const second = await tool.execute({ path: "note.txt" });
+      const third = await tool.execute({ path: "note.txt" });
+      const fourth = await tool.execute({ path: "note.txt" });
 
+      expect(first.observations[0]?.message).toContain("truncated");
       expect(second.observations[0]?.message).toContain("truncated");
       expect(second.observations[0]?.message).toContain("line range");
+      expect(third.observations[0]?.message).toBe(first.observations[0]?.message);
+      expect(fourth.observations[0]?.message).toBe(second.observations[0]?.message);
     });
 
     it("keeps repeating the content when the host may evict history", async () => {
@@ -180,11 +209,13 @@ describe("readFileTool", () => {
       const numbered = (count: number): string =>
         `${Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
 
-      it("sends only the changed lines, numbered as they are now", async () => {
+      it("sends only the changed lines after a pointer, then resumes the cycle", async () => {
         const workspace = await workspaceWith(numbered(40));
         const tool = readFileTool(workspace);
 
         await tool.execute({ path: "note.txt" });
+        const pointer = await tool.execute({ path: "note.txt" });
+        expect(pointer.observations[0]?.message).toContain("byte-identical");
         await writeFile(
           join(workspace, "note.txt"),
           numbered(40).replace("line 20\n", "line twenty\nline 20.5\n"),
@@ -209,6 +240,9 @@ describe("readFileTool", () => {
         // That answer is now the copy of record: an unchanged re-read points.
         const again = await tool.execute({ path: "note.txt" });
         expect(again.observations[0]?.message).toContain("byte-identical");
+        const fullAgain = await tool.execute({ path: "note.txt" });
+        expect(fullAgain.observations.at(-1)?.message).toContain("line twenty");
+        expect(fullAgain.observations.at(-1)?.message).toContain("line 20.5");
       });
 
       it("sends the whole text when most of it changed", async () => {
@@ -260,15 +294,18 @@ describe("readFileTool", () => {
       });
     });
 
-    it("serves the bytes again after the conversation was handed off", async () => {
+    it("resets the repeat cycle after a conversation handoff", async () => {
       const workspace = await workspaceWith("alpha beta gamma\n");
       const tool = readFileTool(workspace);
 
-      await tool.execute({ path: "note.txt" });
+      const first = await tool.execute({ path: "note.txt" });
+      const pointer = await tool.execute({ path: "note.txt" });
+      expect(pointer.observations[0]?.message).toContain("byte-identical");
       tool.forgetConversation?.();
       const again = await tool.execute({ path: "note.txt" });
-
-      expect(again.observations[0]?.message).toBe("alpha beta gamma\n");
+      expect(again.observations[0]?.message).toBe(first.observations[0]?.message);
+      const after = await tool.execute({ path: "note.txt" });
+      expect(after.observations[0]?.message).toContain("byte-identical");
     });
 
     it("does not share read memory between two workspaces", async () => {

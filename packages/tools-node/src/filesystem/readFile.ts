@@ -8,19 +8,22 @@
  * an explicit marker carrying the full length and digest — a truncated read
  * must never be mistaken for the whole file.
  *
- * An identical re-read returns a pointer instead of the bytes. In one
- * benchmark run the pricelist task solved the code correctly and was still
- * scored a failure: it hit context_exhausted at 96% utilization having spent
- * 542k prompt tokens, while the tools had returned only ~14k tokens of
- * distinct data. The gap was re-reading — one 38 KB Java file served five
- * times, re-injected whole on every request and then re-sent with the whole
- * conversation on every generation.
+ * The first identical re-read returns a pointer instead of the bytes; the next
+ * identical re-read returns the bytes again, and the cycle repeats. The pointer
+ * saves context once, while the alternating full copy gives a model that asks
+ * for the same read again a way to recover the text. In one benchmark run the
+ * pricelist task solved the code correctly and was still scored a failure: it
+ * hit context_exhausted at 96% utilization having spent 542k prompt tokens,
+ * while the tools had returned only ~14k tokens of distinct data. The gap was
+ * re-reading — one 38 KB Java file served five times, re-injected whole on every
+ * request and then re-sent with the whole conversation on every generation.
  *
- * Suppressing the repeat is sound only because this host never evicts context:
- * without compaction the conversation fills and stops, so an observation
- * served earlier is still verbatim in the model's window. The pointer states
- * the digest so the model can confirm the earlier copy is still current, and
- * a changed file always serves its new bytes in full.
+ * Suppressing a repeat is sound only while the earlier observation is still in
+ * the model's window. A context handoff can replace the conversation and call
+ * forgetConversation(), which clears these copies; hosts that evict history
+ * without that hook must disable pointerOnRepeat. The pointer states the digest
+ * so the model can confirm the earlier copy is still current, and a changed file
+ * always serves its new bytes in full or as changed lines.
  */
 
 import { readFile, stat } from "node:fs/promises";
@@ -49,11 +52,10 @@ export interface ReadFileOptions {
   /** Maximum text characters returned in one observation. */
   maxContentChars?: number;
   /**
-   * Return a pointer instead of the bytes when the same path and range is
-   * requested again and the file has not changed. Defaults to enabled; hosts
-   * that evict or rewrite conversation history must disable it, because the
-   * pointer is only truthful while the earlier observation is still in the
-   * model's window.
+   * Return a pointer on the first unchanged repeat of the same path and range,
+   * then alternate it with a full copy. Defaults to enabled; hosts that evict
+   * or rewrite conversation history must disable it, because the pointer is
+   * only truthful while the earlier observation is still in the model's window.
    */
   pointerOnRepeat?: boolean;
 }
@@ -62,7 +64,8 @@ export interface ReadFileOptions {
 interface ServedRead {
   sha256: string;
   truncated: boolean;
-  times: number;
+  /** Whether the last response was a pointer, so the next one serves the text. */
+  lastWasPointer: boolean;
   /**
    * The exact text shown, kept only when it was complete: a later read of the
    * same path+range can then send just what changed since this copy.
@@ -162,11 +165,16 @@ export function readFileTool(
       const selected = range?.text ?? content;
       const truncated = selected.length > maxContentChars;
 
-      // Same path, same range, same bytes: the model already has this text.
+      // Same path, same range, same bytes: alternate the pointer and the text.
       const key = `${requireString(args, "path")}\u0000${range ? `${range.start}-${range.end}` : "full"}`;
       const previous = served.get(key);
-      if (pointerOnRepeat && previous && previous.sha256 === observedSha256) {
-        previous.times += 1;
+      if (
+        pointerOnRepeat &&
+        previous &&
+        previous.sha256 === observedSha256 &&
+        !previous.lastWasPointer
+      ) {
+        served.set(key, { ...previous, lastWasPointer: true });
         return {
           observations: [observe("system", repeatPointer(args.path, range, previous))],
           changedPaths: [],
@@ -174,9 +182,15 @@ export function readFileTool(
         };
       }
       const firstLine = range?.start ?? 1;
-      // Same path and range, different bytes, and the earlier copy is still
-      // complete in the conversation: send what changed rather than all of it.
-      if (pointerOnRepeat && previous?.text !== undefined && !truncated) {
+      // Same path and range, different bytes, and the earlier complete copy is
+      // available: send what changed rather than all of it.
+      if (
+        pointerOnRepeat &&
+        previous &&
+        previous.text !== undefined &&
+        previous.sha256 !== observedSha256 &&
+        !truncated
+      ) {
         const changes = changedSince(
           previous.text,
           selected,
@@ -184,7 +198,13 @@ export function readFileTool(
           Math.floor(selected.length * MAX_CHANGE_SHARE),
         );
         if (changes !== undefined) {
-          served.set(key, { sha256: observedSha256, truncated, times: 1, text: selected, firstLine });
+          served.set(key, {
+            sha256: observedSha256,
+            truncated,
+            lastWasPointer: false,
+            text: selected,
+            firstLine,
+          });
           return {
             observations: [
               observe(
@@ -201,7 +221,7 @@ export function readFileTool(
       served.set(key, {
         sha256: observedSha256,
         truncated,
-        times: 1,
+        lastWasPointer: false,
         ...(truncated ? {} : { text: selected }),
         firstLine,
       });
@@ -293,9 +313,9 @@ function repeatPointer(
   return (
     `${what} is byte-identical to the copy already returned earlier in this ` +
     `conversation (sha256=${previous.sha256}); that observation is still ` +
-    `current and the content is not repeated here (request ${previous.times}).` +
+    `current and the content is not repeated here.` +
     `${caveat} To see a different part use start_line/end_line, or search_text ` +
-    `to locate one.`
+    `to locate one. To get the content again, request the same read again.`
   );
 }
 
@@ -305,13 +325,13 @@ function repeatPointer(
  * too large (or too expensive to compute) to be worth sending instead of the
  * text itself.
  *
- * Why this is sound here, and only here: the host never evicts context, so
- * the earlier copy is still verbatim in the model's window — the premise the
- * repeat pointer already rests on. The model then holds the old text plus the
- * exact difference, and every line it may anchor a patch on is observed, never
- * remembered. After an edit, a whole-file re-read cost the whole file again:
- * a 38 KB source re-read after a two-line patch was ten thousand tokens for
- * two lines of news.
+ * Why this is sound here, and only here: the adapter retains the earlier
+ * complete copy for the comparison, and forgetConversation() clears it when a
+ * context handoff replaces the conversation. The model then holds the old text
+ * plus the exact difference, and every line it may anchor a patch on is
+ * observed, never remembered. After an edit, a whole-file re-read cost the
+ * whole file again: a 38 KB source re-read after a two-line patch was ten
+ * thousand tokens for two lines of news.
  */
 function changedSince(
   before: string,

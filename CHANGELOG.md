@@ -708,7 +708,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   happy-dom (a dev dependency), answers `fetch` as the host would and drives
   the page — and boots the built bundle itself.
 
+### Removed
+- **The experimental context and turn controls are removed.** Context epochs,
+  catalogue routing, observation projection, stagnation ceilings, progress
+  nudges and the final tool-less generation, and the fixed tail reminder are
+  gone.
+- **Retired settings are ignored instead of rejected.** `agent.maxToolDepth`
+  and `agent.maxReadOnlyDepth` are no longer unknown keys. When present, all
+  eight retired settings (`agent.contextEpoch`, `agent.toolRouting`,
+  `agent.observationProjection`, `agent.stagnation`, `agent.progressNudge`,
+  `agent.reanchorPolicy`, `agent.maxToolDepth` and `agent.maxReadOnlyDepth`)
+  are ignored with a startup warning and can be deleted.
+
 ### Fixed
+- **read_file alternates an unchanged repeat pointer with the full text.** The pointer no longer includes a request number and explains how to recover the content; changed and truncated copies follow the same cycle.
 - **search_text automatically retries regex-looking literal misses in the same call.** The fallback uses the same filters, limits and regex time budget, and reports whether it found matches.
 - **Context handoff notes now include a map and host-counted read history.** The note budget scales with the context window, and repeated read-only contexts direct the next context to change only the files required by its next step.
 - **Compact hand-offs shrink the retained tail and files instead of stopping an automatic turn when the replacement exceeds the estimated context budget.**
