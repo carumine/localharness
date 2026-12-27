@@ -43,10 +43,8 @@ Keep these boundaries in mind:
   admit SSH for one chat even when the profile says `blocked`, by design.
   Undo of the host's changes and the CLI's `/undo` are refused where file
   writes are denied;
-- an external consultation outside `privacy.dataClass: public` sends only an
-  abstract question the user approved byte for byte (see 3b below);
-- workers and consultants (`delegate_task`, `consult_expert` through a
-  profile) never run SSH, SCP or SFTP: their `sshPolicy` is always `blocked`,
+- workers (`delegate_task`) never run SSH, SCP or SFTP: their `sshPolicy` is
+  always `blocked`,
   whatever their own profile, the delegating profile or the chat's SSH mode
   say. A worker runs unattended and its confirmations are always refused;
 - commands run with the permissions of the LocalHarness process and may execute
@@ -241,52 +239,23 @@ as it would if the user pasted the chat across by hand. The trust boundary that
 matters is the KEY, not the prose — a profile never receives credentials it did
 not configure.
 
-### 3b. External consultation and data classes
+### 3b. Data classes
 
 `privacy.dataClass` (`public`, `internal` by default, `client`) governs, and
 only governs:
 
-- **the external consultation (`consult_expert`)**, in every class. Outside
-  `public` the only consultant is `consult.mode: abstract`: a fixed-form
-  question with no code and no names; a host scanner (secrets, code, encoded
-  blobs, workspace identifiers and their private parts, identity, blocked
-  terms, hosts, addresses, URLs, paths, emails, personal identifiers) that
-  blocks or masks with placeholders kept locally; a mandatory preview of the
-  exact bytes with their SHA-256 on every surface (including VS Code connected
-  to a web host); one Messages API request with no tools, no retry and no
-  redirect, whose body must hash to the approved value; an append-only audit
-  record (encrypted with the transcripts, one segment per record) written
-  before the request — no record, no request. `localharness run` does not
-  offer it. The key's variable must be one the child-environment filter
-  withholds from the model's commands.
 - **in `client` only, the web tools and delegation:** `tools.webPolicy` must be
   `ask` or `deny`, and `delegate_task` may name only workers on the profile's
   own endpoint (never `provider: anthropic`, never another host). A profile
   that breaks a rule does not load.
 - **`privacy.clientRoots`:** folders declared in any profile and applied to
   all of them. A workspace inside one is held to the `client` rules whatever
-  profile opens it: no dossier consultant, no web tools admitted without
-  asking (they are left out of the catalogue), workers only on the profile's
-  endpoint, the abstract consultant only with a declared retention.
+  profile opens it: no web tools admitted without asking (they are left out of
+  the catalogue), and workers only on the profile's endpoint.
 
 It does **not** govern MCP servers, the profile's own model endpoint (a remote
 chat model receives the workspace by design, see 3), or what a command run in
 the terminal sends.
-
-Limits, stated plainly: the scanner matches strings, not meaning. It cannot
-tell that a plain-words description reveals a client's business logic, and it
-does not see symbols that live only inside files (table and column names,
-constants), short host names without a domain, data values, pseudo-code
-without punctuation, obfuscated addresses or a secret spelled in words. A
-private word it has no way to know (not a file or folder name or part of one,
-not the organisation, not in `privacy.blockedTerms`) passes. The user's
-reading of the preview is the last control. Provider-side retention is not
-verified by LocalHarness: for client code use a commercial API key whose
-organization's retention you have checked, and declare it in
-`consult.retention`; a personal subscription has different terms. Where a
-contract forbids third-party AI, the profile must have no `consult:`. The
-audit log is append-only by convention: like everything under
-`~/.localharness`, a command the user approves can rewrite it.
 
 ### 4. MCP
 

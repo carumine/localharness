@@ -38,13 +38,13 @@ export type MigrationAction =
 
 export interface MigrationEntry {
   path: string;
-  kind: StoragePurpose | DatabasePurpose | "consult";
+  kind: StoragePurpose | DatabasePurpose;
   action: MigrationAction;
   detail?: string;
 }
 
 export interface MigrationOptions {
-  /** The ~/.localharness directory (transcripts/, runs/, consult/ under it). */
+  /** The ~/.localharness directory (transcripts/ and runs/ under it). */
   root: string;
   /** The profile's memory database; default `<root>/memory.db`. Its code indexes sit beside it. */
   memoryPath?: string;
@@ -236,18 +236,6 @@ export async function migrateStorage(options: MigrationOptions): Promise<Migrati
   const indexDirectory = join(dirname(memoryPath), "code-index");
   for (const name of (await readdir(indexDirectory).catch(() => [] as string[])).sort()) {
     if (name.endsWith(".db")) await migrateDatabase(join(indexDirectory, name), "code-index", options, report);
-  }
-  // Consultation dossiers are plain Markdown kept for audit; there is no
-  // reader for an encrypted one, so they are only listed or deleted.
-  const consult = join(options.root, "consult");
-  for (const name of (await readdir(consult).catch(() => [] as string[])).sort()) {
-    const path = join(consult, name);
-    if (options.deletePlain && !options.dryRun) {
-      await rm(path, { recursive: true, force: true });
-      report.push({ path, kind: "consult", action: "plain deleted" });
-    } else {
-      report.push({ path, kind: "consult", action: options.deletePlain ? "would delete plain" : "kept plain" });
-    }
   }
   return report;
 }

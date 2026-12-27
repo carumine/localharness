@@ -126,21 +126,6 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     },
   },
   {
-    id: "consult_preview",
-    meaning:
-      "The private consultant (consult.mode: abstract) shows the exact bytes, recipient and SHA-256 before sending, and only an explicit approval sends them; a host with no one to ask does not offer it.",
-    byHost: {
-      vscode: { state: "conditional", note: "read-only tab with the request, then a modal; with consult.mode: abstract" },
-      cli: { state: "conditional", note: "full preview in the terminal, approved by typing send; with consult.mode: abstract (not in localharness run)" },
-      web: { state: "conditional", note: "correlated preview card, send once or not at all; with consult.mode: abstract" },
-    },
-    evidence: {
-      vscode: { file: "apps/vscode-extension/src/chat/session.ts", mustContain: ["editorConsultApproval(", "codec(\"audit\")"] },
-      cli: { file: "apps/cli/src/app.ts", mustContain: ["formatConsultPreview(preview)", "codec(\"audit\")"] },
-      web: { file: "apps/web/src/host/session.ts", mustContain: ["requestConsult(", "codec(\"audit\")"] },
-    },
-  },
-  {
     id: "blocking_warning_ack",
     meaning:
       "A human can accept a blocking warning so the turn may close; without it the turn ends as unresolved_warnings.",

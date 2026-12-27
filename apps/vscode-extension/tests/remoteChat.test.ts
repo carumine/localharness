@@ -214,49 +214,6 @@ describe("remote chat controller", () => {
     expect(context.host.posts("/api/decisions/w-1")[0]!.body).toEqual({ decision: "allow_once" });
   });
 
-  it("refuses a host's consultation preview at once when the editor cannot show it", async () => {
-    const context = await setup();
-    context.host.handlers.set("/api/decisions/p-1", () => ({ status: 200, body: { resolved: true } }));
-    await ready(context);
-    context.host.publish({ type: "decision_requested", decision: { id: "p-1", kind: "consult", detail: "the exact bytes", sha256: "ab", bytes: 15 } });
-    await until(() => context.host.posts("/api/decisions/p-1").length === 1, 3_000, "consult refusal");
-    expect(context.host.posts("/api/decisions/p-1")[0]!.body).toEqual({ decision: "deny" });
-    // No tool card for it: the preview is not an ordinary approval.
-    expect(context.of("approval_requested")).toEqual([]);
-  });
-
-  it("shows a host's consultation preview and sends only on an explicit yes", async () => {
-    const host = new FakeWebHost();
-    await host.start();
-    hosts.push(host);
-    const parsed = parseRemoteUrl(host.origin);
-    if (!parsed?.ok) throw new Error("bad origin");
-    const previews: Array<{ id: string; detail: string; sha256: string; bytes: number }> = [];
-    const posted: Posted[] = [];
-    const controller = new RemoteChatController(
-      parsed.target,
-      {
-        post: (message) => posted.push(message as Posted),
-        copyToClipboard: () => undefined,
-        notifyWarning: () => undefined,
-        confirmWarning: async () => false,
-        confirmConsult: async (preview) => {
-          previews.push(preview);
-          return true;
-        },
-      },
-      { backoffMs: () => 50, requestTimeoutMs: 1_000 },
-    );
-    controllers.push(controller);
-    host.handlers.set("/api/decisions/p-2", () => ({ status: 200, body: { resolved: true } }));
-    controller.handleWebviewMessage({ type: "webview_ready" });
-    await until(() => posted.some((message) => message.type === "chat_reset"), 3_000, "bootstrap");
-    host.publish({ type: "decision_requested", decision: { id: "p-2", kind: "consult", detail: "the exact bytes", sha256: "cd", bytes: 15 } });
-    await until(() => host.posts("/api/decisions/p-2").length === 1, 3_000, "consult answer");
-    expect(previews).toEqual([{ id: "p-2", detail: "the exact bytes", sha256: "cd", bytes: 15 }]);
-    expect(host.posts("/api/decisions/p-2")[0]!.body).toEqual({ decision: "allow_once" });
-  });
-
   it("maps permission, SSH and profile changes, and resets the controls from the host's state", async () => {
     const context = await setup();
     context.host.state = snapshot({ policies: { files: "ask", terminal: "ask", mcp: "ask" } });

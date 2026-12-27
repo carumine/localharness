@@ -43,11 +43,6 @@ export interface RemoteChatHost extends RemoteChangesHost {
   notifyWarning(text: string): void;
   /** A modal question for a post-turn warning: true keeps the change. */
   confirmWarning(detail: string): Promise<boolean>;
-  /**
-   * The preview of a private consultation running on the host: the full
-   * request shown, then an explicit send. Absent, the preview is refused.
-   */
-  confirmConsult?(preview: { id: string; detail: string; sha256: string; bytes: number }): Promise<boolean>;
 }
 
 interface QueuedMessage {
@@ -251,13 +246,9 @@ export class RemoteChatController {
     if (translated.bootstrap) {
       for (const pending of translated.state?.pendingDecisions ?? []) {
         if (pending.kind === "warning") void this.answerWarning({ id: pending.id, detail: pending.detail });
-        if (pending.kind === "consult") {
-          void this.answerConsult({ id: pending.id, detail: pending.detail, sha256: pending.sha256 ?? "", bytes: pending.bytes ?? 0 });
-        }
       }
     }
     if (translated.warning) void this.answerWarning(translated.warning);
-    if (translated.consult) void this.answerConsult(translated.consult);
     // The change cards: after a bootstrap has drawn the tool calls they hang
     // on, when the host says the list changed, and when a turn or a policy
     // change decides whether Undo is admitted.
@@ -422,22 +413,6 @@ export class RemoteChatController {
       return;
     }
     this.failure("Approval", reply);
-  }
-
-  /**
-   * A consultation preview from the host: never a silent wait. Shown and
-   * asked when the editor can; refused at once when it cannot, so the turn
-   * goes on and the model learns that nothing was sent.
-   */
-  private async answerConsult(preview: { id: string; detail: string; sha256: string; bytes: number }): Promise<void> {
-    if (this.warningsAsked.has(preview.id)) return;
-    this.warningsAsked.add(preview.id);
-    const send = this.host.confirmConsult ? await this.host.confirmConsult(preview).catch(() => false) : false;
-    if (this.disposed) return;
-    const reply = await this.client.post(`/api/decisions/${encodeURIComponent(preview.id)}`, {
-      decision: send ? "allow_once" : "deny",
-    });
-    if (reply.status !== 200 && reply.status !== 404) this.failure("Consultation", reply);
   }
 
   private async answerWarning(warning: { id: string; detail: string }): Promise<void> {

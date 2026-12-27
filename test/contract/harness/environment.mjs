@@ -23,8 +23,7 @@ import { join } from "node:path";
  * @property {string} [model]
  * @property {"allow"|"ask"|"deny"} [fileWritesPolicy]
  * @property {"allow"|"ask"|"deny"} [terminalPolicy]
- * @property {{ stopAfterRepeatedFailure?: number,
- *   stagnation?: { maxFailedCallsSinceMutation?: number } }} [agent]
+ * @property {{ stopAfterRepeatedFailure?: number }} [agent]
  * @property {{ reasoning?: boolean, reasoningMaxBytes?: number }} [transcripts]
  */
 
@@ -86,9 +85,6 @@ export async function createEnvironment({ id, files = {}, profile = "alpha" }) {
     // inherited value here would silently pick another model.
     LOCALHARNESS_PROFILE: profile,
     LOCALHARNESS_API_KEY: SENTINEL_SECRET,
-    // The private consultant's key variable: a value that is no key. The
-    // scenario refuses every preview, and its base URL is a closed local port.
-    LH_CONTRACT_CONSULT_KEY: "contract-consult-key-not-real",
   };
 
   return {
@@ -130,12 +126,6 @@ export async function writeConfig(environment, profiles) {
     if (profile.agent?.stopAfterRepeatedFailure !== undefined) {
       lines.push(
         `      stopAfterRepeatedFailure: ${profile.agent.stopAfterRepeatedFailure}`,
-      );
-    }
-    if (profile.agent?.stagnation?.maxFailedCallsSinceMutation !== undefined) {
-      lines.push(
-        "      stagnation:",
-        `        maxFailedCallsSinceMutation: ${profile.agent.stagnation.maxFailedCallsSinceMutation}`,
       );
     }
     if (profile.transcripts?.reasoning !== undefined) {

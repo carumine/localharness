@@ -734,7 +734,6 @@ body.sidebar-collapsed .topbar-new { display: grid; }
 .tool-card .decision-card { border-width: 1px 0 0; border-radius: 0; }
 .decision-card strong { display: block; color: var(--warning); font-size: 13px; margin-bottom: 8px; }
 .decision-card pre { margin: 0 0 12px; color: var(--text-2); white-space: pre-wrap; font: 11.5px/1.55 var(--mono); max-height: 200px; overflow: auto; }
-.decision-card.consult-preview pre { max-height: 60vh; word-break: break-all; }
 .decision-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .decision-actions button, .primary-button, .secondary-button { border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); color: var(--text); padding: 8px 14px; font-size: 13px; font-weight: 600; }
 .decision-actions button:hover:not(:disabled), .secondary-button:hover { background: var(--surface-3); }

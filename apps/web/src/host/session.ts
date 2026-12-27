@@ -97,7 +97,6 @@ import {
   BackgroundProcessManager,
   connectLspServers,
   connectMcpServers,
-  formatConsultPreview,
   createChatStorage,
   resolveRecording,
   unlockKeyring,
@@ -1604,21 +1603,6 @@ export class WebSession {
       processManager: this.processManager,
       ...(this.memory.memory ? { memory: this.memory.memory } : {}),
       recording: () => this.writer.recording,
-      // The private consultant's preview: a correlated card with the exact
-      // bytes, approved once or refused; a cancelled turn refuses it.
-      consult: {
-        profile: this.profileName,
-        auditCodec: () => this.storage.codec("audit"),
-        approve: async (preview) => ({
-          approved: await this.decisions.requestConsult({
-            id: preview.id,
-            detail: formatConsultPreview(preview),
-            sha256: preview.sha256,
-            bytes: preview.bytes,
-          }),
-          surface: "web",
-        }),
-      },
       ...(this.mode === "workspace"
         ? {
             hostTools: this.mcpRuntime.adapters,

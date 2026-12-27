@@ -24,12 +24,10 @@ import {
   section,
 } from "./primitives.js";
 import { IMAGES_KEYS, buildImages } from "./images.js";
-import { CONSULT_KEYS, buildConsult } from "./consult.js";
 import {
   PRIVACY_KEYS,
   buildPrivacy,
   checkClientWebPolicy,
-  checkConsultPrivacy,
   privacyOf,
   workerAllowedForClient,
 } from "./privacy.js";
@@ -83,7 +81,6 @@ const ROOT_KEYS = [
   "images",
   "memory",
   "history",
-  "consult",
   "privacy",
   "delegate",
   "artifacts",
@@ -152,18 +149,11 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     section(cleanedRoot, "history", HISTORY_KEYS),
     cleanedRoot.history !== undefined,
   );
-  // Opened even when absent, like the services above.
-  const consult = buildConsult(
-    section(cleanedRoot, "consult", CONSULT_KEYS),
-    cleanedRoot.consult !== undefined,
-  );
-  // Opened even when absent: absence is `internal`, and the consultant is
-  // checked against it before the profile can load.
+  // Opened even when absent: absence is `internal`.
   const privacy = buildPrivacy(
     section(cleanedRoot, "privacy", PRIVACY_KEYS),
     cleanedRoot.privacy !== undefined,
   );
-  checkConsultPrivacy(consult, privacyOf({ ...(privacy ? { privacy } : {}) }));
   const delegate = buildDelegate(
     section(cleanedRoot, "delegate", DELEGATE_KEYS),
     cleanedRoot.delegate !== undefined,
@@ -226,7 +216,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     ...(images === undefined ? {} : { images }),
     ...(memory === undefined ? {} : { memory }),
     ...(history === undefined ? {} : { history }),
-    ...(consult === undefined ? {} : { consult }),
     ...(privacy === undefined ? {} : { privacy }),
     ...(delegate === undefined ? {} : { delegate }),
     ...(artifacts === undefined ? {} : { artifacts }),

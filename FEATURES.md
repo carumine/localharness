@@ -24,7 +24,7 @@ crash reporting.
 - [Session commands](#session-commands)
 - [Recording, encryption, memory, history](#recording-encryption-memory-history)
 - [Profiles for confidential code](#profiles-for-confidential-code)
-- [Consultation and delegation](#consultation-and-delegation)
+- [Delegation](#delegation)
 - [Artifacts](#artifacts)
 - [Artifacts hub](#artifacts-hub)
 - [Serving the web host to other devices](#serving-the-web-host-to-other-devices)
@@ -48,7 +48,7 @@ crash reporting.
 
 All three run against a local `llama-server` or any OpenAI-compatible endpoint;
 a profile with `model.provider: anthropic` runs against the Anthropic Messages
-API (used for workers and consultants). Every surface labels assistant
+API (used for workers). Every surface labels assistant
 replies as AI-generated. Where the hosts differ on purpose, the matrix in
 `packages/host/src/surface.ts` says so, and a test re-reads the source lines
 that prove each claim (`npm run check-surface`).
@@ -102,7 +102,7 @@ policies decide which are registered and which ask first.
 | Background processes | `start_process`, `read_process_output`, `await_process_output`, `stop_process` | Registered only with `tools.backgroundProcesses: true` |
 | Web | `web_search`, `web_fetch` | Always registered; `tools.webPolicy` decides; DuckDuckGo then Brave Search, the result names the engine; `web_fetch` returns Markdown in parts |
 | Memory | `memory_save`, `memory_search`, `memory_forget`, `codebase_search` | With `memory:`; `codebase_search` with `memory.codeIndex: true` |
-| Other hosts | `consult_expert`, `delegate_task` | See [Consultation and delegation](#consultation-and-delegation) |
+| Other hosts | `delegate_task` | See [Delegation](#delegation) |
 | Artifacts | `artifact_publish` | With `artifacts:`; see [Artifacts](#artifacts) |
 | MCP | servers from `mcp.servers.<name>` | stdio servers, `tools.mcpPolicy` |
 
@@ -183,28 +183,18 @@ opens a menu; an unknown `/word` is refused and never sent to the model;
 ## Profiles for confidential code
 
 - `tools.sensitiveFiles` guards credential and key files by name across file
-  tools, terminal readers and `search_text`; workers and consultants refuse
-  them whatever the setting.
+  tools, terminal readers and `search_text`; workers refuse them whatever the
+  setting.
 - `model.requireListedModel` stops every host unless the endpoint lists the
   configured model; `model.unreachableHint` says where to start the server.
-- `privacy:` declares a **data class** (`public`, `internal`, `client`),
-  blocked and allowed terms, and what happens on a finding (`block` or
-  `mask`); `clientRoots` names the folders that hold client code.
+- `privacy:` declares a **data class** (`public`, `internal`, `client`) and
+  `clientRoots` names the folders that hold client code. In `client`, web tools
+  require `webPolicy: ask` or `deny`, and delegation stays on the profile's own
+  endpoint.
 - A workspace policy can forbid recording in a client repository.
-- The scanner of the host runs on every request that leaves for a consultant
-  (see below).
 
-## Consultation and delegation
+## Delegation
 
-- **`consult_expert`**: the local model asks a stronger one. The consultant can
-  be a command (`consult.command`), another profile (`consult.profile`) or the
-  Claude Code extension in the editor (`consult.editor: claude-code`, with a
-  pre-filled prompt and a preview in VS Code, also when connected to a web host).
-- **Private consultation** (`consult.mode: abstract`): a fixed-form request
-  (`problem`, `constraints`, `alternatives`), a scanner for secrets and blocked
-  terms by motive, a preview of the exact bytes before they leave, one request
-  to the Messages API, and an append-only audit file (`~/.localharness/audit/consult.jsonl`,
-  mode 0600). Dossier consultants require `privacy.dataClass: public`.
 - **`delegate_task`**: workers on other profiles (`delegate:`), with call,
   generation and time ceilings, writes off unless `allowWrites`, and never SSH.
 

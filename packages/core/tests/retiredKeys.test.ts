@@ -2,12 +2,21 @@ import { describe, expect, it } from "vitest";
 import {
   ConfigError,
   RETIRED_KEYS,
+  resolveProfile,
   stripRetiredKeys,
   validateConfig,
 } from "../src/config.js";
 
 function profileWithRetiredKeys() {
   return {
+    consult: { old: "value" },
+    privacy: {
+      dataClass: "public",
+      clientRoots: ["~/clients"],
+      blockedTerms: { old: "value" },
+      allowedTerms: "old",
+      onFinding: { old: "value" },
+    },
     agent: {
       contextEpoch: "old",
       toolRouting: ["old"],
@@ -51,8 +60,23 @@ describe("retired configuration keys", () => {
     expect(config).not.toHaveProperty("browser");
     expect(config.tools).not.toHaveProperty("browserPolicy");
     expect(config).toEqual({
-      ...validateConfig({ agent: { maxIdenticalCalls: 7 } }),
+      ...validateConfig({
+        agent: { maxIdenticalCalls: 7 },
+        privacy: { dataClass: "public", clientRoots: ["~/clients"] },
+      }),
       retiredKeys: [...RETIRED_KEYS],
+    });
+  });
+
+  it("loads the same retired keys inside a named profile", () => {
+    const resolved = resolveProfile({ profiles: { default: profileWithRetiredKeys() } });
+
+    expect(resolved.name).toBe("default");
+    expect(resolved.config.retiredKeys).toEqual(RETIRED_KEYS);
+    expect(resolved.config).not.toHaveProperty("consult");
+    expect(resolved.config.privacy).toEqual({
+      dataClass: "public",
+      clientRoots: ["~/clients"],
     });
   });
 

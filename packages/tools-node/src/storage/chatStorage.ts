@@ -67,9 +67,8 @@ export interface ChatStorage {
   /** This workspace's chats, newest first. */
   list(workspaceRoot: string): Promise<ChatSummary[]>;
   /**
-   * A fresh codec for another append-only log of this storage (the audit of
-   * external consultations): encrypted when the chats are, and refusing to
-   * write when the store is locked.
+   * A fresh codec for another append-only log of this storage (the mirror
+   * copy): encrypted when the chats are, and refusing to write when locked.
    */
   codec(purpose: StoragePurpose): LineCodec;
 }

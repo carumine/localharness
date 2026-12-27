@@ -164,25 +164,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `POST /api/published` and `GET /a/…` on the web host, and `artifact_publish`
   unchanged for a profile with no `hub:`.
 
-- **Private consultation and data classes (`privacy:`, `consult.mode: abstract`).**
-  A profile has a data class: `public`, `internal` (default) or `client`.
-  Outside `public` the only consultant is the abstract one: the model fills a
-  fixed form (problem, constraints, alternatives, question — no context, no
-  paths, no diff), the host scans it (secrets, code, encoded blobs, workspace
-  identifiers and identity, `privacy.blockedTerms`, hosts, IPs, URLs, paths,
-  emails, personal identifiers) and blocks or masks it with placeholders that
-  are put back into the answer locally, the user approves the exact request
-  bytes and their SHA-256 in the terminal, the Web card or a VS Code tab, and
-  one Messages API request leaves through the official SDK with no tools, no
-  retry and a body that must hash to the approved value. Every consultation is
-  recorded before it is sent in `~/.localharness/audit/consult.jsonl`
-  (append-only, 0600, encrypted with the transcripts). `localharness run`
-  does not offer it. The key is named with `consult.apiKeyEnv`, never written,
-  and must be a name the child-environment filter withholds from commands.
-  In `client` the class also requires `tools.webPolicy: ask|deny` and keeps
-  `delegate_task` on the profile's own endpoint; `privacy.clientRoots` holds
-  every workspace inside the listed folders to those rules under any profile.
-  VS Code connected to a web host shows the preview too.
+- **Data classes (`privacy:`).** A profile has a data class: `public`,
+  `internal` (default) or `client`. In `client` the class requires
+  `tools.webPolicy: ask|deny` and keeps `delegate_task` on the profile's own
+  endpoint; `privacy.clientRoots` holds every workspace inside the listed
+  folders to those rules under any profile.
 
 - **Reasoning record (`transcripts.reasoning`).** Off by default. When a
   profile turns it on, each completed generation's `reasoning_content` is
@@ -272,8 +258,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SSE stream, same-origin JSON posts), reconnects and redraws from the snapshot,
   queues messages typed during a turn and returns a refused one to the message
   box. Only one `http`/`https` origin is ever contacted, redirects are refused,
-  and laptop-only features (Accept/Undo, local diffs and pickers, the editor
-  consultant, local transcript files) say they are off. Empty setting: nothing
+  and laptop-only features (Accept/Undo, local diffs and pickers, local
+  transcript files) say they are off. Empty setting: nothing
   changes.
 - **`localharness-web --auth-token-file <path>`: a shared token.** Off by
   default. With it every request, the page included, needs
@@ -292,28 +278,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts a read-only server in the host process that serves only those pages,
   the index and a listing, with a Content-Security-Policy that blocks every
   remote fetch. Without the section nothing changes.
-- **`consult_expert`: the local model can ask a stronger one for advice.** A
-  profile with a `consult:` section (`command`, optional `model`, `maxCalls`,
-  `timeoutMs`, `maxDiffChars`) offers a tool that hands a bounded dossier — the
-  question, the files the model names, the current diff with secret-looking
-  lines redacted and environment files excluded — to a consultant such as the
-  Claude Code CLI in print mode, which reads the workspace with read-only
-  tools. The answer is advice, not verification. Unlike the old Advisor, the
-  working model decides when to ask and the consultant sees the repository
-  itself. Without the section nothing changes.
 - **`delegate_task`: workers on other profiles.** A `delegate:` section
   (`profiles`, `maxCalls`, `maxGenerations`, `timeoutMs`, `allowWrites`) lets
   the model hand a sub-task to another profile of the configuration file,
   which runs a bounded agent loop in a fresh context with read-only tools and
-  reports back. Workers cannot delegate or consult in turn.
-- **`consult.profile`: a profile as consultant.** The consultant may be a
-  profile instead of a command; the dossier is the same and the answer is
-  still advice.
-- **`consult.editor: claude-code`: the Claude Code extension as consultant
-  (VS Code).** The dossier goes to `~/.localharness/consult/<id>/request.md`,
-  a Claude Code tab opens with the request prefilled (the user sends it), and
-  the advice comes back from `answer.md`. `session` continues an existing
-  Claude Code conversation.
+  reports back. Workers cannot delegate in turn.
 - **Memory: current state, imports, a snapshot index.** The memory stays
   local, one store per device. The session's index is a snapshot refreshed
   after every change and at each compaction; `memory import <dir>` loads Markdown memories with a front
@@ -327,8 +296,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Claude as a profile (`model.provider: anthropic`).** New package
   `@localharness/provider-anthropic` on the official SDK: history and tools
   translated, prefix cached, effort from `reasoningEffort`, raw blocks replayed
-  for preserved thinking. Used by workers and consultants; the hosts' chat
-  model remains on the OpenAI-compatible provider.
+  for preserved thinking. Used by workers; the hosts' chat model remains on
+  the OpenAI-compatible provider.
 - **The plan in a dropdown on the VS Code top bar.** The `Plan` button sits to
   the left of `Transcript`, appears when the model files its first plan and
   carries its progress (`Plan 3/7`). The dropdown under it lists the steps with
@@ -502,11 +471,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The web chat marks a compaction or a context handoff in the conversation, as
   VS Code and the CLI already did.
 - The last Italian words in the terminal and in the context meter are English.
-- **The dossier consultants need `privacy.dataClass: public`.** `consult.command`,
-  `consult.profile` and `consult.editor` send the diff and let the consultant
-  read the repository; a profile without `privacy:` is now `internal`, and such
-  a profile fails to load with a message naming both ways out (`mode: abstract`
-  or `dataClass: public`).
 - **A `deny` in the profile holds under every session mode.** `/permissions
   allow` or `ask` in the CLI, and the permission selector of the web host
   (which every remote device shares), loosen only what the profile asks
@@ -519,9 +483,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until the host restarted.
 - **CLI `/undo` is refused when file writes are denied**, by the profile or
   by `/permissions deny`, like the web host's Undo.
-- **Workers never get SSH.** The workers of `delegate_task` and of
-  `consult_expert` through a profile run with `sshPolicy: blocked`, whatever
-  their own profile, the delegating profile or the chat's `/ssh allow` say.
+- **Workers never get SSH.** The workers of `delegate_task` run with
+  `sshPolicy: blocked`, whatever their own profile, the delegating profile or
+  the chat's `/ssh allow` say.
   Before, a worker took `sshPolicy` from its own profile.
 - **VS Code previews a local Markdown artifact as escaped text**, like a
   remote one, instead of the editor's Markdown preview, which loads `https`
@@ -691,6 +655,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **Consultation is removed.** `consult_expert`, every `consult:` form
+  (command, profile, editor and abstract preview), and the consult-only text
+  scanner and vocabulary are gone. `consult`, `privacy.blockedTerms`,
+  `privacy.allowedTerms` and `privacy.onFinding` are reported through
+  `retiredKeys`; `privacy.dataClass` and `privacy.clientRoots` remain.
+  `delegate_task`, `tools.delegationPolicy`, conversation encryption and
+  migration remain. Existing on-disk consultation records are not deleted or
+  migrated.
 - **The integrated browser is removed.** The tool catalogue, host session lifecycle, configuration section and smoke tests are gone. A complete legacy `browser` section and `tools.browserPolicy` are ignored with a startup warning through `retiredKeys`; existing transcripts with retired browser calls still validate and replay as generic tool calls. `web_search`, `web_fetch`, artifacts and the web UI are unchanged.
 - **The desktop application is removed from the source tree and installers.** It is no longer built or installed. An application already installed on a machine is not uninstalled automatically; uninstall it through the operating system (for example, Windows Settings > Apps > Installed apps, or the application's uninstall command).
 - **Language-server model tools are removed.** The catalogue no longer offers LSP navigation, symbol or rename operations, and `tools.extendedCodeIntelligence` is retired. `LspBridge` now serves only automatic post-edit diagnostics; `lsp.servers`, server startup and `--lsp-doctor` remain. Old transcripts stay readable. No new rename execution or undo path is added: legacy rename undo is not available, and a change without saved snapshots is reported as not reversible.

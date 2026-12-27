@@ -22,7 +22,7 @@
  * on other machines from being readable as this machine's transcripts, or
  * replayable as them.
  */
-export type StoragePurpose = "transcript" | "run" | "audit" | "mirror";
+export type StoragePurpose = "transcript" | "run" | "mirror";
 
 export interface LineCodec {
   /**

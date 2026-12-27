@@ -75,7 +75,6 @@ import { parseRemoteDiffUri } from "../remote/remoteChanges.js";
 import { mirrorConfig, mirrorEnv, mirrorOrigin } from "../chat/mirrorSettings.js";
 import { createMirrorControl, type MirrorControl } from "../chat/mirrorControl.js";
 import { vsCodeMirrorControlUi } from "./mirrorControlUi.js";
-import { vsCodeConsultPreviewUi } from "../chat/consultPreviewEditor.js";
 
 /** The setting that turns the view into a client of a remote `localharness-web`. */
 export const REMOTE_URL_SETTING = "remote.url";
@@ -513,19 +512,6 @@ export class ChatViewProvider
           { modal: true, detail },
           "Keep the change",
         )) !== undefined,
-      // The host's private consultation: the same read-only tab and modal as a local one.
-      confirmConsult: async (preview) => {
-        const ui = vsCodeConsultPreviewUi();
-        try {
-          await ui.show(preview.id, preview.detail);
-          return await ui.ask(
-            `LocalHarness (${target.label}): send ${preview.bytes} bytes to Anthropic?`,
-            `The full request is open in the editor tab "consultation preview". SHA-256 ${preview.sha256}. Nothing else leaves.`,
-          );
-        } finally {
-          ui.forget?.(preview.id);
-        }
-      },
       // The host's changes: read-only documents of REMOTE_DIFF_SCHEME, served
       // by remoteDiffContent below, in VS Code's own diff editor.
       openDiff: async (left, right, title) => {

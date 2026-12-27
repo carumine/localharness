@@ -52,9 +52,6 @@ import {
   projectTranscriptEvent,
   type ProviderFailureObservation,
 } from "@localharness/host";
-import { claudeCodeConsultant } from "./claudeCodeConsultant.js";
-import { editorConsultApproval } from "./consultPreview.js";
-import { vsCodeConsultPreviewUi } from "./consultPreviewEditor.js";
 import { LlamaCppClient } from "@localharness/provider-llamacpp";
 import {
   createChatStorage,
@@ -1086,19 +1083,6 @@ export class ChatSession {
         hostTools: extraTools,
         ...(this.prompt.memory ? { memory: this.prompt.memory } : {}),
         recording: () => this.writer.recording,
-        // consult.editor: the Claude Code extension of this window answers.
-        editorConsultant: claudeCodeConsultant({
-          getExtension: (id) => vscode.extensions.getExtension(id),
-          getCommands: () => vscode.commands.getCommands(true),
-          executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
-          notify: (message) => void vscode.window.showInformationMessage(message),
-        }),
-        // consult.mode: abstract — the exact bytes in a read-only tab, then a modal.
-        consult: {
-          profile: this.profileName,
-          auditCodec: () => this.storage.codec("audit"),
-          approve: editorConsultApproval(vsCodeConsultPreviewUi()),
-        },
       });
     return withLiveSshPolicy(compose("blocked"), compose("allow"), () =>
       this.sshAdmitted(),

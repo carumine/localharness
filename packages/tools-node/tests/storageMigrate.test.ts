@@ -117,7 +117,8 @@ describe("storage migrate", () => {
       ...(await readdir(root)),
     ].filter((name) => name.endsWith(".plain") || name === "memory.db" || name.endsWith("-wal") || name.endsWith("-shm"));
     expect(leftovers).toEqual([]);
-    expect(existsSync(join(root, "consult", "20261101-120000-abcd"))).toBe(false);
+    expect(existsSync(join(root, "consult", "20261101-120000-abcd"))).toBe(true);
+    expect(await readFile(join(root, "consult", "20261101-120000-abcd", "request.md"), "utf8")).toBe("dossier");
     expect(await snapshot(root, keys)).toEqual(before);
   });
 

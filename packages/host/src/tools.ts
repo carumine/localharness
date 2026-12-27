@@ -20,19 +20,13 @@ import {
   privacyForWorkspace,
   toolResultCapBytes,
   type LocalHarnessConfig,
-  type PrivacyConfig,
 } from "@localharness/core";
-import { createConsultTransport } from "@localharness/provider-anthropic";
 import type { ToolAdapter } from "@localharness/protocol";
-import { consultProfileTool, type ConsultProfileToolOptions } from "./consultProfile.js";
 import { delegateTaskTool, type DelegateToolOptions } from "./delegate.js";
 import {
   artifactsDirectory,
   autoCommitAppliesTo,
-  consultExpertTool,
   createArtifactTools,
-  createConsultAudit,
-  isSensitiveEnvironmentName,
   createBackgroundProcessTools,
   createDefaultTools,
   createMemoryTools,
@@ -42,13 +36,7 @@ import {
   resolveShell,
   runCommandTool,
   withVerifiedMutationCommit,
-  privateConsultTool,
   type BackgroundProcessManager,
-  type ConsultApprovalFn,
-  type ConsultTransport,
-  type EditorConsultant,
-  type LineCodec,
-  type PrivateConsultOptions,
   type SessionMemory,
 } from "@localharness/tools-node";
 import { createArtifactHubTarget } from "./artifacts.js";
@@ -90,38 +78,12 @@ export interface HostToolComposition {
   memory?: SessionMemory;
   /**
    * Whether the active chat is being recorded. When it is not, memory_save and
-   * memory_forget are refused and an editor consultation leaves no folder.
-   * Absent means recorded, as before recording could be turned off.
+   * memory_forget are refused. Absent means recorded, as before recording could
+   * be turned off.
    */
   recording?: () => boolean;
-  /** Test hooks for the worker-backed tools (delegate_task, profile consultant). */
-  workers?: DelegateToolOptions & ConsultProfileToolOptions;
-  /**
-   * The VS Code host's bridge to the Claude Code extension, for
-   * `consult.editor`. The other hosts have none, and a profile asking for an
-   * editor consultant gets no consult_expert tool there.
-   */
-  editorConsultant?: EditorConsultant;
-  /**
-   * The private consultant (`consult.mode: abstract`). `approve` is the
-   * host's preview of the exact bytes: without it the abstract consult_expert
-   * is not offered at all (a headless run has no one to ask). The audit log
-   * is written through `auditCodec`, the storage's codec, so it is encrypted
-   * when the chats are. The rest are seams for tests.
-   */
-  consult?: HostConsultSeams;
-}
-
-export interface HostConsultSeams {
-  approve?: ConsultApprovalFn;
-  auditCodec?: () => LineCodec;
-  auditPath?: string;
-  /** The active profile's name, for the preview and the audit. */
-  profile?: string;
-  /** Where `consult.apiKeyEnv` is read; default process.env. */
-  env?: NodeJS.ProcessEnv;
-  transport?: ConsultTransport;
-  vocabulary?: PrivateConsultOptions["vocabulary"];
+  /** Test hooks for the worker-backed delegate_task tool. */
+  workers?: DelegateToolOptions;
 }
 
 /**
@@ -185,8 +147,6 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
     ...(config.tools.webPolicy === "deny" || (client && (config.tools.webPolicy ?? "allow") === "allow")
       ? []
       : createWebTools(config.web)),
-    // Only when the profile names a consultant: a paid, remote second opinion.
-    ...consultTools(input, privacy),
     // Only when the profile names workers: delegation to other profiles.
     ...(config.delegate
       ? [
@@ -217,74 +177,6 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
       ? withVerifiedMutationCommit(tool, workspaceRoot, commitNoticeMemory)
       : tool,
   );
-}
-
-/**
- * The consultant a profile may have, under its privacy class.
- *
- * `mode: abstract` is the private consultant: offered only where a person can
- * approve the preview. The dossier consultants — the CLI (consult.command),
- * another profile (consult.profile), the Claude Code extension of this editor
- * (consult.editor, VS Code only) — only under `privacy.dataClass: public`; the
- * configuration already refuses them elsewhere, and the composition refuses
- * them again rather than trust that every caller validated.
- */
-function consultTools(input: HostToolComposition, privacy: PrivacyConfig & { forcedByRoot: boolean }): ToolAdapter[] {
-  const { workspaceRoot, config } = input;
-  const consult = config.consult;
-  if (!consult) return [];
-  if (consult.mode === "abstract") {
-    const seams = input.consult ?? {};
-    if (!seams.approve || !consult.apiKeyEnv) return [];
-    // A client workspace reached through privacy.clientRoots needs the same
-    // declared retention a client profile needs to load.
-    if (privacy.forcedByRoot && consult.retention === undefined) return [];
-    // Read when the catalogue is composed, like the model's key: a host
-    // reads its environment at start, not at every call.
-    // The key's variable must be one the child-environment filter withholds
-    // from run_command and every other process the model starts.
-    const visible = !isSensitiveEnvironmentName(consult.apiKeyEnv);
-    const value = visible ? undefined : (seams.env ?? process.env)[consult.apiKeyEnv];
-    const apiKey = () => (value === undefined || value === "" ? undefined : value);
-    return [
-      privateConsultTool(workspaceRoot, consult, {
-        privacy: {
-          dataClass: privacy.dataClass,
-          blockedTerms: privacy.blockedTerms,
-          allowedTerms: privacy.allowedTerms,
-          onFinding: privacy.onFinding,
-        },
-        approve: seams.approve,
-        transport:
-          seams.transport ??
-          createConsultTransport({ apiKey, ...(consult.baseUrl ? { baseUrl: consult.baseUrl } : {}) }),
-        audit: createConsultAudit({
-          ...(seams.auditPath ? { path: seams.auditPath } : {}),
-          ...(seams.auditCodec ? { codec: seams.auditCodec } : {}),
-        }),
-        hasKey: () => apiKey() !== undefined,
-        ...(visible
-          ? {
-              keyNameProblem:
-                `consult.apiKeyEnv "${consult.apiKeyEnv}" would be visible to the model's commands: use a name containing KEY, SECRET, TOKEN or PASSWORD (for example ANTHROPIC_API_KEY)`,
-            }
-          : {}),
-        ...(seams.profile ? { profile: seams.profile } : {}),
-        ...(input.recording ? { recording: input.recording } : {}),
-        ...(seams.vocabulary ? { vocabulary: seams.vocabulary } : {}),
-      }),
-    ];
-  }
-  if (privacy.dataClass !== "public") return [];
-  if (consult.editor && !input.editorConsultant) return [];
-  return [
-    consult.profile
-      ? consultProfileTool(workspaceRoot, { ...consult, profile: consult.profile }, { ...input.workers, parentTools: config.tools })
-      : consultExpertTool(workspaceRoot, consult, {
-          ...(input.editorConsultant ? { editor: input.editorConsultant } : {}),
-          ...(input.recording ? { keepExchange: input.recording } : {}),
-        }),
-  ];
 }
 
 /** Where the artifacts server listens when a profile names no address. */

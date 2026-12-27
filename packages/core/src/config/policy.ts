@@ -48,11 +48,10 @@ export function policyFromConfig(tools: ToolsConfig, context: DestructiveContext
       }
       return ruling(tools.mcpPolicy, "mcpPolicy");
     }
-    // Delegation and consultation hand work and workspace content to another
-    // model (a sub-agent, an external consultant). Their own policy, "ask" by
-    // default, ruled before the network category they also belong to: with
-    // every other policy at "deny" they used to be allowed.
-    if (request.name === "delegate_task" || request.name === "consult_expert") {
+    // Delegation hands work and workspace content to another model. Its own
+    // policy, "ask" by default, is ruled before the network category: with
+    // every other policy at "deny" delegation used to be allowed.
+    if (request.name === "delegate_task") {
       return ruling(tools.delegationPolicy, "delegationPolicy");
     }
     // The web tools are admitted without asking by default: they change

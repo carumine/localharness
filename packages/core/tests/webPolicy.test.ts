@@ -45,8 +45,7 @@ describe("tools.webPolicy", () => {
     });
   });
 
-  it("leaves delegation and consultation to their own policy", async () => {
-    expect((await rule({ webPolicy: "allow", delegationPolicy: "deny" }, "consult_expert")).ruling).toBe("denied");
+  it("leaves delegation to its own policy", async () => {
     expect((await rule({ webPolicy: "deny", delegationPolicy: "allow" }, "delegate_task")).ruling).toBe("allowed");
   });
 

@@ -131,7 +131,6 @@ import {
   describeRecovery,
   recoverJournals,
   endpointLocation,
-  formatConsultPreview,
   loadGlobalConfigCatalog,
   modelApiKey,
   loadProjectInstructions,
@@ -751,21 +750,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       commitNoticeMemory,
       ...(memory.memory ? { memory: memory.memory } : {}),
       recording: () => writer.recording,
-      // The private consultant's preview: the exact bytes, printed in full,
-      // approved only by typing "send". No session mode skips it.
-      consult: {
-        profile: profileName,
-        auditCodec: () => storage.codec("audit"),
-        approve: async (preview) => {
-          activity.stop();
-          stdout.write(`\n${statusLine("warning", "external consultation · preview of the exact request", stdout)}`);
-          stdout.write(`${formatConsultPreview(preview)}\n`);
-          const answer = await lineInput.read(
-            `${paint("Confirm ›", "yellow", stdout)} send these ${preview.bytes} bytes (SHA-256 ${preview.sha256.slice(0, 16)}…) to Anthropic? type "send" to approve: `,
-          );
-          return { approved: answer?.trim().toLowerCase() === "send", surface: "cli" };
-        },
-      },
     });
     const tools = primaryTools;
     return new TurnOrchestrator({

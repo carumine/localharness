@@ -162,8 +162,8 @@ being clickjacked, so it stays. Instead:
 
 What only makes sense on the laptop is switched off in remote mode with a
 message, not left broken: the file pickers and `@` mentions of the laptop's
-workspace, the Claude Code consultant of this editor window, the local
-transcript and RunEventV1 files. The web host runs one turn at a time and
+workspace and the local transcript and RunEventV1 files. The web host runs one
+turn at a time and
 answers a second message with 409; the extension queues messages typed while
 a turn is running (as in local mode) and, if another device wins the race,
 puts the message back in the composer and says why.

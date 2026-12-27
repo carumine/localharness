@@ -45,8 +45,7 @@ export interface RemoteSnapshot {
 
 export type RemoteDecision =
   | { id: string; kind: "tool"; callId: string; tool: string; detail: string }
-  | { id: string; kind: "warning"; warningId?: string; detail: string }
-  | { id: string; kind: "consult"; detail: string; sha256?: string; bytes?: number };
+  | { id: string; kind: "warning"; warningId?: string; detail: string };
 
 export interface Translation {
   /** Messages for the webview, in order. */
@@ -57,8 +56,6 @@ export interface Translation {
   bootstrap?: boolean;
   /** A post-turn warning to put to the user; it has no tool card to hang on. */
   warning?: { id: string; detail: string };
-  /** The preview of a private consultation on the host: shown in a tab, approved in a modal. */
-  consult?: { id: string; detail: string; sha256: string; bytes: number };
 }
 
 /** Messages whose shape is the same on both hosts. */
@@ -213,17 +210,6 @@ export function translateHostMessage(message: unknown, label: string): Translati
       if (!isRecord(decision) || typeof decision.id !== "string") return { webview: [] };
       if (decision.kind === "warning") {
         return { webview: [], warning: { id: decision.id, detail: String(decision.detail ?? "") } };
-      }
-      if (decision.kind === "consult") {
-        return {
-          webview: [],
-          consult: {
-            id: decision.id,
-            detail: String(decision.detail ?? ""),
-            sha256: String(decision.sha256 ?? ""),
-            bytes: Number(decision.bytes ?? 0),
-          },
-        };
       }
       const card = approvalRequested(decision);
       return { webview: card ? [card] : [] };

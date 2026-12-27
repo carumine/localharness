@@ -202,24 +202,6 @@ describe("tool cards and live output", () => {
     expect(card.isConnected).toBe(false);
   });
 
-  it("shows a consultation preview in full, with send-once and no consent for the chat", async () => {
-    const fake = stubHost({ "POST /api/decisions/p1": { body: { resolved: true } } });
-    const detail = `Recipient: Anthropic\n${"x".repeat(5_000)}\nEND-OF-BODY`;
-    host.handleHostMessage({
-      type: "decision_requested",
-      decision: { id: "p1", kind: "consult", detail, sha256: "ab".repeat(32), bytes: 5_123 },
-    });
-    const card = dom.log.querySelector(".decision-card.consult-preview")!;
-    expect(card.querySelector("strong")!.textContent).toContain("ab".repeat(32));
-    expect(card.querySelector("strong")!.textContent).toContain("5123");
-    // Nothing shortened: the whole preview is in the card.
-    expect(card.querySelector("pre")!.textContent).toBe(detail);
-    const buttons = [...card.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons).toHaveLength(2);
-    buttons[1]!.click();
-    await settle();
-    expect(fake.calls.at(-1)).toMatchObject({ method: "POST", path: "/api/decisions/p1", body: { decision: "allow_once" } });
-  });
 });
 
 describe("compaction and handoff", () => {

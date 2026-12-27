@@ -141,27 +141,6 @@ export {
   type WebSearchToolOptions,
 } from "./web/tools.js";
 export {
-  consultDiff,
-  consultExpertTool,
-  consultPrompt,
-  redactSecrets,
-  type ConsultRunner,
-  type ConsultRunResult,
-  type ConsultToolOptions,
-} from "./consult/tool.js";
-export { type EditorConsultant, type EditorConsultRequest } from "./consult/editor.js";
-export {
-  formatConsultPreview,
-  privateConsultTool,
-  type ConsultApproval,
-  type ConsultApprovalFn,
-  type ConsultPreview,
-  type ConsultTransport,
-  type PrivateConsultOptions,
-} from "./consult/private.js";
-export { createConsultAudit, type ConsultAudit, type ConsultAuditRecord } from "./consult/audit.js";
-export type { WorkspaceVocabulary } from "./consult/workspaceVocabulary.js";
-export {
   createMemoryTools,
   memoryDatabasePath,
   MemoryUnavailableError,

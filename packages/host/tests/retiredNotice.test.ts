@@ -27,12 +27,12 @@ describe("retiredKeysNotice", () => {
     );
   });
 
-  it("reports all eleven retired keys in one sentence", () => {
+  it("reports all retired keys in one sentence", () => {
     const config = { ...validateConfig({}), retiredKeys: [...RETIRED_KEYS] };
     const notice = retiredKeysNotice(config);
 
     expect(notice).toBe(
-      `Configuration: 11 settings are no longer needed and are ignored (${RETIRED_KEYS.join(", ")}); you can delete them.`,
+      `Configuration: ${RETIRED_KEYS.length} settings are no longer needed and are ignored (${RETIRED_KEYS.join(", ")}); you can delete them.`,
     );
     expect(notice).not.toContain("\n");
     expect(notice?.match(/\.(?=\s|$)/g)).toHaveLength(1);

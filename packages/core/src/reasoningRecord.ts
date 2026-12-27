@@ -7,9 +7,9 @@
  * 1. Masking. The reasoning is free text a model wrote after reading files and
  *    command output, so it can quote whatever those held. The rules are the
  *    ones LocalHarness already applies before text leaves its hands: the
- *    credential assignments and URL credentials of the support report, the
- *    keywords of the consultant's diff filter, private-key blocks, bearer
- *    headers, the well-known token shapes, plus the values of the host's own
+ *    credential assignments and URL credentials of the support report,
+ *    private-key blocks, bearer headers, the well-known token shapes below,
+ *    plus the values of the host's own
  *    credential-named environment variables. Masking comes first so that a cut
  *    can never leave half of a secret the patterns no longer recognize.
  * 2. Bounding. One generation of a local model can reason for tens of
@@ -63,8 +63,8 @@ const AUTH_SCHEME = /\b(Bearer|Basic|Token)(\s+)([A-Za-z0-9._~+/=-]{8,})/gu;
 
 /**
  * Credential-named keys followed by `:` or `=` and a value: `password: x`,
- * `DB_PASSWORD=x`, `"apiKey": "x"`. The keyword list is the consultant's diff
- * filter's; the value forms are the support report's.
+ * `DB_PASSWORD=x`, `"apiKey": "x"`. The value forms are shared with the
+ * support report.
  */
 const ASSIGNMENT =
   /((?:[A-Za-z0-9_.-]*?)(?:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|pwd|private[_-]?key|credentials?|authorization)[A-Za-z0-9_-]*["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|`[^`\n]*`|[^\s,;}\])]+)/giu;

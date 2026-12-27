@@ -114,7 +114,7 @@ profiles:
 ```
 
 Unknown keys are refused at startup. Everything else — remote endpoints and API keys, voice,
-images, memory, consultants — is optional: see
+images, memory — is optional: see
 [Configuration in depth](#configuration-in-depth) and the
 [configuration reference](#configuration-reference).
 
@@ -218,8 +218,8 @@ Every surface has its own help: `localharness --help`,
 The quick start needs at most the minimal file above. This section explains
 the rest, profile by profile; every key is listed in the
 [configuration reference](#configuration-reference). A fuller example — a
-microphone, read-aloud answers, an image service, a consultant and a worker,
-each optional and each pointing at a server you run yourself:
+microphone, read-aloud answers, an image service and a worker, each optional
+and each pointing at a server you run yourself:
 
 ```yaml
 defaultProfile: local
@@ -232,7 +232,7 @@ profiles:
     tools:
       fileWritesPolicy: ask
       terminalPolicy: ask
-      delegationPolicy: ask    # consult_expert and delegate_task
+      delegationPolicy: ask    # delegate_task
       webPolicy: allow         # web_search and web_fetch: ask | allow | deny
       sensitiveFiles: allow    # .env, settings.xml, keys: ask | allow | deny
     transcripts:
@@ -248,10 +248,7 @@ profiles:
     images:                    # sd-server: an image mode in the browser composer
       apiBase: http://127.0.0.1:8085
     privacy:
-      dataClass: public        # personal workspace: the dossier consultant is allowed
-    consult:
-      command: claude          # the Claude Code CLI; or profile: <name>; or mode: abstract (see below)
-      model: claude-opus-5-5
+      dataClass: public        # personal workspace
     delegate:
       profiles: [worker]       # profiles of this file that delegate_task may use
     web:
@@ -289,8 +286,7 @@ or an employer's code needs closed:
   `head`, `tail`, `grep`, `Get-Content`, `cp`, ...) and by `< file`;
   `search_text` across a directory skips such files. A guard on names, not a
   sandbox: a script can still open a file, and `terminalPolicy: ask` is what
-  catches that. Workers and consultants refuse these files whatever the
-  setting.
+  catches that. Workers refuse these files whatever the setting.
 - `model.requireListedModel: true`: the endpoint's `/models` must list
   `model.model`. If it lists another model, or none, the CLI stops at startup,
   VS Code and the Web UI say so, and every host refuses to send a request — the
@@ -385,124 +381,25 @@ in the file itself (IPTC `DigitalSourceType` in XMP, plus a text `Comment`); see
 Each model and voice you point a profile at comes with its own licence; check
 it before any commercial use.
 
-The `consult:` section gives the model a **consultant**: a stronger model it
-may ask for advice on architecture, design, or a problem it has failed to fix
-several times, through the `consult_expert` tool. The consultant is a command
-run in print mode inside the workspace — the Claude Code CLI (`claude -p`) with
-read-only tools (`Read`, `Grep`, `Glob`), so it opens the files it needs and
-cannot change any. The host, not the model, decides what leaves the machine:
-the model's question, the files it names and context it adds, plus the current
-`git diff` (`maxDiffChars`, default 30000; 0 leaves it out) with secret-looking
-lines redacted and environment and key files excluded. The answer comes back
-labelled as another model's opinion: the tool's verification says only that a
-consultation completed, and the change still has to pass the tools and the
-tests. `maxCalls` (default 3) bounds consultations per session and `timeoutMs`
-(default 600000) one consultation. `consult_expert` and `delegate_task` are
-admitted by their own policy, `tools.delegationPolicy` (`ask` by default, also
-`allow` or `deny`): they hand workspace content to another model, so they are not
-waved through like a web search. A remote provider (`model.provider: anthropic`)
-must name its key variable in `model.apiKeyEnv`. A profile without the section has no
-consultant, and the host never picks one: `command` is required. These dossier
-consultants need `privacy.dataClass: public`; elsewhere only the private
-consultant below is allowed.
+#### Data classes
 
-The consultant can also be a **profile of this file** instead of a command
-(`consult: { profile: claude-opus }`): the same dossier goes to that profile's
-model, which reads the workspace through a bounded read-only worker loop. That
-is how a remote OpenAI-compatible model, or Claude through `model.provider:
-anthropic`, consults without the CLI installed.
-
-In VS Code the consultant can be the **Claude Code extension of the same
-window** (`consult: { editor: claude-code }`, optionally `session: <uuid>` to
-continue a conversation that already knows the project). The dossier is
-written to `~/.localharness/consult/<id>/request.md`; a Claude Code tab opens
-with a short request **prefilled, not sent**: the user reads it and presses
-Enter, Claude Code reads the dossier and the repository with its own tools and
-writes its advice to `answer.md`, which the tool waits for (default 30 min,
-cancelled with the turn). No API key and no extra process; the other hosts do
-not offer the tool for such a profile.
-
-#### Private consultation (`consult.mode: abstract`) and data classes
-
-The consultants above hand Claude the diff and let it read the repository.
-That is fine for a personal workspace and wrong for a client's code, so a
-profile now has a **data class**, `privacy.dataClass`:
-
-| class | what may leave in a consultation |
-| --- | --- |
-| `public` | the dossier consultants above (`command`, `profile`, `editor`): question, context, file names, diff, repository |
-| `internal` (default, also when `privacy:` is absent) | only an abstract question, after the scanner and the preview |
-| `client` | as `internal`; findings block instead of being masked, and `consult.retention` is required. A profile with a dossier consultant does not load |
-
-In `client` the class also holds the web tools (`tools.webPolicy` must be `ask`
-or `deny`) and delegation (`delegate_task` only to workers on the profile's own
-endpoint, never `provider: anthropic`); a profile that breaks either rule does
-not load. `privacy.clientRoots` lists folders of client code: declared in any
-profile, it applies to every profile, and a workspace inside one of those
-folders is held to the `client` rules whatever profile opens it (no dossier
-consultant, no web tools without asking, workers only on the same endpoint).
-The class does not govern MCP servers or the profile's own model endpoint.
-
-Outside `public` the only consultant is `consult.mode: abstract`:
+`privacy.dataClass` (`public`, `internal` by default, `client`) controls the
+web tools and delegation. In `client`, `tools.webPolicy` must be `ask` or
+`deny`, and `delegate_task` may name only workers on the profile's own endpoint
+(never `provider: anthropic`); a profile that breaks either rule does not load.
+`privacy.clientRoots` lists folders of client code: declared in any profile, it
+applies to every profile, and a workspace inside one of those folders is held to
+the `client` rules whatever profile opens it (no web tools without asking,
+workers only on the same endpoint). The class does not govern MCP servers or the
+profile's own model endpoint.
 
 ```yaml
 privacy:
   dataClass: client
-  blockedTerms: [Acme, Project Nebula]   # names that must never leave
-  allowedTerms: [Kubernetes]             # public words the scanner must not report
-  onFinding: block                       # or mask; client defaults to block, the others to mask
   clientRoots: [~/clients]               # folders held to the client rules under every profile
 tools:
   webPolicy: ask                         # required in client: ask or deny
-consult:
-  mode: abstract
-  model: claude-opus-5-5                 # Claude only (claude-fable-5-2 for Fable)
-  apiKeyEnv: ANTHROPIC_API_KEY           # the variable's NAME (with KEY, TOKEN or SECRET in it, so commands never see it)
-  retention: "30 days, commercial API organization"   # shown in every preview
 ```
-
-- **Fixed form.** The tool takes `problem`, `constraints`, `alternatives`,
-  `question` and nothing else: no `context`, no `paths`, no diff.
-- **Scanner of the host,** on every request, by motive: secrets (the motives of
-  the transcript reasoning record and of the release scanner), code, encoded
-  blobs (base64 or hex that decodes to text), the workspace's identifiers
-  (names of files and folders, reported when they carry a non-generic word, in
-  any case, spelled apart, with accents or an English inflection — and the
-  private word of a compound on its own), the workspace's identity (organisation of the
-  reverse-domain packages, `pom.xml` coordinates, `package.json` name, git
-  remotes and authors), `privacy.blockedTerms`, hosts, IP addresses, URLs,
-  paths, email addresses, Italian tax codes and IBANs. A secret, code or a blob
-  always blocks. The rest blocks or is **masked** with placeholders
-  (`<IDENT_1>`, `<HOST_1>`) whose table stays on this machine and puts the
-  names back into the answer. A blocked question goes back to the model with
-  the reasons, at most twice in a row.
-- **Preview, always.** The user sees the exact request body, its size and
-  SHA-256, the recipient and the declared retention, and approves it in the
-  terminal (by typing `send`), in a Web card (send once or not at all) or in a
-  read-only VS Code tab followed by a modal (also when VS Code is connected to
-  a web host). No session mode and no `allow`
-  skips it; `localharness run`, which has no one to ask, does not offer the
-  tool.
-- **One request.** The approved bytes go to the Messages API through the
-  official SDK — no tools, no directory, no retry, no redirect, no platform
-  headers — and a
-  body whose SHA-256 is not the approved one is refused before it leaves.
-- **Audit.** `~/.localharness/audit/consult.jsonl`, append-only, 0600,
-  encrypted like the transcripts when `storage.encryption` is required: a record
-  before the request (time, profile, class, recipient, SHA-256, size, scanner
-  outcome by category, surface) and one after it (outcome, SHA-256 of the
-  answer, usage). The text itself only when the chat is recorded. If the record
-  cannot be written, nothing is sent.
-
-What it does **not** do: the scanner sees strings, not meaning. A question can
-still describe a client's business logic in plain words, and a private word the
-scanner does not know (a single word that is not a file name, an organisation
-or a blocked term) passes. The preview, read by the user, is the last check.
-For a `client` profile use a **commercial API key** (an organization of the
-Claude API, with its retention and data terms), not a personal subscription;
-check the provider-side retention of that organization yourself and write it in
-`consult.retention`. If the client's contract forbids any third-party AI, give
-that profile no `consult:` at all.
 
 The `artifacts:` section lets the model **publish an artifact** — an HTML
 page, a Markdown document or an SVG diagram — that the user opens next to the
@@ -515,7 +412,7 @@ same local model in a fresh context for a long reading — and gets a report
 back. The worker runs its own agent loop with its profile's tools filtered to
 read-only (`allowWrites: true` lets the parent ask for the editing tools and the
 terminal), its own policy, `maxGenerations` (default 24) and `timeoutMs`
-(default 20 min); it can neither delegate nor consult in turn, and it never
+(default 20 min); it cannot delegate in turn, and it never
 runs SSH, SCP or SFTP: a worker's `sshPolicy` is always `blocked`, whatever its
 own profile, the delegating one or `/ssh allow` say. `profiles` names
 the workers allowed and `maxCalls` (default 4) bounds delegations per session.
@@ -528,7 +425,7 @@ apiKeyEnv: ANTHROPIC_API_KEY }`. The official SDK is used; the system prompt
 and the tool list carry a cache breakpoint, `reasoningEffort` becomes the
 effort level, thinking stays adaptive, and the raw response blocks are replayed
 unchanged on the next request as preserved thinking requires. Today such a
-profile serves as a worker or a consultant; the chat model of the hosts still
+profile serves as a worker; the chat model of the hosts still
 goes through the OpenAI-compatible provider.
 
 The memory stays on the machine LocalHarness runs on: each device keeps its
@@ -581,9 +478,9 @@ the **SSH** selector in the VS Code composer, `POST /api/ssh` on the browser
 surface. `/ssh allow` admits SSH even when the profile says `blocked`: that is
 deliberate, and it holds for that chat only. A session switch never persists to
 the configuration, and admission is command filtering only, not a network
-boundary (see [SECURITY.md](SECURITY.md)). Workers and consultants run by
-`delegate_task` and `consult_expert` never get SSH, whatever their profile, the
-delegating profile or the chat's SSH mode say.
+boundary (see [SECURITY.md](SECURITY.md)). Workers run by `delegate_task` never
+get SSH, whatever their profile, the delegating profile or the chat's SSH mode
+say.
 
 ### API keys and environment variables
 
@@ -856,9 +753,8 @@ link drops and redraws the chat from the host's snapshot. Limits:
   commands have no card, and a change to a binary (non-UTF-8) file is listed
   without diff or Undo. A host too old for this answers with a message.
 - **Laptop features are off**, each with a message: the file pickers and `@`
-  mentions of the laptop's workspace, the Claude Code consultant of the editor,
-  and the local transcript and RunEventV1 files (they are on the host, under
-  `~/.localharness/`).
+  mentions of the laptop's workspace and the local transcript and RunEventV1
+  files (they are on the host, under `~/.localharness/`).
 - The host serves its private artifact area, not a project: file and process
   tools stay confined there, as for the browser.
 - The permission selector has the host's four modes — **Profile**, **Ask**,
@@ -1269,7 +1165,7 @@ works and examples. The answer is shown to you only.
 The CLI also accepts `/?`, `/profiles`, `/chats`, `/permission`,
 `/diagnostic` and `/quit`.
 
-- **Permission modes:** a `deny` written in the profile holds under every mode, `allow` and `ask` loosen only what the profile asks about, and `webPolicy` and `sensitiveFiles` never change. Modes, SSH included, last for one chat on one profile: `/new`, a reopened chat and a profile switch go back to the profile, on every device connected to a web host. `/ssh allow` admits SSH even when the profile's `sshPolicy` is `blocked`. Workers of `delegate_task` and `consult_expert` never run SSH, whatever any profile or mode says.
+- **Permission modes:** a `deny` written in the profile holds under every mode, `allow` and `ask` loosen only what the profile asks about, and `webPolicy` and `sensitiveFiles` never change. Modes, SSH included, last for one chat on one profile: `/new`, a reopened chat and a profile switch go back to the profile, on every device connected to a web host. `/ssh allow` admits SSH even when the profile's `sshPolicy` is `blocked`. Workers of `delegate_task` never run SSH, whatever any profile or mode says.
 - **`/` menu:** in VS Code, typing `/` in an empty box opens a menu of the accepted commands. ↑/↓ move, Tab completes, Enter sends a complete command, Escape closes.
 - **Unknown commands:** a box that starts with an unknown `/word` is refused with the list, never sent to the model; for a command of another surface it says `/help <name>`.
 - **Escape:** `//text` sends `/text` as an ordinary message. A path such as `/home/user/app.ts is broken` is a message already.
@@ -1635,7 +1531,7 @@ A profile accepts the sections below.
 |---|---|---|
 | `apiBase` | `http://127.0.0.1:8080/v1` | OpenAI-compatible endpoint |
 | `model` | — | Model name sent in requests |
-| `provider` | OpenAI-compatible | `anthropic` for the Messages API (workers and consultants) |
+| `provider` | OpenAI-compatible | `anthropic` for the Messages API (workers) |
 | `apiKeyEnv` | — | Variable holding the key; `apiKey` inline is accepted but discouraged |
 | `maxOutputTokens` | 8192 | Output cap per generation |
 | `contextSize` | from `/props` | Declared window; the smaller of declared and reported wins |
@@ -1655,7 +1551,7 @@ A profile accepts the sections below.
 | `destructiveCommandPatterns` | none | more command text treated as destructive (`kubectl delete`) |
 | `mcpPolicy` | `ask` | `ask` · `allow` · `deny` |
 | `mcpReadOnlyPolicy` | follows `mcpPolicy` | MCP tools whose server declares `readOnlyHint`; VS Code's Allow sets it to `allow` |
-| `delegationPolicy` | `ask` | `consult_expert` and `delegate_task` |
+| `delegationPolicy` | `ask` | `delegate_task` |
 | `webPolicy` | `allow` | `web_search` and `web_fetch` |
 | `sensitiveFiles` | `allow` | credential and key files |
 | `sshPolicy` | `blocked` | `blocked` · `allow` |
@@ -1676,7 +1572,7 @@ A profile accepts the sections below.
 | `selfCorrection` | on | `enabled`, `settleMs` (500), `maxAttempts` (2, max 10), `maxDiagnostics` (20, max 100): LSP check after each change |
 | `turnCost` | warn 150,000 | `warnTokens`, `stopTokens` (0 = no stop) |
 
-When present, the nine retired settings listed in `CHANGELOG.md` are ignored with a startup warning and can be deleted.
+When present, the retired settings listed in `CHANGELOG.md` are ignored with a startup warning and can be deleted.
 
 **Other sections**
 
@@ -1693,8 +1589,7 @@ When present, the nine retired settings listed in `CHANGELOG.md` are ignored wit
 | `transcription` | `apiBase`, `language`, `timeoutMs`, `maxSeconds` | absent = no microphone · 60 s · 120 s |
 | `speech` | `apiBase`, `voice`, `timeoutMs`, `maxChars`, `autoplay` | absent = device voices · 20 s · 1500 · `voice` |
 | `images` | `apiBase`, `timeoutMs` | absent = no image mode · 180 s |
-| `consult` | `command` \| `profile` \| `editor`, `session`, `model`, `maxCalls`, `timeoutMs`, `maxDiffChars`; or `mode: abstract` with `apiKeyEnv`, `model`, `retention`, `baseUrl`, `maxTokens`, `maxCalls`, `timeoutMs` | absent = no consultant · 3 · 10 min · 30,000 (abstract: claude-opus-5-5, no diff, 16,000 tokens) |
-| `privacy` | `dataClass` (`public` \| `internal` \| `client`), `blockedTerms`, `allowedTerms`, `onFinding` (`block` \| `mask`), `clientRoots` | absent = `internal`, `mask` (`client`: `block`) · no roots |
+| `privacy` | `dataClass` (`public` \| `internal` \| `client`), `clientRoots` | absent = `internal` · no roots |
 | `delegate` | `profiles`, `maxCalls`, `maxGenerations`, `timeoutMs`, `allowWrites` | absent = no workers · 4 · 24 · 20 min · false |
 | `artifacts` | `enabled`, `directory`, `serverHost`, `serverPort`, `hub` (`url`, `tokenFile`, `publicBaseUrl`) | absent = off · `~/.localharness/artifacts` · 127.0.0.1 · 8087 · no hub |
 | `browser` | `enabled`, `executable`, `headless`, `allowedOrigins`, `secretsFile`, `allowLiteralPasswords`, `ignoreHttpsErrors`, `outputDir`, `snapshotMaxChars`, `settleMs`, `settleMaxMs`, `idleCloseMs`, `extraInteractive` | absent = off · found per platform · true · loopback · — · false · false · `artifacts/browser` · 6,000 · 300 ms · 3 s · 10 min · none |
@@ -1824,8 +1719,8 @@ host to the image service the profile names, and the result is written under
 `~/.localharness/web-chat/images/` and named in the transcript.
 
 Data does leave the device when *you* configure something that sends it: a
-remote model endpoint, a consultant (`consult:`) on a hosted provider, an MCP server, a transcription,
-speech or image service on another machine, or a non-loopback web listener. It also
+remote model endpoint, an MCP server, a transcription, speech or image service
+on another machine, or a non-loopback web listener. It also
 leaves when the model searches or fetches the web, which it may do without
 asking: the query goes to the search engine named in the result
 (DuckDuckGo or Brave Search), the request to the site being read. Those transfers are yours to choose and are governed by whatever terms

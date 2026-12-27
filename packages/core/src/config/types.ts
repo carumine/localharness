@@ -16,7 +16,7 @@ export interface ModelConfig {
    * "anthropic": the Anthropic Messages API, through the official SDK; apiBase
    * is then optional (a gateway) and the key comes from apiKeyEnv or the SDK's
    * own resolution. Today the hosts' chat model is always "openai"; workers
-   * and consultants (delegate:, consult:) honour both.
+   * (delegate:) honour both.
    */
   provider?: "openai" | "anthropic";
   /** OpenAI-compatible endpoint, e.g. "http://127.0.0.1:8080/v1". */
@@ -189,99 +189,29 @@ export interface ImagesConfig {
   timeoutMs: number;
 }
 
-/**
- * A stronger model the local model may consult (`consult:`): architecture,
- * design, a problem it is stuck on. Absent, there is no consult_expert tool.
- * The answer is advice, never verification.
- */
-export interface ConsultConfig {
-  /**
-   * Executable of the consultant, run in print mode inside the workspace
-   * (e.g. "claude"). Either this or `profile`.
-   */
-  command?: string;
-  /**
-   * A profile of this file to consult instead of a command: the dossier goes
-   * to that profile's model, which reads the workspace with read-only tools
-   * through a bounded worker loop (see `delegate:`).
-   */
-  profile?: string;
-  /**
-   * The Claude Code extension of the same VS Code window as consultant: the
-   * request opens prefilled in its panel, the user sends it, and Claude Code
-   * writes its advice to a file the tool waits for. Only the VS Code host
-   * offers it. Either this, `command` or `profile`.
-   */
-  editor?: "claude-code";
-  /**
-   * With `editor`: the Claude Code session to continue (its UUID), so the
-   * advice comes from a conversation that already knows the project. Absent,
-   * a new conversation.
-   */
-  session?: string;
-  /** Model passed to the consultant (e.g. "claude-opus-5-5"); absent, its own default. Not with `editor`. */
-  model?: string;
-  /** Consultations allowed per session. */
-  maxCalls: number;
-  /** Budget for one consultation, milliseconds. */
-  timeoutMs: number;
-  /** Characters of `git diff` included in the dossier; 0 leaves the diff out. */
-  maxDiffChars: number;
-  /**
-   * `abstract`: the private consultant. The local model writes the question
-   * in a fixed form (problem, constraints, alternatives, question) with no
-   * code and no names; the host scans it, the user approves the exact bytes,
-   * and one request goes to the Anthropic Messages API without tools and
-   * without the workspace. Absent: the dossier consultants above (only with
-   * `privacy.dataClass: public`).
-   */
-  mode?: "abstract";
-  /** With `mode: abstract`: the environment variable holding the Anthropic API key (never the key). */
-  apiKeyEnv?: string;
-  /** With `mode: abstract`: the provider-side retention the user declares, shown in every preview. */
-  retention?: string;
-  /** With `mode: abstract`: an alternative https base URL (a gateway); absent, the Anthropic API. */
-  baseUrl?: string;
-  /** With `mode: abstract`: output cap of the answer, tokens. */
-  maxTokens?: number;
-}
-
 /** Who may see the code of a profile's workspace (`privacy.dataClass`). */
 export type DataClass = "public" | "internal" | "client";
 
 /**
  * The privacy class of a profile (`privacy:`). Absent, the profile is
- * `internal`.
- *
- * What the class governs, exactly: the external consultation
- * (`consult_expert`) in every class; in `client` also the web tools
- * (`tools.webPolicy` must be ask or deny) and delegation (workers only on the
- * profile's own endpoint, never `provider: anthropic`). It does not govern MCP
- * servers, the model endpoint of the profile itself, or what a command run in
- * the terminal sends.
+ * `internal`. In `client`, web tools must ask or deny and delegation is limited
+ * to workers on the profile's own endpoint, never `provider: anthropic`. It
+ * does not govern MCP servers, the model endpoint itself, or terminal commands.
  */
 export interface PrivacyConfig {
   /**
-   * `public`: the workspace may leave the machine (the dossier consultants).
-   * `internal` (default): a consultation sends only an abstract question,
-   * after scan and preview.
-   * `client`: as internal, findings block, and web and delegation are held
-   * as described above; a profile that breaks a rule does not load.
+   * `public`: the workspace may leave the machine.
+   * `internal` (default): web tools follow `tools.webPolicy`.
+   * `client`: web tools must ask or deny; a profile that breaks a rule does not load.
    */
   dataClass: DataClass;
   /**
    * Folders whose workspaces are client code whatever profile opens them:
-   * there every profile is held to the `client` rules (no dossier
-   * consultant, no web tools admitted without asking, workers on the same
-   * endpoint only). Declared in any profile, applied to all of them.
+   * there every profile is held to the `client` rules (web tools admitted
+   * only after asking, workers on the same endpoint only). Declared in any
+   * profile, applied to all of them.
    */
   clientRoots?: string[];
-  /** Terms that must never leave the machine (client, project, product names). Case-insensitive. */
-  blockedTerms: string[];
-  /** Public terms the scanner must not treat as workspace identifiers. */
-  allowedTerms: string[];
-  /** What a scanner finding does: `block` the request, or `mask` it with placeholders. Secrets and code always block. */
-  onFinding: "block" | "mask";
 }
 
 /**
@@ -408,11 +338,10 @@ export interface ToolsConfig {
    */
   destructiveCommandPatterns?: string[];
   /**
-   * How `delegate_task` and `consult_expert` are admitted. Both hand work, and
-   * workspace content, to another model — a sub-agent or an external
-   * consultant — so they are not admitted like a web search: by default the
+   * How `delegate_task` is admitted. It hands work and workspace content to
+   * another model, so it is not admitted like a web search: by default the
    * user is asked. Ruled before the network category (a security review
-   * found that with every other policy at "deny" they were still allowed).
+   * found that with every other policy at "deny" it was still allowed).
    */
   delegationPolicy: AdmissionPolicy;
   /**
@@ -429,8 +358,8 @@ export interface ToolsConfig {
    * core/config/sensitiveFiles.ts): the file tools by their path argument, the
    * terminal by the obvious read-only commands (`cat .env`). "allow" (default)
    * leaves them to the other policies, "ask" confirms each, "deny" refuses
-   * them. `search_text` skips such files unless "allow". Workers and
-   * consultants refuse them whatever this says.
+   * them. `search_text` skips such files unless "allow". Workers refuse them
+   * whatever this says.
    */
   sensitiveFiles: AdmissionPolicy;
   /** Shell identity; "auto" resolves per platform (PowerShell on Windows). */
@@ -719,8 +648,6 @@ export interface LocalHarnessConfig {
   history?: HistoryConfig;
   /** Absent means no artifact publishing: no tool, no server. */
   artifacts?: ArtifactsConfig;
-  /** Absent means no consultant and no consult_expert tool. */
-  consult?: ConsultConfig;
   /** Absent means `dataClass: internal` with the defaults (see `privacyOf`). */
   privacy?: PrivacyConfig;
   /**

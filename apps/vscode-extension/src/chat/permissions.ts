@@ -51,10 +51,8 @@ export function initialPermissionMode(tools: AdmissionPolicies): ChatPermissionM
  *
  * - Profile: as written.
  * - Ask and Allow: file writes and the terminal, as the editor's two
- *   positions always did; MCP and delegation stay as the profile says, so a
- *   chat that starts on Ask does not start asking about a consultant whose
- *   own preview is the gate (test/contract pins it). This is narrower than
- *   the CLI and the web host, where they set all four.
+ *   positions always did; MCP and delegation stay as the profile says. This
+ *   is narrower than the CLI and the web host, where they set all four.
  * - Allow also admits the MCP tools a server declares read-only
  *   (`mcpReadOnlyPolicy`): a chat that runs any command line without asking
  *   waited fifteen minutes on a memory search. MCP tools that write still

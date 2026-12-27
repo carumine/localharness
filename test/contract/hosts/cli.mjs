@@ -61,7 +61,6 @@ export const CLI = {
     let stderr = "";
     let consentDecision = "allow";
     let answeredPrompts = 0;
-    let answeredPreviews = 0;
     let answeredWarnings = 0;
     let answeredSaves = 0;
     let sends = 0;
@@ -80,12 +79,6 @@ export const CLI = {
       while (answeredPrompts < prompts) {
         answeredPrompts += 1;
         child.stdin.write(consentDecision === "allow" ? "y\n" : "n\n");
-      }
-      // The private consultant's preview is approved only by typing "send".
-      const previews = countOccurrences(output, "Confirm › send these");
-      while (answeredPreviews < previews) {
-        answeredPreviews += 1;
-        child.stdin.write(consentDecision === "allow" ? "send\n" : "n\n");
       }
       // The blocking-warning modal has the same shape: a question, one letter.
       const warnings = countOccurrences(output, "Confirm › keep the change anyway?");

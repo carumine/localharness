@@ -25,14 +25,6 @@ export type PendingDecision =
       kind: "warning";
       warningId: string;
       detail: string;
-    }
-  | {
-      /** The preview of an external consultation: the exact bytes, approved once or not at all. */
-      id: string;
-      kind: "consult";
-      detail: string;
-      sha256: string;
-      bytes: number;
     };
 
 interface PendingEntry {
@@ -73,16 +65,6 @@ export class DecisionCoordinator {
       warningId: warning.id,
       detail: warning.message,
     });
-  }
-
-  /**
-   * The preview of a private consultation. Only `allow_once` approves it: a
-   * consent "for the session" does not exist for bytes that leave the machine,
-   * so `allow_session` (from a stale or crafted client) counts as a refusal.
-   */
-  async requestConsult(preview: { id: string; detail: string; sha256: string; bytes: number }): Promise<boolean> {
-    const decision = await this.request({ kind: "consult", ...preview });
-    return decision === "allow_once";
   }
 
   pending(): PendingDecision[] {

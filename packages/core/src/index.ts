@@ -26,21 +26,6 @@ export {
   type TranscriptReasoningPolicy,
 } from "./reasoningRecord.js";
 export * from "./config.js";
-// The scanner of text that leaves the machine (abstract consultation).
-export {
-  findingSummary,
-  identifierParts,
-  isCommonWord,
-  protectOutgoing,
-  restorePlaceholders,
-  scanForLeaks,
-  type PlaceholderEntry,
-  type PrivacyCategory,
-  type PrivacyFinding,
-  type PrivacyVocabulary,
-  type ProtectedText,
-} from "./privacy/scanner.js";
-export { DEFAULT_TAIL_REMINDER } from "./tailReminder.js";
 // contextLedger.js is absent: the orchestrator emits the measurement, and a
 // host calling it on its own would write into the transcript a line no turn
 // produced.

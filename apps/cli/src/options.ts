@@ -154,8 +154,8 @@ Permissions
   blocked or allow). In a session, /permissions and /ssh change them for one
   chat: a deny in the profile holds under every mode, /ssh allow admits SSH
   even where the profile blocks it, and /new, /resume <id> and /profile <name>
-  go back to the profile. Workers (delegate_task, consult_expert) never get
-  SSH. A localharness.policy.yaml in the workspace can only make them
+  go back to the profile. Workers (delegate_task) never get SSH. A
+  localharness.policy.yaml in the workspace can only make them
   stricter. In run, approvals fail closed.
 
 Memory and history

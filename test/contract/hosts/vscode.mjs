@@ -236,8 +236,6 @@ function swapEnv(env, profile) {
     // The scenario.s sentinel credential: an in-process host has to run with
     // it too, or the leak check would only ever cover the CLI child.
     "LOCALHARNESS_API_KEY",
-    // The private consultant's key variable (consult-private-refused).
-    "LH_CONTRACT_CONSULT_KEY",
   ];
   const previous = {};
   for (const key of keys) {

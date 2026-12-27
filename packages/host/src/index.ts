@@ -19,7 +19,6 @@
 
 export {
   composeHostTools,
-  type HostConsultSeams,
   type HostToolComposition,
 } from "./tools.js";
 export {
@@ -101,7 +100,6 @@ export {
   unsavedWarning,
 } from "./record.js";
 export { delegateTaskTool, type DelegateToolOptions } from "./delegate.js";
-export { consultProfileTool, type ConsultProfileToolOptions } from "./consultProfile.js";
 export {
   describeWorker,
   runWorker,

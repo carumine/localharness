@@ -231,30 +231,25 @@ export function renderDecision(decision: AnyRecord): void {
   const card = document.createElement("div");
   card.className = "decision-card";
   const title = document.createElement("strong");
-  const consult = decision.kind === "consult";
   title.textContent = decision.kind === "warning"
     ? t("keepDespiteWarning")
-    : consult
-      ? t("consultPreview", { bytes: String(decision.bytes ?? "?"), sha: String(decision.sha256 ?? "?") })
-      : t("approvalRequired", { tool: decision.tool });
+    : t("approvalRequired", { tool: decision.tool });
   const detail = document.createElement("pre");
   detail.textContent = decision.detail ?? t("changesState");
   const actions = document.createElement("div");
   actions.className = "decision-actions";
   const deny = document.createElement("button");
   deny.type = "button";
-  deny.textContent = decision.kind === "warning" ? t("doNotKeep") : consult ? t("consultDoNotSend") : t("deny");
+  deny.textContent = decision.kind === "warning" ? t("doNotKeep") : t("deny");
   const once = document.createElement("button");
   once.type = "button";
   once.className = "primary";
-  once.textContent = decision.kind === "warning" ? t("keepAnyway") : consult ? t("consultSend") : t("allowOnce");
+  once.textContent = decision.kind === "warning" ? t("keepAnyway") : t("allowOnce");
   const session = document.createElement("button");
   session.type = "button";
   session.textContent = t("allowSession");
   actions.append(deny, once);
   if (decision.kind === "tool") actions.appendChild(session);
-  // The consultation preview is read in full: the exact bytes, scrollable.
-  if (consult) card.classList.add("consult-preview");
   card.append(title, detail, actions);
   const target = decision.callId ? tools.get(decision.callId)?.card : undefined;
   if (target) target.appendChild(card);

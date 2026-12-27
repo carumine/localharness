@@ -88,8 +88,6 @@ function swapEnv(env, profile) {
     "LOCALHARNESS_WORKSPACE",
     "LOCALHARNESS_PROFILE",
     "LOCALHARNESS_API_KEY",
-    // The private consultant's key variable (consult-private-refused).
-    "LH_CONTRACT_CONSULT_KEY",
   ];
   const previous = {};
   for (const key of keys) {

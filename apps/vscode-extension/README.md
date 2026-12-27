@@ -204,8 +204,8 @@ The agent's file changes are already written on the host, so there is no
 Accept: each tool call that changed files shows "Applied on <host>", with
 **View diff** (VS Code's diff editor, read-only copies of before and after) and
 **Undo** for the newest change, which the host performs only if the files still
-match what the agent wrote. The laptop's file pickers, the editor's Claude Code
-consultant and the local transcript files are switched off with a message. The host runs one turn at a time: a message typed during a
+match what the agent wrote. The laptop's file pickers and the local transcript
+files are switched off with a message. The host runs one turn at a time: a message typed during a
 turn is queued, and one that cannot be sent goes back to the message box. A
 host started with `--auth-token-file` wants its token: run **LocalHarness: Set
 Remote Host Token** (kept in the system keychain for that host, never in

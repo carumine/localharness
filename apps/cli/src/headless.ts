@@ -421,8 +421,6 @@ export async function runHeadless(options: RunOptions): Promise<number> {
     : undefined;
   const orchestrator = new TurnOrchestrator({
     generate,
-    // No `consult` seams: a run has no one to approve a consultation preview,
-    // so the private consultant (consult.mode: abstract) is not offered here.
     tools: composeHostTools({
       workspaceRoot,
       config,

@@ -14,6 +14,10 @@ export const RETIRED_KEYS: readonly string[] = [
   "browser",
   "tools.browserPolicy",
   "tools.extendedCodeIntelligence",
+  "consult",
+  "privacy.blockedTerms",
+  "privacy.allowedTerms",
+  "privacy.onFinding",
 ];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
