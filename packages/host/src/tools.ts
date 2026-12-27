@@ -93,6 +93,13 @@ export interface HostToolComposition {
    */
   autoCommitVerifiedMutations?: boolean;
   /**
+   * Session-owned memory for repeated host-commit notices. Hosts that rebuild
+   * their orchestrator must pass the same map again; separate sessions pass
+   * separate maps. The map is keyed by workspace root and shared by all four
+   * verified mutation tools.
+   */
+  commitNoticeMemory?: Map<string, string>;
+  /**
    * The profile's memory across sessions, when it has one: memory_save,
    * memory_search and memory_forget join the catalogue after the web tools.
    */
@@ -228,9 +235,12 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
   // Only the mutations whose changed paths are declared and hash-verified are
   // committed; the predicate and the commit live in tools-node so every host
   // opting in gets identical semantics.
+  // The host owns this map for the session and passes it again when it
+  // rebuilds the orchestrator. A one-off composition gets a private map.
+  const commitNoticeMemory = input.commitNoticeMemory ?? new Map<string, string>();
   return tools.map((tool) =>
     autoCommitAppliesTo(tool.spec.name)
-      ? withVerifiedMutationCommit(tool, workspaceRoot)
+      ? withVerifiedMutationCommit(tool, workspaceRoot, commitNoticeMemory)
       : tool,
   );
 }

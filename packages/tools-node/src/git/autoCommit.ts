@@ -467,10 +467,15 @@ export function autoCommitAppliesTo(toolName: string): boolean {
  * host commit of the declared changed paths. The commit's fate is appended to
  * the verification details — the one line both the human and the model read —
  * so the undo path is never a silent claim.
+ *
+ * commitNoticeMemory is owned by the host session and keyed by workspaceRoot.
+ * Pass the same map to every wrapped writer and to later compositions in that
+ * session; the default keeps a one-off wrapper independent.
  */
 export function withVerifiedMutationCommit(
   adapter: ToolAdapter,
   workspaceRoot: string,
+  commitNoticeMemory: Map<string, string> = new Map(),
 ): ToolAdapter {
   const innerVerify = adapter.verify;
   if (!innerVerify) return adapter;
@@ -486,20 +491,30 @@ export function withVerifiedMutationCommit(
       );
       return {
         ...verification,
-        details: `${verification.details}${commitSuffix(outcome)}`,
+        details: `${verification.details}${commitSuffix(outcome, workspaceRoot, commitNoticeMemory)}`,
       };
     },
   };
 }
 
-function commitSuffix(outcome: AutoCommitOutcome): string {
+function commitSuffix(
+  outcome: AutoCommitOutcome,
+  workspaceRoot: string,
+  commitNoticeMemory: Map<string, string>,
+): string {
   if (outcome.committed) {
+    // A successful commit is a new starting point: the next failure must be
+    // reported even when it has the same reason as the previous one.
+    commitNoticeMemory.delete(workspaceRoot);
     const short = outcome.commit.slice(0, 7);
     return `; host commit ${short} on ${outcome.branch} (undo: /undo)`;
   }
-  return outcome.kind === "skipped"
+  if (commitNoticeMemory.get(workspaceRoot) === outcome.reason) return "";
+  commitNoticeMemory.set(workspaceRoot, outcome.reason);
+  const suffix = outcome.kind === "skipped"
     ? `; no host commit: ${outcome.reason}`
     : `; host commit FAILED: ${outcome.reason}`;
+  return `${suffix}; later changes with the same reason will not repeat this notice`;
 }
 
 /** Host-authored, deterministic: no extra generation is spent to name the

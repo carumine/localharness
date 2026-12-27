@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PathChange } from "@localharness/protocol";
+import type { PathChange, ToolAdapter } from "@localharness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { editFileTool } from "../src/editing/fileEdits.js";
+import { editFileTool, writeFileTool } from "../src/editing/fileEdits.js";
 import {
   AUTO_COMMIT_BRANCH,
   autoCommitAppliesTo,
@@ -276,6 +276,12 @@ describe("undoLastVerifiedMutation", () => {
 });
 
 describe("withVerifiedMutationCommit", () => {
+  async function verifyMutation(tool: ToolAdapter, args: Record<string, unknown>) {
+    const raw = await tool.execute(args);
+    expect(raw.error).toBeUndefined();
+    return tool.verify!(args, raw);
+  }
+
   it(
     "reports the host commit in the verification details after a real edit_file",
     async () => {
@@ -313,6 +319,117 @@ describe("withVerifiedMutationCommit", () => {
       // The mutation stays verified; only the bookkeeping is reported absent.
       expect(verification.status).toBe("success");
       expect(verification.details).toContain("no host commit");
+    },
+    GIT_INTEGRATION_TIMEOUT_MS,
+  );
+
+  it(
+    "shares a repeated skip notice across tools and isolates sessions",
+    async () => {
+      const workspace = await mkdtemp(join(tmpdir(), "localharness-autocommit-"));
+      workspaces.add(workspace);
+      for (const name of ["app.ts", "util.ts", "other.ts"]) {
+        await writeFile(join(workspace, name), "before\n", "utf8");
+      }
+      const shared = new Map<string, string>();
+      const otherSession = new Map<string, string>();
+      const edit = withVerifiedMutationCommit(editFileTool(workspace), workspace, shared);
+      const write = withVerifiedMutationCommit(writeFileTool(workspace), workspace, shared);
+      const separate = withVerifiedMutationCommit(editFileTool(workspace), workspace, otherSession);
+
+      const first = await verifyMutation(edit, {
+        path: "app.ts",
+        old_string: "before",
+        new_string: "after",
+      });
+      expect(first.details).toContain("no host commit: workspace is not inside a git work tree");
+      expect(first.details).toContain("later changes with the same reason");
+
+      const second = await verifyMutation(write, { path: "util.ts", content: "after\n" });
+      expect(second.details).not.toContain("no host commit");
+      expect(second.details).not.toContain("host commit FAILED");
+
+      const third = await verifyMutation(separate, {
+        path: "other.ts",
+        old_string: "before",
+        new_string: "after",
+      });
+      expect(third.details).toContain("no host commit: workspace is not inside a git work tree");
+    },
+    GIT_INTEGRATION_TIMEOUT_MS,
+  );
+
+  it(
+    "reports a different skip reason instead of suppressing it",
+    async () => {
+      const workspace = await mkdtemp(join(tmpdir(), "localharness-autocommit-"));
+      workspaces.add(workspace);
+      await writeFile(join(workspace, "app.ts"), "before\n", "utf8");
+      const memory = new Map<string, string>();
+      const write = withVerifiedMutationCommit(writeFileTool(workspace), workspace, memory);
+      const edit = withVerifiedMutationCommit(editFileTool(workspace), workspace, memory);
+
+      const noop = await verifyMutation(write, { path: "app.ts", content: "before\n" });
+      expect(noop.details).toContain("no host commit: the mutation declares no changed paths");
+
+      const changed = await verifyMutation(edit, {
+        path: "app.ts",
+        old_string: "before",
+        new_string: "after",
+      });
+      expect(changed.details).toContain("no host commit: workspace is not inside a git work tree");
+    },
+    GIT_INTEGRATION_TIMEOUT_MS,
+  );
+
+  it(
+    "reports a failure again after a successful commit",
+    async () => {
+      const workspace = await repoFixture();
+      const obstruction = join(workspace, ".git", "refs", "heads", "localharness");
+      await writeFile(obstruction, "not a directory\n", "utf8");
+      const memory = new Map<string, string>();
+      const edit = withVerifiedMutationCommit(editFileTool(workspace), workspace, memory);
+      const write = withVerifiedMutationCommit(writeFileTool(workspace), workspace, memory);
+
+      const first = await verifyMutation(edit, {
+        path: "app.ts",
+        old_string: "export const version = 1;",
+        new_string: "export const version = 2;",
+      });
+      expect(first.details).toContain("host commit FAILED:");
+      expect(first.details).toContain("later changes with the same reason");
+
+      const second = await verifyMutation(write, {
+        path: "app.ts",
+        content: "export const version = 3;\n",
+      });
+      expect(second.details).not.toContain("host commit FAILED:");
+      expect(second.details).not.toContain("no host commit:");
+
+      await unlink(obstruction);
+      const committed = await verifyMutation(edit, {
+        path: "app.ts",
+        old_string: "export const version = 3;",
+        new_string: "export const version = 4;",
+      });
+      expect(committed.details).toContain("host commit ");
+      expect(committed.details).toContain("undo: /undo");
+      expect(committed.details).not.toContain("host commit FAILED:");
+
+      git(workspace, "update-ref", "-d", `refs/heads/${AUTO_COMMIT_BRANCH}`);
+      await rm(join(workspace, ".git", "refs", "heads", "localharness"), {
+        recursive: true,
+        force: true,
+      });
+      await writeFile(obstruction, "not a directory\n", "utf8");
+      const failedAgain = await verifyMutation(edit, {
+        path: "app.ts",
+        old_string: "export const version = 4;",
+        new_string: "export const version = 5;",
+      });
+      expect(failedAgain.details).toContain("host commit FAILED:");
+      expect(failedAgain.details).toContain("later changes with the same reason");
     },
     GIT_INTEGRATION_TIMEOUT_MS,
   );

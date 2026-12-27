@@ -57,6 +57,7 @@ import {
   unreachableMessage,
   productVersion,
   profileOrchestratorOptions,
+  retiredKeysNotice,
   HostMemory,
   memoryOpenOptions,
   parseCompactCommand,
@@ -590,6 +591,9 @@ export class WebSession {
   private profileName: string;
   private client: LlamaCppClient;
   private orchestrator: TurnOrchestrator;
+  // Survives orchestrator rebuilds within this chat; new and reopened chats
+  // replace it so each session gets its own first notice.
+  private commitNoticeMemory = new Map<string, string>();
   private writer: ChatRecorder;
   private transcript: Transcript;
   /** Events already on disk when an older chat is resumed. */
@@ -756,6 +760,7 @@ export class WebSession {
     await this.browserManager?.closeAll();
     this.writer = this.storage.openWriter(this.workspaceRoot);
     this.transcript = new Transcript((event) => this.recordEvent(event));
+    this.commitNoticeMemory = new Map<string, string>();
     const modesReset = this.resetSessionModes();
     this.transcript.append({
       type: "chat_profile",
@@ -766,6 +771,7 @@ export class WebSession {
     this.orchestrator = this.buildOrchestrator();
     this.publish({ type: "bootstrap", state: this.snapshot() });
     if (modesReset) this.noticeModesReset();
+    this.noticeRetiredKeys();
     this.chatChangeListener?.(this.chatId);
     return true;
   }
@@ -801,6 +807,7 @@ export class WebSession {
       lastSeq + 1,
       transcriptJsonlBytes(events),
     );
+    this.commitNoticeMemory = new Map<string, string>();
     const modesReset = this.resetSessionModes();
     if (latestChatProfile(events)?.profile !== this.profileName) {
       this.transcript.append({
@@ -813,6 +820,7 @@ export class WebSession {
     this.orchestrator = this.rebuildFromTranscript();
     this.publish({ type: "bootstrap", state: this.snapshot() });
     if (modesReset) this.noticeModesReset();
+    this.noticeRetiredKeys();
     this.chatChangeListener?.(this.chatId);
     return true;
   }
@@ -1345,6 +1353,12 @@ export class WebSession {
     this.publish({ type: "notice", level: "info", text: "Session permissions are back to the profile." });
   }
 
+  /** Sent after a bootstrap clears the log, so the warning is not lost. */
+  private noticeRetiredKeys(): void {
+    const notice = retiredKeysNotice(this.config);
+    if (notice) this.publish({ type: "notice", level: "warning", text: notice });
+  }
+
   setPermissionMode(mode: WebPermissionMode): boolean {
     if (this.running || this.disposed) return false;
     this.permissionMode = mode;
@@ -1542,10 +1556,9 @@ export class WebSession {
    * than restarts — the same seam the CLI and the extension use.
    */
   private rebuildFromTranscript(): TurnOrchestrator {
-    const projection = this.config.agent.observationProjection;
     const events = this.allEvents();
     return this.buildOrchestrator(
-      historyFromEvents(events, projection),
+      historyFromEvents(events),
       latestPlanFromEvents(events),
     );
   }
@@ -1600,6 +1613,7 @@ export class WebSession {
     const tools = composeHostTools({
       workspaceRoot: this.workspaceRoot,
       config: this.effectiveConfig(),
+      commitNoticeMemory: this.commitNoticeMemory,
       processManager: this.processManager,
       ...(this.browserManager ? { browserManager: this.browserManager } : {}),
       ...(this.memory.memory ? { memory: this.memory.memory } : {}),

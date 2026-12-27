@@ -721,6 +721,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are ignored with a startup warning and can be deleted.
 
 ### Fixed
+- **Large `git_diff` results become bounded file summaries.** Above 32 KiB, multi-file diffs list numstat totals and per-file counts, including renames and binaries, while single-file diffs keep the 96 KiB text cap.
+- **Repeated host-commit failures and skips are reported once per session and workspace.** The notice resets after a successful commit and is shared by all four verified mutation tools.
 - **read_file alternates an unchanged repeat pointer with the full text.** The pointer no longer includes a request number and explains how to recover the content; changed and truncated copies follow the same cycle.
 - **search_text automatically retries regex-looking literal misses in the same call.** The fallback uses the same filters, limits and regex time budget, and reports whether it found matches.
 - **Context handoff notes now include a map and host-counted read history.** The note budget scales with the context window, and repeated read-only contexts direct the next context to change only the files required by its next step.

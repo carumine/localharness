@@ -21,6 +21,8 @@ import { runGit, type GitOutput } from "./runGit.js";
 export { runGit, type GitOutput } from "./runGit.js";
 
 const MAX_DIFF_CHARS = 96 * 1024;
+const DIFF_SUMMARY_THRESHOLD_CHARS = 32 * 1024;
+const MAX_DIFF_SUMMARY_FILES = 200;
 const MAX_STATUS_ENTRIES = 500;
 /**
  * In a folder of checkouts each repository shows at most this many entries; `changed` keeps the full count.
@@ -175,10 +177,10 @@ async function runScoped(
   pathspec: string | undefined,
   build: (pathspec: string | undefined) => string[],
   signal?: AbortSignal,
-): Promise<{ output: GitOutput; root: string } | RawExecution> {
+): Promise<{ output: GitOutput; root: string; pathspec: string | undefined } | RawExecution> {
   const direct = await runGit(workspaceRoot, build(pathspec), signal);
   throwIfCancelled(signal, "the git call");
-  if (direct.exitCode === 0) return { output: direct, root: workspaceRoot };
+  if (direct.exitCode === 0) return { output: direct, root: workspaceRoot, pathspec };
   const failure = gitFailure(operation, direct);
   if (failure.error?.code !== "GIT_NO_REPOSITORY") return failure;
   const scope = await nestedScope(workspaceRoot, operation, pathspec);
@@ -186,7 +188,9 @@ async function runScoped(
   if (!("root" in scope)) return scope;
   const output = await runGit(scope.root, build(scope.pathspec), signal);
   throwIfCancelled(signal, "the git call");
-  return output.exitCode === 0 ? { output, root: scope.root } : gitFailure(operation, output);
+  return output.exitCode === 0
+    ? { output, root: scope.root, pathspec: scope.pathspec }
+    : gitFailure(operation, output);
 }
 
 interface StatusReport {
@@ -296,12 +300,96 @@ export function gitStatusTool(workspaceRoot: string): ToolAdapter {
   };
 }
 
+interface DiffFileStat {
+  path: string;
+  added: number;
+  deleted: number;
+  binary: boolean;
+}
+
+/** Parse the NUL-delimited numstat stream without losing rename paths. */
+function parseDiffNumstat(stdout: string): DiffFileStat[] | undefined {
+  if (stdout === "") return [];
+  const fields = stdout.split("\0");
+  const entries: DiffFileStat[] = [];
+  let index = 0;
+  while (index < fields.length) {
+    // Each ordinary record is one NUL-delimited field containing
+    // `added<TAB>deleted<TAB>path`. The final NUL produces one empty field.
+    const record = fields[index];
+    if (record === "") {
+      if (index === fields.length - 1) break;
+      return undefined;
+    }
+    const firstTab = record.indexOf("\t");
+    const secondTab = record.indexOf("\t", firstTab + 1);
+    if (firstTab < 0 || secondTab < 0) return undefined;
+    const counts = parseDiffNumstatCounts(
+      record.slice(0, firstTab),
+      record.slice(firstTab + 1, secondTab),
+    );
+    if (counts === undefined) return undefined;
+    const path = record.slice(secondTab + 1);
+    index += 1;
+    let displayPath = path;
+    if (path === "") {
+      // With -z a rename is `added<TAB>deleted<TAB>NUL old NUL new NUL`.
+      // The empty path in the first record is the rename marker.
+      const oldPath = fields[index];
+      const newPath = fields[index + 1];
+      if (oldPath === undefined || newPath === undefined || oldPath === "" || newPath === "") {
+        return undefined;
+      }
+      displayPath = `${oldPath} -> ${newPath}`;
+      index += 2;
+    }
+    entries.push({ path: displayPath, ...counts });
+  }
+  return entries;
+}
+
+function parseDiffNumstatCounts(
+  added: string,
+  deleted: string,
+): { added: number; deleted: number; binary: boolean } | undefined {
+  if (added === "-" && deleted === "-") return { added: 0, deleted: 0, binary: true };
+  if (!/^\d+$/.test(added) || !/^\d+$/.test(deleted)) return undefined;
+  const addedCount = Number(added);
+  const deletedCount = Number(deleted);
+  if (!Number.isSafeInteger(addedCount) || !Number.isSafeInteger(deletedCount)) return undefined;
+  return { added: addedCount, deleted: deletedCount, binary: false };
+}
+
+function boundedDiffText(stdout: string): string {
+  const truncated = stdout.length > MAX_DIFF_CHARS;
+  return truncated
+    ? `${stdout.slice(0, MAX_DIFF_CHARS)}\n[... diff truncated at ${MAX_DIFF_CHARS} chars]`
+    : stdout;
+}
+
+function formatDiffSummary(entries: readonly DiffFileStat[], diffChars: number): string {
+  const added = entries.reduce((total, entry) => total + entry.added, 0);
+  const deleted = entries.reduce((total, entry) => total + entry.deleted, 0);
+  const lines = [
+    `${entries.length} files, +${added} -${deleted} lines, ${diffChars} chars (${(diffChars / 1024).toFixed(1)} KiB) diff`,
+    ...entries.slice(0, MAX_DIFF_SUMMARY_FILES).map((entry) =>
+      entry.binary ? `${entry.path}: binary` : `${entry.path}: +${entry.added} -${entry.deleted}`,
+    ),
+  ];
+  const remaining = entries.length - MAX_DIFF_SUMMARY_FILES;
+  if (remaining > 0) {
+    lines.push(`... ${remaining} more ${remaining === 1 ? "file" : "files"} not listed`);
+  }
+  lines.push("Repeat this git_diff call with path set to one file or a directory to see the text.");
+  return lines.join("\n");
+}
+
 export function gitDiffTool(workspaceRoot: string): ToolAdapter {
   return {
     spec: {
       name: "git_diff",
       description:
-        "Show uncommitted changes as a unified diff. By default the unstaged working-tree diff; set staged=true for the index, or ref to diff against a commit/branch. Optionally scope to one path. Output is truncated beyond 96 KiB.",
+        "Show uncommitted changes as a unified diff. By default the unstaged working-tree diff; set staged=true for the index, or ref to diff against a commit/branch. Optionally scope to one path. Over 32 KiB, multiple files are summarized; a single file is truncated beyond 96 KiB.",
       parameters: {
         type: "object",
         properties: {
@@ -333,20 +421,32 @@ export function gitDiffTool(workspaceRoot: string): ToolAdapter {
         gitArgs.push(validateRef(args.ref));
       }
       const pathspec = validatePathspec(workspaceRoot, args.path);
-      gitArgs.push("--");
+      const diffArgs = (scoped: string | undefined, numstat = false): string[] => [
+        ...gitArgs,
+        ...(numstat ? ["--numstat", "-z"] : []),
+        "--",
+        ...(scoped === undefined ? [] : [scoped]),
+      ];
       const ran = await runScoped(
         workspaceRoot,
         "git_diff",
         pathspec,
-        (scoped) => (scoped === undefined ? gitArgs : [...gitArgs, scoped]),
+        (scoped) => diffArgs(scoped),
         context?.signal,
       );
       if (!("output" in ran)) return ran;
       const { output } = ran;
-      const truncated = output.stdout.length > MAX_DIFF_CHARS;
-      const diff = truncated
-        ? `${output.stdout.slice(0, MAX_DIFF_CHARS)}\n[... diff truncated at ${MAX_DIFF_CHARS} chars]`
-        : output.stdout;
+      let diff = boundedDiffText(output.stdout);
+      if (output.stdout.length > DIFF_SUMMARY_THRESHOLD_CHARS) {
+        const numstat = await runGit(ran.root, diffArgs(ran.pathspec, true), context?.signal);
+        throwIfCancelled(context?.signal, "the git call");
+        if (numstat.exitCode === 0) {
+          const entries = parseDiffNumstat(numstat.stdout);
+          if (entries !== undefined && entries.length > 1) {
+            diff = formatDiffSummary(entries, output.stdout.length);
+          }
+        }
+      }
       return {
         observations: [
           observe("stdout", diff === "" ? "(no differences)" : diff),

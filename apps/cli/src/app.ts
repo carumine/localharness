@@ -61,6 +61,7 @@ import {
   probeRuntime,
   type ModelReadiness,
   profileOrchestratorOptions,
+  retiredKeysNotice,
   renderDiagnosticReport,
   formatSessionCost,
   recordingStatus,
@@ -375,6 +376,8 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   let verbose = env.LOCALHARNESS_VERBOSE === "1";
   const activity = new ActivityIndicator(stdout);
   const startupNotes: string[] = [];
+  const retiredNotice = retiredKeysNotice(config);
+  if (retiredNotice) startupNotes.push(retiredNotice);
   let startupReady = false;
 
   // The declared window holds from the start, and through a probe that fails.
@@ -651,6 +654,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   // The chat's browser (browser: section): matched to the profile at every
   // rebuild, closed with the chat like the background processes.
   let browserManager: BrowserSessionManager | undefined;
+  // Host-commit notices belong to this CLI chat, not to one orchestrator
+  // rebuild; profile and permission changes keep the same map, while /new and
+  // /resume replace it with the new chat.
+  let commitNoticeMemory = new Map<string, string>();
   /**
    * Everything the active profile owns, in one place, so switching model is
    * rebuilding this and nothing else. The transcript, the writer, the MCP and
@@ -750,6 +757,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       // The CLI has no Accept/Undo review: one host commit per verified
       // mutation on localharness/auto is the safe state behind `/undo`.
       autoCommitVerifiedMutations: true,
+      commitNoticeMemory,
       ...(memory.memory ? { memory: memory.memory } : {}),
       recording: () => writer.recording,
       // The private consultant's preview: the exact bytes, printed in full,
@@ -870,12 +878,8 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     apiBase = nextConfig.model.apiBase;
     memory = await hostMemory.open(config, workspaceRoot, env, memoryOpenOptions(storage, storageKeys));
     if (memory.problem) stdout.write(statusLine("warning", memory.problem, stdout));
-    // Replayed with the NEXT profile's projection, because that profile is the
-    // one about to send the history: a switch that changed the observation
-    // budgets already invalidates the cached prefix, and rebuilding with the
-    // old policy would only hide which bytes the new provider receives.
     orchestrator = buildOrchestrator(
-      historyFromEvents(chats.allEvents(), config.agent.observationProjection),
+      historyFromEvents(chats.allEvents()),
     );
     chats.appendProfile(activeProfileIdentity());
     await writer.flush();
@@ -948,9 +952,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     }
     writer = chats.writer;
     transcript = chats.transcript;
+    commitNoticeMemory = new Map<string, string>();
     resetSessionModes();
     orchestrator = buildOrchestrator(
-      historyFromEvents(events, config.agent.observationProjection),
+      historyFromEvents(events),
       latestPlanFromEvents(events),
     );
     stdout.write(statusLine("ok", `chat ${id} reopened · ${events.length} events`, stdout));
@@ -995,6 +1000,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     await browserManager?.closeAll();
     writer = chats.writer;
     transcript = chats.transcript;
+    commitNoticeMemory = new Map<string, string>();
     resetSessionModes();
     orchestrator = buildOrchestrator();
     lastStopReason = undefined;
@@ -1099,7 +1105,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     await writer.flush();
     if (result.status === "restored") {
       orchestrator = buildOrchestrator(
-        historyFromEvents(chats.allEvents(), config.agent.observationProjection),
+        historyFromEvents(chats.allEvents()),
         latestPlanFromEvents(chats.allEvents()),
       );
     }
@@ -1112,7 +1118,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     if (!profile) return;
     config = configForSession(profile, mode, sshMode);
     orchestrator = buildOrchestrator(
-      historyFromEvents(chats.allEvents(), config.agent.observationProjection),
+      historyFromEvents(chats.allEvents()),
       latestPlanFromEvents(chats.allEvents()),
     );
     stdout.write(
@@ -1125,7 +1131,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     sshMode = mode;
     config = configForSession(profile, permissionMode, sshMode);
     orchestrator = buildOrchestrator(
-      historyFromEvents(chats.allEvents(), config.agent.observationProjection),
+      historyFromEvents(chats.allEvents()),
       latestPlanFromEvents(chats.allEvents()),
     );
     const label = mode === "profile" ? "profile default" : mode === "allow" ? "allow" : "blocked";

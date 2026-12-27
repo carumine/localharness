@@ -92,6 +92,53 @@ describe("composeHostTools", () => {
     )!;
     expect(JSON.stringify(awaitTool.spec.parameters)).toContain("100..1200000 ms");
   });
+
+  it("keeps commit notices in one session map across tool-set rebuilds", async () => {
+    for (const name of ["app.ts", "util.ts", "other.ts"]) {
+      await writeFile(join(workspace, name), "before\n", "utf8");
+    }
+    const config = validateConfig({});
+    const sessionMemory = new Map<string, string>();
+    const compose = () =>
+      composeHostTools({
+        workspaceRoot: workspace,
+        config,
+        autoCommitVerifiedMutations: true,
+        commitNoticeMemory: sessionMemory,
+      });
+    const verify = async (
+      tool: ReturnType<typeof composeHostTools>[number],
+      args: Record<string, unknown>,
+    ) => {
+      const raw = await tool.execute(args);
+      expect(raw.error).toBeUndefined();
+      return tool.verify!(args, raw);
+    };
+
+    const first = compose().find((tool) => tool.spec.name === "edit_file")!;
+    const firstVerification = await verify(first, {
+      path: "app.ts",
+      old_string: "before",
+      new_string: "after",
+    });
+    expect(firstVerification.details).toContain("no host commit: workspace is not inside a git work tree");
+
+    const second = compose().find((tool) => tool.spec.name === "write_file")!;
+    const secondVerification = await verify(second, { path: "util.ts", content: "after\n" });
+    expect(secondVerification.details).not.toContain("no host commit");
+
+    const separate = composeHostTools({
+      workspaceRoot: workspace,
+      config,
+      autoCommitVerifiedMutations: true,
+    }).find((tool) => tool.spec.name === "edit_file")!;
+    const separateVerification = await verify(separate, {
+      path: "other.ts",
+      old_string: "before",
+      new_string: "after",
+    });
+    expect(separateVerification.details).toContain("no host commit: workspace is not inside a git work tree");
+  });
 });
 
 describe("artifact_publish in the composition", () => {
