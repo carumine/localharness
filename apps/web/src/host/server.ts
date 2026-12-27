@@ -111,6 +111,7 @@ export interface WebNotificationRoutes {
  */
 export class EventBroker {
   private readonly clients = new Map<ServerResponse, { heartbeat: NodeJS.Timeout; clientId?: string; visible: boolean }>();
+  private readonly deliveredInitialMessages = new Set<string>();
   private nextId = 1;
 
   /** How many pages are listening right now; the idle probe runs only for them. */
@@ -136,8 +137,23 @@ export class EventBroker {
     for (const client of this.clients.keys()) client.write(payload);
   }
 
-  attach(response: ServerResponse, bootstrap: unknown, presence: { clientId?: string; visible?: boolean } = {}): void {
+  attach(
+    response: ServerResponse,
+    bootstrap: unknown,
+    presence: { clientId?: string; visible?: boolean } = {},
+    initialMessages: readonly unknown[] = [],
+  ): void {
     response.write(`retry: 1000\ndata: ${JSON.stringify(bootstrap)}\n\n`);
+    // The page id survives an EventSource reconnect. Without one, keep the
+    // legacy single anonymous delivery slot rather than repeating on every
+    // reconnect; current pages always supply their random id.
+    const clientKey = presence.clientId ?? "";
+    for (const message of initialMessages) {
+      const deliveryKey = JSON.stringify([clientKey, message]);
+      if (this.deliveredInitialMessages.has(deliveryKey)) continue;
+      response.write(`id: ${this.nextId++}\ndata: ${JSON.stringify(message)}\n\n`);
+      this.deliveredInitialMessages.add(deliveryKey);
+    }
     // A comment line every 20s: it is ignored by EventSource and exists to
     // write something. A silent stream is indistinguishable from a healthy one
     // until the next event, and a connection that died quietly — a laptop that
@@ -631,12 +647,16 @@ export async function startWebServer(
         // `client` and `visible` are the page's presence: who it is, for the
         // reports that follow, and whether it is on screen right now.
         const clientId = url.searchParams.get("client") ?? "";
+        const startupNotice = session.startupNotice;
         broker.attach(
           response,
           { type: "bootstrap", state: session.snapshot() },
           CLIENT_ID.test(clientId)
             ? { clientId, visible: url.searchParams.get("visible") !== "0" }
             : {},
+          startupNotice === undefined
+            ? []
+            : [{ type: "notice", level: "warning", text: startupNotice }],
         );
         // A page arriving at a host nobody was watching may be looking at an
         // answer about the model from long ago; it hears the fresh one when the

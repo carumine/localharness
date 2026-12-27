@@ -201,9 +201,55 @@ describe("large git_diff summaries", () => {
     const message = raw.observations[0]?.message ?? "";
     expect(raw.error).toBeUndefined();
     expect(message).toContain("2 files, +4 -2 lines");
-    expect(message).toContain("main.ts: +2 -1");
-    expect(message).toContain("other.ts: +2 -1");
-    expect(message).not.toContain("project/main.ts");
-    expect(message).not.toContain("project/other.ts");
+    expect(message).toContain("project/main.ts: +2 -1");
+    expect(message).toContain("project/other.ts: +2 -1");
+    expect(message).not.toContain("\nmain.ts: +2 -1");
+    expect(message).not.toContain("\nother.ts: +2 -1");
+  }, GIT_INTEGRATION_TIMEOUT_MS);
+
+  it("round-trips every path in a nested summary", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "localharness-git-diff-nested-roundtrip-"));
+    workspaces.add(workspace);
+    const root = join(workspace, "project");
+    await mkdir(root, { recursive: true });
+    git(root, "init", "--initial-branch=main");
+    git(root, "config", "user.email", "test@localharness.invalid");
+    git(root, "config", "user.name", "LocalHarness Test");
+    git(root, "config", "commit.gpgsign", "false");
+    await writeFile(join(root, "main.ts"), "before\n", "utf8");
+    await writeFile(join(root, "other.ts"), "before\n", "utf8");
+    git(root, "add", ".");
+    git(root, "commit", "-m", "feat: nested roundtrip");
+
+    await writeFile(join(root, "main.ts"), `after\n${"a".repeat(40_000)}\n`, "utf8");
+    await writeFile(join(root, "other.ts"), `after\n${"b".repeat(40_000)}\n`, "utf8");
+
+    const raw = await gitDiffTool(workspace).execute({ path: "project" });
+    const message = raw.observations[0]?.message ?? "";
+    expect(raw.error).toBeUndefined();
+    const listedPaths = message.split("\n").flatMap((line) => {
+      const match = /^(.*): (?:\+\d+ -\d+|binary)$/.exec(line);
+      return match ? match[1]!.split(" -> ") : [];
+    });
+    expect(listedPaths).toHaveLength(2);
+    expect(listedPaths).toEqual(
+      expect.arrayContaining(["project/main.ts", "project/other.ts"]),
+    );
+
+    for (const path of listedPaths) {
+      const relativePath = path.slice("project/".length);
+      const expected = gitOutput(
+        root,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--",
+        relativePath,
+      );
+      const fileDiff = await gitDiffTool(workspace).execute({ path });
+      expect(fileDiff.error).toBeUndefined();
+      expect(fileDiff.observations[0]?.message).toBe(expected || "(no differences)");
+    }
   }, GIT_INTEGRATION_TIMEOUT_MS);
 });

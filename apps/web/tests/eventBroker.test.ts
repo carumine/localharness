@@ -48,6 +48,22 @@ describe("event broker", () => {
     expect(client.writes[0]).toContain('"bootstrap"');
   });
 
+  it("delivers initial notices after bootstrap once per page", () => {
+    const broker = new EventBroker();
+    const first = fakeClient();
+    const second = fakeClient();
+    const reconnect = fakeClient();
+    const notice = { type: "notice", level: "warning", text: "retired settings" };
+    broker.attach(first.response, { type: "bootstrap" }, { clientId: "page-0001" }, [notice]);
+    broker.attach(second.response, { type: "bootstrap" }, { clientId: "page-0002" }, [notice]);
+    broker.attach(reconnect.response, { type: "bootstrap" }, { clientId: "page-0001" }, [notice]);
+
+    expect(first.writes[0]).toContain("bootstrap");
+    expect(first.writes[1]).toContain("retired settings");
+    expect(second.writes[1]).toContain("retired settings");
+    expect(reconnect.writes).toHaveLength(1);
+  });
+
   it("keeps writing to an idle stream", () => {
     // A silent stream is indistinguishable from a healthy one. Without a
     // heartbeat, a connection that died quietly — a laptop that slept, a

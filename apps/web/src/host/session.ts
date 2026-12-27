@@ -719,6 +719,11 @@ export class WebSession {
     return basename(this.writer.filePath);
   }
 
+  /** Warning to send immediately after a newly attached client's bootstrap. */
+  get startupNotice(): string | undefined {
+    return retiredKeysNotice(this.config);
+  }
+
   /** The profile the session is running now (it changes with `switchProfile`). */
   get profile(): string {
     return this.profileName;

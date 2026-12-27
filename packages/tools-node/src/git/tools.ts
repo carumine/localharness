@@ -308,7 +308,7 @@ interface DiffFileStat {
 }
 
 /** Parse the NUL-delimited numstat stream without losing rename paths. */
-function parseDiffNumstat(stdout: string): DiffFileStat[] | undefined {
+function parseDiffNumstat(stdout: string, prefix = ""): DiffFileStat[] | undefined {
   if (stdout === "") return [];
   const fields = stdout.split("\0");
   const entries: DiffFileStat[] = [];
@@ -331,7 +331,7 @@ function parseDiffNumstat(stdout: string): DiffFileStat[] | undefined {
     if (counts === undefined) return undefined;
     const path = record.slice(secondTab + 1);
     index += 1;
-    let displayPath = path;
+    let displayPath = `${prefix}${path}`;
     if (path === "") {
       // With -z a rename is `added<TAB>deleted<TAB>NUL old NUL new NUL`.
       // The empty path in the first record is the rename marker.
@@ -340,7 +340,7 @@ function parseDiffNumstat(stdout: string): DiffFileStat[] | undefined {
       if (oldPath === undefined || newPath === undefined || oldPath === "" || newPath === "") {
         return undefined;
       }
-      displayPath = `${oldPath} -> ${newPath}`;
+      displayPath = `${prefix}${oldPath} -> ${prefix}${newPath}`;
       index += 2;
     }
     entries.push({ path: displayPath, ...counts });
@@ -441,7 +441,11 @@ export function gitDiffTool(workspaceRoot: string): ToolAdapter {
         const numstat = await runGit(ran.root, diffArgs(ran.pathspec, true), context?.signal);
         throwIfCancelled(context?.signal, "the git call");
         if (numstat.exitCode === 0) {
-          const entries = parseDiffNumstat(numstat.stdout);
+          const repository = repositoryName(workspaceRoot, ran.root);
+          const entries = parseDiffNumstat(
+            numstat.stdout,
+            repository === "." ? "" : `${repository}/`,
+          );
           if (entries !== undefined && entries.length > 1) {
             diff = formatDiffSummary(entries, output.stdout.length);
           }

@@ -377,7 +377,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   const activity = new ActivityIndicator(stdout);
   const startupNotes: string[] = [];
   const retiredNotice = retiredKeysNotice(config);
-  if (retiredNotice) startupNotes.push(retiredNotice);
   let startupReady = false;
 
   // The declared window holds from the start, and through a probe that fails.
@@ -618,6 +617,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       ...mirrorBanner(),
       connected: endpointReachable === true,
       unavailableServices: mcpRuntime.failures.length + lspRuntime.failures.length,
+      notices: retiredNotice ? [retiredNotice] : [],
       details: [
         workspaceRoot,
         `endpoint ${apiBase}`,

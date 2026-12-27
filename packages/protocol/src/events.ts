@@ -51,12 +51,12 @@ export type StopReason =
    */
   | "unresolved_warnings"
   /**
+   * No longer written: the stagnation budget that produced this reason has been removed.
    * The turn kept spending without advancing: total failures across
    * interleaved successes, or generations that produced neither a change nor a
    * new observation. Distinct from the LoopBudget reasons, which count
    * CONSECUTIVE failures and byte-identical repeats; this one is the shape
-   * those cannot see. Opt-in — see turn/stagnation.ts for why no ceiling here
-   * has a default.
+   * those cannot see. It was opt-in, and no ceiling here ever had a default.
    */
   | "budget_stagnation";
 
@@ -250,6 +250,7 @@ export interface TurnContinuationEvent extends EventBase {
     | "degenerate_output"
     | "post_edit_review"
     | "patch_failure"
+    /** No longer written: the progress checkpoint that inserted it has been removed. */
     | "inspection_progress"
     | "unresolved_warnings"
     /** A tool had something the answer may rest on and the model never saw. */
@@ -491,7 +492,8 @@ export interface ContextAccountingEvent extends EventBase {
   /**
    * UTF-8 bytes of JSON.stringify(tool) for each tool actually sent to the
    * provider, keyed by tool name in stable (locale-sorted) order. Only the
-   * provider-visible catalog appears: a tool hidden by routing is absent.
+   * provider-visible catalog appears: every tool in this record was sent to
+   * the provider.
    *
    * The per-tool values exclude the array delimiters and commas that
    * `toolSchemaBytes` includes, so they need NOT sum to `toolSchemaBytes`;
@@ -516,6 +518,8 @@ export interface ContextAccountingEvent extends EventBase {
  * One deliberate rewrite boundary in the provider projection. Canonical
  * history is untouched: historical reasoning may be omitted only from the
  * provider-bound projection.
+ * No longer written: the feature that produced this event has been removed.
+ * The type stays so transcripts written before it can still be read and shown.
  */
 export interface ContextEpochEvent extends EventBase {
   type: "context_epoch";
@@ -617,6 +621,8 @@ export interface ContextHandoffEvent extends EventBase {
  *
  * Content-free: group names come from the profile, and the message that
  * activated them is never copied here.
+ * No longer written: the feature that produced this event has been removed.
+ * The type stays so transcripts written before it can still be read and shown.
  */
 export interface ToolRoutingResolvedEvent extends EventBase {
   type: "tool_routing_resolved";
@@ -639,6 +645,8 @@ export interface ToolRoutingResolvedEvent extends EventBase {
  *
  * Content-free by construction: tool name, stream names and byte/line counts
  * only. No elided text, no path and no argument is copied here.
+ * No longer written: the feature that produced this event has been removed.
+ * The type stays so transcripts written before it can still be read and shown.
  */
 export interface ObservationProjectedEvent extends EventBase {
   type: "observation_projected";

@@ -46,6 +46,8 @@ export interface SessionBanner {
   mirror?: string;
   connected: boolean;
   unavailableServices?: number;
+  /** One-line startup notices, shown even without verbose mode. */
+  notices?: readonly string[];
   /** Extra paths and configuration facts, shown only in verbose mode. */
   details?: readonly string[];
 }
@@ -143,6 +145,9 @@ export function renderSessionBanner(
         : undefined,
     ].filter(Boolean);
     out.write(`${paint("!", "yellow", out)} ${facts.join(" · ")} · /diagnostics\n`);
+  }
+  for (const notice of banner.notices ?? []) {
+    out.write(`${paint("!", "yellow", out)} ${notice}\n`);
   }
   out.write(`${paint("/help for commands · /verbose for details", "grey", out)}\n\n`);
 }

@@ -71,7 +71,6 @@ export function loadHardTasks() {
     // about having run it.
     policy: { fileWritesPolicy: "allow", terminalPolicy: "allow" },
     timeoutMs: task.timeoutMs,
-    maxToolDepth: task.maxToolDepth,
     maxOutputTokens: task.maxOutputTokens,
     harness: {
       // Whatever the model does, LocalHarness must not touch what the task told it

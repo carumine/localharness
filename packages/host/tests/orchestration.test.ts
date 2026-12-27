@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CONFIG,
-  DEFAULT_TAIL_REMINDER,
   type LocalHarnessConfig,
   validateConfig,
 } from "@localharness/core";
@@ -19,15 +18,10 @@ describe("profileOrchestratorOptions", () => {
     const options = profileOrchestratorOptions(base, () => 65_536);
 
     expect(options).toEqual({
-      // Off by default: the digest cost ~2,100 bytes on every
-      // generation for a benefit that was never measurable, and the
-      // architectural premise (Gemma's sliding window) left with the model.
-      tailReminder: undefined,
       maxMalformedToolCallRetries: base.editing.malformedToolCallRetries,
       maxDegenerateOutputRetries: 1,
       maxProviderRetries: 1,
       maxToolCallsPerGeneration: base.agent.maxToolCallsPerGeneration,
-      contextEpoch: undefined,
       // On by default: no profile has to ask for one tool result not to take
       // more than a fifth of the window.
       toolResultContextShare: 0.2,
@@ -38,14 +32,13 @@ describe("profileOrchestratorOptions", () => {
     expect(options.getContextSize?.()).toBe(65_536);
   });
 
-  it("carries the digest only when the profile switches it back on", () => {
-    // It stays switchable for anyone serving a model with an aggressive
-    // sliding window: that premise makes the spend sensible again.
-    const base = config();
-    base.agent.reanchorPolicy = true;
-    expect(profileOrchestratorOptions(base, () => undefined).tailReminder).toBe(
-      DEFAULT_TAIL_REMINDER,
-    );
+  it("does not derive a tail reminder from the profile", () => {
+    const base = validateConfig({ agent: { reanchorPolicy: true } });
+    expect(base.retiredKeys).toEqual(["agent.reanchorPolicy"]);
+    const options = profileOrchestratorOptions(base, () => undefined);
+
+    // The plan reminder is composed in core, not passed through these options.
+    expect("tailReminder" in options).toBe(false);
   });
 
   // Same reason as the per-generation ceiling: if the spend thresholds stay in
@@ -90,73 +83,18 @@ describe("profileOrchestratorOptions", () => {
     ).toBe(2);
   });
 
-  it("arms the progress checkpoint only from the profile", () => {
-    const base = config();
-    const disarmed = profileOrchestratorOptions(base, () => undefined);
-    expect(disarmed).not.toHaveProperty("maxReadOnlyCallsBeforeProgressNudge");
-    expect(disarmed).not.toHaveProperty("maxProgressNudges");
-
-    base.agent.progressNudge = { afterReadOnlyCalls: 40, maxNudges: 1 };
-    const armed = profileOrchestratorOptions(base, () => undefined);
-    expect(armed.maxReadOnlyCallsBeforeProgressNudge).toBe(40);
-    expect(armed.maxProgressNudges).toBe(1);
-  });
-
-  it("carries an opt-in context epoch policy through unchanged", () => {
-    const base = config();
-    base.agent.contextEpoch = {
-      triggerRatio: 0.9,
-      minimumReclaimBytes: 4096,
-      minimumGeneration: 3,
-      minimumGenerationGap: 6,
-    };
-
-    expect(
-      profileOrchestratorOptions(base, () => undefined).contextEpoch,
-    ).toEqual(base.agent.contextEpoch);
-  });
-
-  it("carries an opt-in tool routing allowlist through unchanged", () => {
-    const base = config();
-    base.agent.toolRouting = { include: ["read_file", "search_text"] };
-    expect(
-      profileOrchestratorOptions(base, () => undefined).toolRouting,
-    ).toEqual({ include: ["read_file", "search_text"] });
-  });
-
-  it("leaves tool routing undefined when the profile does not enable it", () => {
-    const base = config();
-    expect(base.agent.toolRouting).toBeUndefined();
-    expect(
-      profileOrchestratorOptions(base, () => undefined).toolRouting,
-    ).toBeUndefined();
-  });
-
-  // The same validated document must reach the orchestrator options that every
-  // host spreads, so CLI, web and editor advertise the identical catalog.
-  it("propagates a validated routing profile to the orchestrator options", () => {
+  // Retired profile keys are reported and ignored. Direct callers can still
+  // construct orchestrator options with the runtime policy.
+  it("reports retired routing profiles", () => {
     const enabled = validateConfig({
       agent: { toolRouting: { enabled: true, include: ["read_file"] } },
     });
-    expect(
-      profileOrchestratorOptions(enabled, () => undefined).toolRouting,
-    ).toEqual({ include: ["read_file"] });
+    expect(enabled.retiredKeys).toEqual(["agent.toolRouting"]);
 
     const disabled = validateConfig({
       agent: { toolRouting: { enabled: false, include: ["read_file"] } },
     });
-    expect(
-      profileOrchestratorOptions(disabled, () => undefined).toolRouting,
-    ).toBeUndefined();
-  });
-
-  it("drops the tail reminder when re-anchoring is disabled", () => {
-    const base = config();
-    base.agent.reanchorPolicy = false;
-
-    expect(profileOrchestratorOptions(base, () => undefined).tailReminder).toBe(
-      undefined,
-    );
+    expect(disabled.retiredKeys).toEqual(["agent.toolRouting"]);
   });
 
   it("reads the context size at every call, not once at construction", () => {

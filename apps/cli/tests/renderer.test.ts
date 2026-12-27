@@ -405,6 +405,36 @@ describe("compact layout", () => {
     expect(rendered).not.toContain("private/path");
   });
 
+  it("shows startup notices without verbose and only once in verbose", () => {
+    const base = {
+      workspace: "demo",
+      profile: "local",
+      location: "local",
+      access: "file ask",
+      chats: 0,
+      storage: "0.0 MB",
+      connected: true,
+    };
+    const notice = "Configuration: retired settings are ignored";
+    const without = sink();
+    renderSessionBanner(base, without);
+    expect(without.lines.join("")).not.toContain(notice);
+
+    const plain = sink();
+    renderSessionBanner({ ...base, notices: [notice] }, plain);
+    expect(plain.lines.join("")).toContain(notice);
+
+    const verbose = sink();
+    renderSessionBanner(
+      { ...base, notices: [notice], details: ["config C:/config.yaml"] },
+      verbose,
+      { verbose: true },
+    );
+    const rendered = verbose.lines.join("");
+    expect(rendered).toContain("config C:/config.yaml");
+    expect(rendered.split(notice)).toHaveLength(2);
+  });
+
   it("shows a Mirror row only while a copy is leaving", () => {
     const base = {
       workspace: "demo",

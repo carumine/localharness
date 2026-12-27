@@ -266,7 +266,6 @@ def bigcodebench_tasks(dataset_dir, count, verbose):
             "changedOnly": ["solution.py"],
             "unchanged": ["test_visible.py", "TASK.md"],
             "timeoutMs": 600000,
-            "maxToolDepth": 24,
             "maxOutputTokens": 4096,
         })
         if verbose:
@@ -372,7 +371,6 @@ def livecodebench_tasks(dataset_dir, count, verbose):
             "changedOnly": ["solution.py"],
             "unchanged": ["test_visible.py", "TASK.md"],
             "timeoutMs": 600000,
-            "maxToolDepth": 24,
             "maxOutputTokens": 4096,
             # A correct solution to a hard AtCoder problem can still be too slow
             # in CPython. The verifier prints TIMEOUT rather than a wrong answer,

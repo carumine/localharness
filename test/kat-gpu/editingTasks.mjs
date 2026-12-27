@@ -190,7 +190,6 @@ export const EDITING_TASKS = [
       "trimmed and case-insensitively, with upper-case group keys (for example 'IT'). Change " +
       "only what the fix needs.",
     policy: { fileWritesPolicy: "allow", terminalPolicy: "deny" },
-    maxToolDepth: 20,
     files: { "src/localizationGrouping.js": GROUPING, "package.json": '{ "type": "module" }\n' },
     harness: {
       exitCodeMatchesOutcome: true,
@@ -233,7 +232,6 @@ export const EDITING_TASKS = [
       "Replace the whole content of config/app.ini with exactly these six lines, and nothing " +
       "else:\n\n[server]\nport = 9090\nhost = 0.0.0.0\n\n[logging]\nlevel = debug\n",
     policy: { fileWritesPolicy: "allow", terminalPolicy: "deny" },
-    maxToolDepth: 12,
     files: { "config/app.ini": INI, "package.json": '{ "type": "module" }\n' },
     harness: {
       exitCodeMatchesOutcome: true,
@@ -266,7 +264,6 @@ export const EDITING_TASKS = [
       "subtract that percentage from the subtotal and round the result to the nearest cent. " +
       "Leave every other function exactly as it is.",
     policy: { fileWritesPolicy: "allow", terminalPolicy: "deny" },
-    maxToolDepth: 20,
     files: { "src/billing.js": billingModule(), "package.json": '{ "type": "module" }\n' },
     harness: {
       exitCodeMatchesOutcome: true,
@@ -316,7 +313,6 @@ export const EDITING_TASKS = [
       "describe as describeA, describeB, describeC, describeD, describeE and describeF. Read " +
       "each module before you change it.",
     policy: { fileWritesPolicy: "allow", terminalPolicy: "deny" },
-    maxToolDepth: 48,
     // Half the window, so a job this size is certain to cross it.
     profileExtra: { agent: ["      contextHandoff:", "        enabled: true", "        triggerRatio: 0.5"] },
     files: ratesModules(),

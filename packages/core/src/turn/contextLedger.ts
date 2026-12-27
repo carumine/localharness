@@ -136,8 +136,8 @@ export function accountGenerationContext(
     .reduce((total, message) => total + contentBytes(message), 0);
 
   // Per-tool schema bytes for the tools ACTUALLY sent to the provider. The
-  // input list is already the provider-visible catalog (routing narrows it
-  // upstream), so a hidden tool never appears here. Each value is the serialized
+  // input list is already the provider-visible catalog, so a tool omitted from
+  // it never appears here. Each value is the serialized
   // schema alone; array delimiters and commas are excluded, which is why these
   // need not sum to toolSchemaBytes.
   const toolSchemaByTool = new Map<string, number>();

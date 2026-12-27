@@ -42,7 +42,7 @@ export const MODEL_KEYS = [
   "chatTemplateKwargs",
 ] as const;
 
-/** Open `agent:` and reject keys that are not part of the current contract. */
+/** Open `agent:` and reject misspelled or unsupported keys. */
 export function agentSection(root: Record<string, unknown>): Record<string, unknown> {
   const agent = asSection(root, "agent");
   rejectUnknownKeys(agent, "agent", AGENT_KEYS);
@@ -187,7 +187,12 @@ function chatTemplateKwargs(
   return Object.keys(kwargs).length > 0 ? kwargs : undefined;
 }
 
-/** The already-opened agent sections, passed by name rather than by position. */
+/**
+ * The already-opened `agent` sections, passed by name rather than by position.
+ * Four sections of the same `Record<string, unknown>` type make a positional
+ * list a transposition waiting to happen: swapping two arguments would compile
+ * cleanly and validate the wrong policy.
+ */
 export interface AgentSections {
   agent: Record<string, unknown>;
   contextHandoff: Record<string, unknown>;

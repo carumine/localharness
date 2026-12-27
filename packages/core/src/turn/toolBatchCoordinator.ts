@@ -31,12 +31,12 @@ function advancesRevision(
   toolName: string,
   outcome: ToolOutcome | undefined,
 ): boolean {
-  const changedPaths = (outcome?.changedPaths ?? [])
-    .filter((entry) =>
+  return (
+    outcome?.status === "succeeded" &&
+    (outcome.changedPaths ?? []).some((entry) =>
       toolName === "run_command" ? !entry.path.endsWith(".tsbuildinfo") : true,
     )
-    .map((entry) => entry.path);
-  return outcome?.status === "succeeded" && changedPaths.length > 0;
+  );
 }
 
 export interface ToolBatchServices {
