@@ -17,7 +17,7 @@ import { historyFromEvents } from "../src/replay.js";
 import { Transcript } from "../src/transcript.js";
 import { TurnOrchestrator, type GenerateFn } from "../src/orchestrator.js";
 import { outcomeForModel } from "../src/turn/messages.js";
-import { capToolMessage, toolResultCapBytes } from "../src/turn/resultCap.js";
+import { capToolMessage, keepHeadAndTail, toolResultCapBytes } from "../src/turn/resultCap.js";
 
 const lines = (count: number, prefix = "line"): string =>
   Array.from({ length: count }, (_, index) => `${prefix} ${index} ${"x".repeat(40)}`).join("\n");
@@ -29,6 +29,57 @@ const succeeded = (output: string): string =>
     changedPaths: [],
     verification: { status: "success", details: "exit code 0" },
   });
+
+const countLines = (text: string): number => {
+  if (text === "") return 0;
+  return 1 + (text.match(/\n/g)?.length ?? 0);
+};
+
+describe("keepHeadAndTail", () => {
+  it("leaves text that fits within the limit untouched", () => {
+    const text = "short\ntext";
+    expect(keepHeadAndTail(text, utf8Bytes(text))).toBeUndefined();
+    expect(keepHeadAndTail(text, utf8Bytes(text) + 20)).toBeUndefined();
+  });
+
+  it("keeps verbatim ends and accounts for every byte and line", () => {
+    const text = lines(40);
+    const limit = 120;
+    const kept = keepHeadAndTail(text, limit);
+    expect(kept).toBeDefined();
+    const { head, tail, elidedBytes, elidedLines } = kept!;
+
+    expect(text.startsWith(head)).toBe(true);
+    expect(text.endsWith(tail)).toBe(true);
+    expect(utf8Bytes(head) + utf8Bytes(tail) + elidedBytes).toBe(utf8Bytes(text));
+    expect(countLines(head) + countLines(tail) + elidedLines).toBe(countLines(text));
+    expect(utf8Bytes(head) + utf8Bytes(tail)).toBeLessThanOrEqual(limit);
+  });
+
+  it("never splits multi-byte characters at any of forty consecutive limits", () => {
+    const text = `${"è".repeat(24)}\n${"漢".repeat(24)}\n${"🙂".repeat(24)}`;
+
+    for (let limit = 1; limit <= 40; limit += 1) {
+      const kept = keepHeadAndTail(text, limit);
+      expect(kept).toBeDefined();
+      const { head, tail, elidedBytes } = kept!;
+      expect(head).not.toContain("�");
+      expect(tail).not.toContain("�");
+      expect(text.startsWith(head)).toBe(true);
+      expect(text.endsWith(tail)).toBe(true);
+      expect(utf8Bytes(head) + utf8Bytes(tail) + elidedBytes).toBe(utf8Bytes(text));
+      expect(utf8Bytes(head) + utf8Bytes(tail)).toBeLessThanOrEqual(limit);
+    }
+  });
+
+  it("cuts a single enormous line even without a line boundary", () => {
+    const text = "x".repeat(50_000);
+    const kept = keepHeadAndTail(text, 256);
+    expect(kept).toBeDefined();
+    expect(utf8Bytes(kept!.head) + utf8Bytes(kept!.tail)).toBeLessThan(utf8Bytes(text));
+    expect(utf8Bytes(kept!.head) + utf8Bytes(kept!.tail)).toBeLessThanOrEqual(256);
+  });
+});
 
 describe("toolResultCapBytes", () => {
   it("is a share of the window in bytes, and absent without a window or a share", () => {

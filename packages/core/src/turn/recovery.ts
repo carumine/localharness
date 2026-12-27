@@ -8,15 +8,14 @@
  *
  * Here the pattern lives in one place and the limits are read together. The
  * branches stay next to the evidence that triggers them: provider errors and
- * completions in TurnExecution, outcomes and checkpoints in
- * ToolBatchCoordinator.
+ * completions in TurnExecution, and tool outcomes, warnings and malformed-call
+ * recovery in ToolBatchCoordinator.
  */
 
 /** The recovery paths that consume an allowance. */
 export type RecoveryReason =
   | "malformed_tool_call"
   | "degenerate_output"
-  | "inspection_progress"
   | "unresolved_warnings"
   | "pending_tool_notice"
   | "empty_answer"

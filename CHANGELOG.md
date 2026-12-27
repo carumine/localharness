@@ -22,118 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chunks are kept byte for byte. The conversation shows an *AI-generated* label
   beside the picture. A picture that cannot be marked is refused, not stored.
   README: *Responsible use and the EU AI Act*.
-- **`config.yaml` is the one place a setting is written.** Three machine
-  sections sit next to `profiles:`, the same for every profile: `mirror:`
-  (`url`, `tokenFile`, `host`, `redact`; read by the CLI and VS Code),
-  `remote:` (`url`; VS Code only) and `webHost:` (one key per
-  `localharness-web` option: `host`, `port`, `allowedHosts`, `authTokenFile`,
-  `resumeLast`, `notifications.*`, `mirror.*`, `published.*`). They are
-  validated like a profile section (unknown keys refused, token paths absolute
-  or under `~`, the mirror's `url` and `tokenFile` together). Flags and VS Code
-  settings remain as overrides, with one precedence: option > VS Code setting
-  > environment variable > `config.yaml` > default. `/status` names where the
-  running mirror came from (CLI and VS Code), and the web host's startup lines
+- **`config.yaml` is the one place a setting is written.** Two machine
+  sections sit next to `profiles:`: `remote:` (`url`; VS Code only) and
+  `webHost:` (one key per `localharness-web` option: `host`, `port`,
+  `allowedHosts`, `authTokenFile`, `resumeLast`, `notifications.*`,
+  `published.*`). They are validated like a profile section (unknown keys
+  refused, token paths absolute or under `~`). Flags and VS Code settings
+  remain as overrides, with one precedence: option > VS Code setting >
+  environment variable > `config.yaml` > default. The web host's startup lines
   name the `webHost` keys it used.
-- `localharness --no-mirror` starts a session without the mirror that
-  `config.yaml` or the environment asks for; `/mirror on` can still start one.
-- **Watch a chat that runs elsewhere (mirror).** A machine that runs a chat can
-  push a read-only copy of it to a `localharness-web` hub, so a phone or a second
-  machine follows the work while the work, the approvals and the tools stay where
-  they run. The owner opts in with `--mirror-to <url>` and
-  `--mirror-token-file <path>` (in VS Code `localharness.mirror.url` and
-  `.tokenFile`, where only the path of the token is stored, never the secret),
-  labels the machine with `--mirror-host <name>`, and can add `--mirror-redact`
-  to mask credential-looking text in the copy alone: the local transcript keeps
-  exactly what happened. Off by default, and `localharness run` refuses the
-  mirror flags because a run writes a contract and not a transcript. A hub
-  accepts copies only when started with `--mirror-token-file`, keeps them
-  encrypted at rest like its own transcripts, and forgets them
-  `--mirror-retention-days` after the owner last spoke (default 7, checked at
-  startup and every hour) or past `--mirror-max-mb` for all copies together
-  (default 2048, 64 MiB per chat). A write the hub's disk refuses answers 503 and
-  the owner sends the same batch again; a body too large (413) halves the batch;
-  a discarded chat's copy stays deleted instead of coming back empty with the
-  next heartbeat, and a DELETE the hub did not receive is asked again on each
-  heartbeat; a resumed chat (or one carried across a profile switch) continues
-  the copy the hub holds instead of replacing it; a chat the host moves away
-  from releases its client. The
-  mirror token is one trust domain: any owner holding it can replace or delete
-  any copy on that hub. Copies arrive on `POST /api/mirror/<chatId>/events` with the mirror token — a
-  different secret from the one that opens the page, so revoking a copy does not
-  lock the viewer out — and are idempotent by sequence number, so a client that
-  loses the network resumes from its own number instead of duplicating a turn.
-  The page gains an «other devices» section listing the copies with their host
-  and whether the owner is listening, and opens one showing what the hub holds:
-  no route takes an approval, a command or a file from a viewer, so answers,
-  tools and approvals stay where the chat runs. The one thing a viewer may send
-  is text for the owner, described two entries below.
-
-- **Turn the mirror on in the middle of a chat.** In VS Code the `+` menu of the
-  composer has a «Remote control…» entry under a separator: it asks for the hub
-  URL and the path of the mirror token in an editor — never in the chat box,
-  because what is typed there goes into the transcript and so into the copy —
-  shows what would leave (everything from the **first** event of the chat, tool
-  output included), what stays, how the hub stores it and a warning when the URL
-  is plain http, and lets you pick masked or as-recorded for that chat alone.
-  Nothing is sent before that confirmation. While on, a `→ host:port` badge stays
-  in the top bar and the entry stays clickable during a running turn, because
-  moving where events are copied does not touch the turn in progress; it is only
-  disabled while a model switch is running or the chat is read-only. Turning it
-  off stops the copy and keeps the hub side, so discarding the chat still deletes
-  the copy there. The same action is the `LocalHarness: Toggle Remote Control`
-  command. `MirrorSink` gained `active` plus `pump()`/`restart()` hooks and
-  `createMirrorGate()` owns one sink per chat, off by default; a client that
-  restarts from zero is realigned by the hub's `409 {expected}`, so re-enabling
-  never duplicates a turn.
-
-- **`/remote` in the CLI.** `/remote` reports whether a hub is being sent a copy
-  of this session and with what label, `/remote on` lights it on the hub of
-  `LOCALHARNESS_MIRROR_URL` or on one named there (`/remote on <url>
-  <token-file>`, where the second argument is the path of the token and never the
-  token), `/remote off` stops it. The same confirmation appears before the first
-  batch and its answer — `[m]` masked, `[p]` as recorded, anything else no —
-  decides what leaves; asking at the prompt is safe because the prompt line is
-  not the chat and so is never recorded or copied. While the copy runs the prompt
-  carries a `→` next to the recording dot and `/status` gains a `Mirror` row.
-  Between turns only: the prompt is not read while a turn runs.
-
-- **A mailbox on the hub for a mirrored chat.** A hub can now hold text that a
-  viewer left for the machine that owns the chat, and hand it back to that
-  machine — nothing more. The owner offers it per batch (`acceptsInput`, off
-  unless the owner said so, and it can take the offer back mid-chat without a
-  restart); a page leaves text with `POST /api/mirror/<chatId>/input`, which is
-  the only mirror route a browser reaches with a body and so sits below the
-  same-origin and content-type checks like every other mutation; the owner reads
-  it with `GET /api/mirror/<chatId>/input?wait=<ms>` (held open, bounded to 60
-  s, woken by new text) and the queue is emptied only after the answer was
-  written, so a read whose socket died leaves the text where it was. The queue
-  is stored through the same codec as the copy — encrypted at rest when the
-  host's transcripts are — bounded to 16 messages of 4000 characters, and given
-  no meaning: it is not a command, not an approval, and no code here runs it. The
-  surfaces that carry it to the two people involved are the next entry.
-
-- **The mailbox reaches the people.** Text a viewer leaves now travels the whole
-  link and stops where a person reads it. `MirrorClient` reads the queue itself
-  (`GET …/input?wait=25000`, held open and woken by new text, on a loop of its
-  own because it sleeps for tens of seconds); while the owner's offer is closed
-  it sleeps on a local 5 s timer instead of polling a hub over a link that costs,
-  and `inputsChanged()` reads at once when the offer reopens rather than waiting
-  out that sleep. `MirrorInbox` holds the text on the owner's machine:
-  deduplicated by message id, because delivery is at-least-once and a redelivery
-  must not read as the same person saying the same thing twice, capped at 32 with
-  the oldest going first, and kept exactly as typed. In the CLI arriving text
-  prints a notice above the prompt without redrawing a half-typed line,
-  `/remote inbox [clear]` lists it or throws it away, and `/remote input on|off`
-  closes or reopens the offer without touching the copy; printing goes through
-  `safeTerminalText`, which strips escape sequences and control characters so
-  words from another machine cannot redraw the owner's terminal. In VS Code the
-  text lands in the message box as a **draft** that nobody but a person at that
-  keyboard can send, with a waiting counter on the badge and a «Text from the
-  viewer» entry next to «Remote control…». The hub's page gains a box under the
-  mirrored chat — Enter sends, Shift+Enter breaks a line — with a «N waiting»
-  badge, and the box is gone when the owner closed the offer. Nothing in this
-  entry sends a message, approves a tool or runs a command: the words become part
-  of a chat only when someone at the owning machine types them.
 - **`FEATURES.md`**, one page that lists every feature by surface and section
   with a pointer to where it is explained, and a CI workflow (`.github/workflows/ci.yml`)
   that runs the gates of `CONTRIBUTING.md` on Node 22 and 24, next to the
@@ -172,9 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Data classes (`privacy:`).** A profile has a data class: `public`,
   `internal` (default) or `client`. In `client` the class requires
-  `tools.webPolicy: ask|deny` and keeps `delegate_task` on the profile's own
-  endpoint; `privacy.clientRoots` holds every workspace inside the listed
-  folders to those rules under any profile.
+  `tools.webPolicy: ask|deny`; `privacy.clientRoots` holds every workspace
+  inside the listed folders to those rules under any profile.
 
 - **Reasoning record (`transcripts.reasoning`).** Off by default. When a
   profile turns it on, each completed generation's `reasoning_content` is
@@ -219,8 +115,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `share` it asks only for `history.category`, and nothing about the
   workspace leaves. Only the CLI writes entries so far.
 - **Diff and Undo of the host's changes in VS Code remote mode.** The web host
-  journals each verified `edit_file`, `write_file`, `delete_file` and
-  `rename_symbol` change in memory with its before and after (the editor's own
+  journals each verified `edit_file`, `write_file` and `delete_file` change in
+  memory with its before and after (the editor's own
   review snapshots; no Git needed, nothing written to disk) and serves it on
   `GET /api/changes`, `GET /api/changes/file` and `POST /api/changes/undo`,
   with a `changes_updated` event. The extension shows a card per change on its
@@ -284,26 +180,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starts a read-only server in the host process that serves only those pages,
   the index and a listing, with a Content-Security-Policy that blocks every
   remote fetch. Without the section nothing changes.
-- **`delegate_task`: workers on other profiles.** A `delegate:` section
-  (`profiles`, `maxCalls`, `maxGenerations`, `timeoutMs`, `allowWrites`) lets
-  the model hand a sub-task to another profile of the configuration file,
-  which runs a bounded agent loop in a fresh context with read-only tools and
-  reports back. Workers cannot delegate in turn.
 - **Memory: current state, imports, a snapshot index.** The memory stays
   local, one store per device. The session's index is a snapshot refreshed
   after every change and at each compaction; `memory import <dir>` loads Markdown memories with a front
   matter, `memory list` prints the index. The memory prompt now says that
   memories describe the current state and are replaced, not accumulated.
-- **A code index with `codebase_search` (`memory.codeIndex: true`).** Line
-  windows of the workspace's text files in SQLite with FTS5 and optional
-  embeddings, refreshed incrementally; the tool answers a conceptual question
-  with file and lines, and its verification checks the pointed-at files are
-  unchanged. `localharness memory index` builds it. Off by default.
-- **Claude as a profile (`model.provider: anthropic`).** New package
-  `@localharness/provider-anthropic` on the official SDK: history and tools
-  translated, prefix cached, effort from `reasoningEffort`, raw blocks replayed
-  for preserved thinking. Used by workers; the hosts' chat model remains on
-  the OpenAI-compatible provider.
 - **The plan in a dropdown on the VS Code top bar.** The `Plan` button sits to
   the left of `Transcript`, appears when the model files its first plan and
   carries its progress (`Plan 3/7`). The dropdown under it lists the steps with
@@ -348,22 +229,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written by a tool the policy has ruled on, and this request does not pass
   through the policy. The service's health is probed with the model's and shown
   on the control before anyone waits for a picture.
-- **`write_file` and `edit_file`, beside `apply_patch`.** Until now
-  `apply_patch` was the only way to change file content. The route was sound;
-  the grammar was the cost, and it was highest where it bought least: in the
-  run of 27 September four of eight failed mutations and all three blocked
-  commands were attempts to create a file. `write_file(path, content)` creates
-  a file or replaces all of one, keeping an existing file's line endings (and
-  succeeds without writing when the file already holds that content);
-  `edit_file(path, old_string, new_string, replace_all?)` replaces one exact
-  piece of text, refuses to choose between several matches, and falls back to
-  whole-line matching that tolerates a wrong indentation. Neither is a second
-  route to disk: both build the plan `apply_patch` builds and commit it through
+- **`write_file` and `edit_file` change file content.** `write_file(path,
+  content)` creates a file or replaces all of one, keeping an existing file's
+  line endings (and succeeds without writing when the file already holds that
+  content); `edit_file(path, old_string, new_string, replace_all?)` replaces one
+  exact piece of text, refuses to choose between several matches, and falls back
+  to whole-line matching that tolerates a wrong indentation. Both commit through
   the same transaction — Tree-sitter preflight, journalled commit and rollback,
   the post-change warnings, hash verification — and both are covered by the VS
-  Code Accept/Undo review, the host commit of CLI and Web, post-edit
-  diagnostics and workspace policy rules. The system prompt and the tail
-  reminder name the three tools and leave the choice to the model.
+  Code Accept/Undo review, the host commit of CLI and Web, post-edit diagnostics
+  and workspace policy rules. The system prompt and the tail reminder name the
+  file tools and leave the choice to the model.
 - **`tools.commandTimeouts`: how long a command may run, said by the profile.**
   `defaultMs` is used when the model names no timeout and `maxMs` is the most
   it may ask for (60 s and 600 s when the profile says nothing, up to an hour);
@@ -376,8 +252,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   far `timeoutMs` can be raised.
 - **`model.contextSize`: the context window of an endpoint that reports none.**
   llama-server states its `n_ctx`; a hosted OpenAI-compatible API states
-  nothing, and without a size the context gauge, the stop before the window
-  overflows and `agent.contextHandoff` had nothing to measure against. In the
+  nothing, and without a size the context gauge and the stop before the window
+  overflows had nothing to measure against. In the
   transcripts up to 2 October a remote profile with the handoff enabled sent
   prompts of up to 650,000 tokens — 287 million prompt tokens in 27 turns, two
   thirds of them in requests above 400,000 — and never handed a context over.
@@ -385,19 +261,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the smaller is used, so a declaration can also keep a very large window to
   the part of it worth paying for.
 - **A blocking warning for a relative import that resolves to nothing.** When
-  a patch makes a JavaScript or TypeScript file import `./x` or `../x` and no
-  file answers to that path, `apply_patch` says so at once (`unresolved_imports`)
+  an edit makes a JavaScript or TypeScript file import `./x` or `../x` and no
+  file answers to that path, the file edit says so at once (`unresolved_imports`)
   and the turn cannot close as completed until the file exists or the import is
-  corrected. Only imports the patch introduced are checked, and anything that
+  corrected. Only imports the edit introduced are checked, and anything that
   could plausibly answer one — another extension, a folder, a platform suffix —
   counts as resolved.
-- **`agent.progressNudge`: an opt-in checkpoint for long read-only turns.**
-  After `afterReadOnlyCalls` successful reads in a row that changed nothing,
-  the model is told once (`maxNudges`, 1–3, default 1) that an analysis needs
-  no edit and its findings are due. The mechanism existed but no host could
-  arm it; it stays off unless a profile asks, because the count alone never
-  separated a sterile loop from real work.
-- **A new Web and Desktop chat.** Answers are rendered as Markdown — headings,
+- **A new Web chat.** Answers are rendered as Markdown — headings,
   lists, task lists, tables, quotes, links and display math — by a parser that
   produces data and a renderer that builds elements one by one, so the page
   still has no `innerHTML` and model output still reaches the DOM only as text
@@ -424,10 +294,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   model and whether the transcription service answers `/health`, and checks a
   message with photos against a fresh probe, refusing it with
   `code: vision_unavailable` when the model cannot see.
-- **Desktop**: the window remembers its size and position (and forgets a
-  position on a monitor that is gone), links in answers open in the system
-  browser, File → New Chat (Ctrl+N), menus in Italian on an Italian system, the
-  menu bar hidden behind Alt, and clipboard writes allowed for the copy buttons.
 
 ### Changed
 - **Turn guards are shared by every host.** `TURN_GUARDS` now supplies the
@@ -465,24 +331,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `readonly`), and a new `tools.mcpReadOnlyPolicy` rules those tools; absent,
   they follow `mcpPolicy`, and Allow sets it to `allow`. A `deny` in
   `mcpPolicy` still refuses them. The server has to declare the hint.
-- VS Code: the five `localharness.remote.url` and `localharness.mirror.*`
-  settings are overrides of `config.yaml`; empty, they leave the file in
-  charge. `localharness.mirror.redact` counts only when written, and a written
-  `false` now wins over `LOCALHARNESS_MIRROR_REDACT=on` as the other settings
-  already won over their variables. **Disconnect from Remote Host** says where
+- VS Code: `localharness.remote.url` is an override of `config.yaml`; empty,
+  it leaves the file in charge. **Disconnect from Remote Host** says where
   to remove a host that comes from `config.yaml`.
-- **One word per concept in the three hosts.** The read-only copy of a chat is
-  **Mirror** everywhere: `/mirror` is the command, `/remote` stays as an alias,
-  and "Remote" only names the remote host. Session permissions have the same four
-  modes in the CLI, VS Code and the web page — **Profile**, **Ask**, **Allow**,
-  **Deny** (VS Code had two); a new VS Code chat still starts on Allow or Ask, as
-  before, and Ask/Allow there cover file writes, the terminal and the browser.
+- **One word per concept in the three hosts.** Session permissions have the same
+  four modes in the CLI, VS Code and the web page — **Profile**, **Ask**,
+  **Allow**, **Deny** (VS Code had two); a new VS Code chat still starts on Allow
+  or Ask, as before, and Ask/Allow there cover file writes and the terminal,
+  while MCP stays as the profile says.
 - **First run says what is missing.** Without a configuration file the CLI, VS
   Code and the web page say so and name the built-in endpoint, instead of only
   "server not reachable".
-- **`/help` in six groups** (Chat, Model and profile, Tools and permissions,
-  Memory and context, Collaboration, Diagnostics), generated from the one command
-  reference; the web composer says that `/` lists the commands.
+- **`/help` in five groups** (Chat, Model and profile, Tools and permissions,
+  Memory and context, Diagnostics), generated from the one command reference;
+  the web composer says that `/` lists the commands.
 - `localharness --version` and `localharness-web --version`; VS Code
   **LocalHarness: Open Configuration File** (offers a minimal file when none
   exists).
@@ -492,7 +354,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `deny` in the profile holds under every session mode.** `/permissions
   allow` or `ask` in the CLI, and the permission selector of the web host
   (which every remote device shares), loosen only what the profile asks
-  about; a `deny` for file writes, terminal, MCP or delegation stays. A `deny`
+  about; a `deny` for file writes, terminal or MCP stays. A `deny`
   session still tightens everything.
 - **Session modes last for one chat on one profile.** Permission and SSH
   modes go back to the profile with a new or reopened chat and a profile
@@ -501,10 +363,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until the host restarted.
 - **CLI `/undo` is refused when file writes are denied**, by the profile or
   by `/permissions deny`, like the web host's Undo.
-- **Workers never get SSH.** The workers of `delegate_task` run with
-  `sshPolicy: blocked`, whatever their own profile, the delegating profile or
-  the chat's `/ssh allow` say.
-  Before, a worker took `sshPolicy` from its own profile.
 - **VS Code previews a local Markdown artifact as escaped text**, like a
   remote one, instead of the editor's Markdown preview, which loads `https`
   images: opening an artifact sends nothing out.
@@ -524,44 +382,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`/undo` in the CLI is refused when file writes are denied** (profile or
   session deny), like the web host's Undo: an undo writes files.
-- **`web_search` needs nothing configured; the SearXNG and Brave API backends
-  are removed.** Search existed only for a profile that named a search service
-  in `web.search` — an instance to run, or a key to buy — and on 5 October
-  neither machine this project runs on had one, so neither had search. The
-  engines are now built in: `web_search` reads the no-JavaScript result page of
-  DuckDuckGo and, when that one is rate limiting or returns nothing, of Brave
-  Search, through the same guarded transport as any fetch. The result names the
-  engine that answered and why an earlier one did not; an engine that said
-  "too many requests" is left alone for ten minutes (or for its `Retry-After`)
-  instead of being asked first again. DuckDuckGo's answer to too many requests
-  is an HTTP 202 page with no results in it, which is read as rate limiting
-  and not as "nothing found". `web.search` in a profile is now refused with a
-  message that says to delete it.
-- **A turn is no longer stopped for how many calls it makes;
-  `agent.maxToolDepth` and `agent.maxReadOnlyDepth` are removed.** They counted
-  calls, not loops: on 6 August an analysis ended at 24 successful, distinct
-  reads, on 23 September a feature turn at 65 reads after eight successful
-  patches, and the profiles in use had both set to 500. What recognises a loop
-  stays — consecutive failures, the same call repeated, too many calls in one
-  message — and a turn that must end whatever it does is bounded by
-  `agent.turnCost.stopTokens`. Re-arming a watch on a running process, which
-  was bounded only by the read-only depth, is now bounded only by that and by
-  Stop. A profile that still sets either key is refused with a message that
-  says to delete the line.
-- **`agent.maxIdenticalCalls` defaults to 20, from 6.** Re-running the same
-  test command after each fix is the ordinary rhythm of a coding turn, and the
-  count already restarts when the workspace changes.
-- **The web tools are always on; `tools.networkPolicy` is removed.** They
-  existed only for a profile with a `web:` section and waited for approval on
-  every call. Both are now built for every profile and admitted without a
-  prompt: this is a personal assistant, and a question before each search made
-  it useless for looking things up. `web:` remains as an optional place for
-  `fetch` limits and `allowPrivateNetwork`; a profile that still sets
-  `networkPolicy` is refused with a message that says to delete the line,
-  because a `deny` accepted and ignored would be a file that says the network
-  is off while the model searches. The session permission modes no longer
-  touch the web tools; a workspace policy file with `unstructuredTools: deny`
-  still denies them for that project.
+- **`web_search` needs nothing configured.** The built-in engines read the
+  no-JavaScript result pages of DuckDuckGo and Brave Search through the same
+  guarded transport as any fetch. The result names the engine that answered;
+  rate limiting is backed off, and a profile's `web.search` setting is refused
+  with a message that says to delete it.
+- **A turn is no longer stopped for how many calls it makes.** The old
+  `agent.maxToolDepth`, `agent.maxReadOnlyDepth` and `agent.turnCost` settings
+  are retired; old values are ignored and reported through `retiredKeys`.
+  The remaining loop guards are consecutive failures, the same call repeated
+  and too many calls in one message. A running process is bounded by those
+  guards and Stop.
+- **The identical-call guard is fixed at 20.** Re-running the same test command
+  after each fix is the ordinary rhythm of a coding turn, and the count already
+  restarts when the workspace changes. The retired `agent.maxIdenticalCalls`
+  value is ignored and reported through `retiredKeys`.
+- **The web tools are always on.** Both are built for every profile and admitted
+  without a prompt. `web:` only controls `allowPrivateNetwork`; the session
+  permission modes do not change the web tools, and a workspace policy file with
+  `unstructuredTools: deny` still denies them for that project.
 - **`web_fetch` returns Markdown, in parts.** It returned every text node of
   the page on one line each, up to 120,000 characters, with no link addresses:
   the navigation came first, code blocks lost their line breaks, and a page was
@@ -586,65 +425,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pool, whose five-second socket timeout ended a slow connection early while
   the error reported the configured fifteen. A 401 or 403 says that retrying
   will get the same answer.
-- **`apply_patch` is removed; `delete_file` takes its place.** In the
-  local-model transcripts up to 23 September `apply_patch` failed 58 times in
-  197 finished calls, nearly always on its grammar or on a hunk that did not
-  match. In the first local session that had all three file tools (4 October)
-  the model never chose it: 31 of its 33 `edit_file`/`write_file` calls
-  succeeded, and the two failures were an `old_string` identical to its
-  `new_string`. The tool, its parser and repair passes, the patch-failure
-  recovery of the turn loop (`maxPatchFailureRecoveryRetries`) and the patch
-  benchmark are deleted; the transaction they fed — preflight, journalled
-  commit, rollback, detectors, hash verification — is unchanged and is what
-  `write_file` and `edit_file` already used. A patch was also the only way
-  to remove a source file — `run_command` refuses to — and 32 of 604 patches
-  did, so `delete_file(path)` commits a deletion through that transaction,
-  with the same review, host commit and policy rules; a move or rename is a
-  `write_file` at the new path followed by a `delete_file`. Each call now
-  changes one file. The default system prompt, the tail reminder and the
-  refusals of `run_command` no longer name `apply_patch`, and the tool
-  catalogue is 1.646 bytes smaller at every generation. A saved chat still
-  shows its old `apply_patch` calls, by name and without the patch summary.
-  A profile that overrides `systemMessage` and still describes `apply_patch`
-  should drop that text: the tool it describes is not there.
-- **The tools retired in August are deleted, not just unlisted.**
-  `get_project_map`, `get_architecture_map`, `list_directory`,
-  `get_syntax_symbols` and `run_tests` left the catalogue on 14–16 August and
-  were kept buildable so the A/B bench could replay that decision until 16
-  September. That date has passed: the adapters, their tests,
-  `createRetiredTools`, the `check-retired-tools` gate and the bench groups
-  that measured them are gone, along with the source-snapshot option that only
-  `get_syntax_symbols` read. No model was offered any of them; the measurement
-  that removed them is summarised where the catalogue is built, and git history
-  has the code.
-- **The dependency audit blocks on what ships and reports the rest.** `npm
-  audit` over the whole graph failed every push on 3 October for eighteen
-  advisories, none in code a user runs: all were in the build, test and
-  packaging toolchain, nine of them under electron-builder with no compatible
-  fix. `npm run check-audit` now fails the run for an advisory in a production
-  dependency or in Electron — a development dependency by declaration, and the
-  largest thing the desktop app ships, which `npm audit --omit=dev` would not
-  have seen — and lists the others in the same run without failing it.
-- **Dependencies.** Electron 44.5.1, yaml 2.9.1, vitest 5.0.3, vsce 4.0.0 and
+- **The dependency audit blocks on what ships and reports the rest.** `npm run
+  check-audit` fails the run for an advisory in a production dependency and
+  lists advisories in development dependencies without failing it.
+- **Dependencies.** yaml 2.9.1, vitest 5.0.3, vsce 4.0.0 and
   `actions/checkout` 7.0.1, plus the compatible fixes `npm audit fix` offered
   (eighteen advisories down to nine). Dependabot no longer proposes four
   updates that would have broken the build or the package: `web-tree-sitter`
   0.26 and later loads none of the nineteen shipped grammars, `@types/vscode`
   above `engines.vscode` makes vsce refuse to package, `@types/node` has to
   stay at the oldest supported Node, and TypeScript 7 is a migration.
-- **apply_patch refusals say what to do**: a patch with no `-`/`+` lines is
-  checked against the file and, when it reads as before/after text, the
-  refusal carries the marked patch that makes the change; `SYNTAX_REGRESSION`
-  names the line and column, shows the lines around it and says whether the
-  break is inside the lines the patch wrote. The success receipt shows one
-  numbered window per changed region instead of one envelope with its middle
-  omitted.
-- The readonly tool ceiling (`agent.maxReadOnlyDepth`) now starts over after
-  every tool call that changes the workspace. It exists to stop exploration
-  that never lands anywhere; an implementation turn that reads, patches and
-  reads again was being stopped at its 65th read despite steady progress.
-  Mutations remain bounded by `maxToolDepth`, and the failure and
-  identical-call breakers are unchanged.
 - Chat transcripts and RunEventV1 records now use a privacy-protective fixed
   256 MiB cap per directory at host startup. The oldest JSONL files are pruned
   first and the newest three in each store always survive; the former
@@ -654,9 +444,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dist/extension.js` and `dist/webview.js` keep their paths — and the rest
   moves into folders by concern: `host/`, `page/`, `voice/` for the web app
   (`client.ts` is now `page/main.ts`, and a test keeps the page free of host
-  code); `chat/`, `terminal/` for the CLI; `window/`, `workspace/` for the
-  desktop app; `view/`, `lsp/` joining `chat/` and `webview/` in the extension.
-- Electron 44.4.5, Biome 2.5.14.
+  code); `chat/`, `terminal/` for the CLI; `view/`, `lsp/` joining `chat/` and
+  `webview/` in the extension.
 - **One Markdown renderer for the web page and VS Code**: the parser, the
   code highlighter and the DOM renderer moved out of the web app into
   `@localharness/markdown`, a leaf package with no dependencies. The VS Code
@@ -746,13 +535,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with paths, measurable sizes and reasons, never image data URLs. Unreadable
   paths remain prose, and `run` leaves MCP mentions as text because it has no
   MCP runtime.
-- **Retired-key notices reach the CLI and web startup.** The CLI prints the
-  warning once without requiring `verbose`; the web page gets it once after
-  `bootstrap`, with no duplicate on reconnect.
+- **Retired-key notices reach the CLI, web startup and diagnostic report.** The
+  CLI prints the warning once without requiring `verbose`; the web page gets it
+  once after `bootstrap`, with no duplicate on reconnect. The diagnostic report
+  puts the same notice in `config.retiredKeys`, or `none` when no key is retired.
 - **Read-only hand-offs now require writing before more reading.** The write-first instruction covers changes, documents, plans, reports and answers, with open points marked unverified; manual `/compact` remains user-led.
 - **A cleared plan now retires earlier reminders in the provider context.** The empty-plan reminder names its revision and says previous plan reminders no longer apply, without moving the old reminder.
-- **Large `git_diff` results become bounded file summaries.** Above 32 KiB, multi-file diffs list numstat totals and per-file counts, including renames and binaries, while single-file diffs keep the 96 KiB text cap.
-- **Repeated host-commit failures and skips are reported once per session and workspace.** The notice resets after a successful commit and is shared by all four verified mutation tools.
+- **Repeated host-commit failures and skips are reported once per session and workspace.** The notice resets after a successful commit and is shared by all three verified mutation tools.
 - **read_file alternates an unchanged repeat pointer with the full text.** The pointer no longer includes a request number and explains how to recover the content; changed and truncated copies follow the same cycle.
 - **search_text automatically retries regex-looking literal misses in the same call.** The fallback uses the same filters, limits and regex time budget, and reports whether it found matches.
 - **Context handoff notes now include a map and host-counted read history.** The note budget scales with the context window, and repeated read-only contexts direct the next context to change only the files required by its next step.
@@ -765,21 +554,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tEXt chunk, a JPEG APP1 segment, no new dependency) and keeps
   `trainedAlgorithmicMedia` when every attachment is already model-made; a
   photograph among them still gives the composite label.
-- **Browser tools on a real Angular + PrimeNG page.** A click on an element
-  below the first screen no longer reads as covered (the hit test now uses
-  document coordinates); a visually hidden control (the PrimeNG MultiSelect
-  combobox) is clicked through its visible container; the last character of
-  `browser_type` is a real key press, so the PrimeNG DatePicker keeps a typed
-  date; an upload counts the files seen on the change event when the page
-  empties the input (PrimeNG FileUpload); controls in a table header row (a
-  column filter) show in the snapshot; icon-font glyphs leave names; sortable
-  headers show `sort=ascending|descending`; a PrimeNG toast (text under
-  ignored wrappers of `role="alert"`) reaches the changed line.
-  `npm run smoke:primeng` checks it.
 - **The web page shows the recorded reasoning.** With `transcripts.reasoning:
-  true` the `assistant_reasoning` events reached the transcript and the mirror
-  hub, but neither a reopened chat nor the «Other devices» copy drew them. Both
-  now show a closed **Reasoning** block (*Ragionamento*), opened on a click,
+  true` the `assistant_reasoning` events reached the transcript, and a reopened
+  chat draws them. It now shows a closed **Reasoning** block (*Ragionamento*),
+  opened on a click,
   with the first 2,000 and the last 4,000 characters of a longer one and the
   number left out, and a note when the record itself was cut. Live, the block
   that streamed is not drawn a second time.
@@ -805,20 +583,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The standalone executable printed `localharness unknown (build …)` for
   `--version`, in the support report and in a run's manifest: it has no
   `package.json` beside it. The build now writes the version into the bundle.
-- A mirror token path written as `~/…` (the setting's own example) was not
-  expanded and the mirror refused to start; it is now, from a setting, a
-  variable or `config.yaml`.
 - VS Code in remote mode no longer needs every local profile to be valid: it
   reads only the machine sections before connecting.
-- **The help no longer promises what the code does not do.**
-  `LOCALHARNESS_EMBEDDINGS_API_BASE` was documented and read nowhere; it is
-  gone from the help and the README.
 - **VS Code: "Support Report" is "Show Support Report"**, and the extension
   README no longer calls web search and fetch opt-in: they run unless
   `tools.webPolicy` says otherwise.
 - **One oversized tool result no longer costs the conversation.** A result
-  larger than a share of the context window (`agent.toolResultContextShare`,
-  default 0.2; 0 turns it off) enters the conversation with its head, its tail
+  larger than the shared share of the context window
+  (`TURN_GUARDS.toolResultContextShare`, 0.2) enters the conversation with its
+  head, its tail
   and a note on how to get the rest, and `read_file` reads at most that much
   at a time. When the provider still refuses a request for its size, the
   results no model has read are cut to what the window has room for and the
@@ -838,8 +611,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   switch.** A call admitted by the chat's preset over a profile that asks is
   recorded as such and marked in the chat, and a switch to a profile that asks
   puts the chat back on "Ask".
-- **`localharness run` registers the background-process tools** of a profile
-  that enables them, like the chat surfaces.
+- **`localharness run` registers the background-process tools** whenever its
+  host supplies a process manager, like the chat surfaces.
 - **A long prompt no longer ends as a stalled provider.** llama-server sends
   the response head of a streaming request only after the whole prompt is
   processed, and Node's fetch gave up after undici's default 300 s: any fresh
@@ -867,7 +640,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The handoff trigger is compared with the usage of the last generation, and a
   tool batch can add more than that left of the window — one `read_file`
   returns up to 96 KiB. The next request was refused, the turn stopped as
-  `context_exhausted` even with `agent.contextHandoff` enabled, and every
+  `context_exhausted` even when the automatic context handoff is available, and every
   later turn was refused the same way because the history was unchanged
   (reproduced on 8 October: three turns in a row, no handoff). The refusal now
   hands the context over (`reason: "provider_rejected"`, with the provider's
@@ -893,13 +666,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only when the arguments could not be parsed. `run_command` and
   `start_process` answer a command they turn away with `COMMAND_REFUSED`, and
   `search_text` answers a path that is not there with `ENOENT`.
-- **An Add File opened by a lone `@@` is applied.** The shape of Update File
-  carried over to Add File was four of the seven patches refused as invalid in
-  the same transcripts, each then sent again whole. As the first line of the
-  body and its only hunk header — bare, or with the `-0,0 +1,N` range a unified
-  diff gives a new file — the line is dropped and reported as a repair. A `@@`
-  further down, a second one, or one carrying an anchor is still refused: there
-  it may be content, or describe a file that exists.
 - **A command that asked for more time than the profile allows is told so.**
   Of the 68 command timeouts in the transcripts up to 2 October, 39 had asked
   for 600000 ms, were silently given the 300000 ceiling, and were sent again
@@ -936,13 +702,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the copy already returned" about text the fresh context no longer held —
   fourteen times in one run of 27 September, until the model patched from
   memory. Both catalogues are told now.
-- **An Add File body opened by a bare `+++` no longer reaches disk starting
-  with `++`.** The repair that prefixes unmarked lines took the unified-diff
-  header for a marked line and prefixed everything after it; HTML and SCSS,
-  which have no grammar to object, were written that way. The header is now
-  dropped and reported. When a second `+++` follows — a TOML front matter — the
-  host does not guess and the patch is refused with the two spellings to choose
-  from.
 - **A handoff note that is not a note is not handed over.** With tools
   withheld a model that goes on working answers with the text of a tool call,
   and that text became "the next step" of the fresh context. A note carrying
@@ -961,11 +720,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sent to the temp folder corrupts nothing. `start_process` applies the same check, and
   the refusal names the three file tools to use instead.
 - **Repeating a failed call no longer ends the turn.** The first identical
-  repetition stopped it whatever `agent.maxIdenticalCalls` said; three turns in
-  five of the same run closed that way and needed a human to type "continue".
-  The repetition is now answered without running — `REPEATED_FAILED_CALL`,
-  quoting the failure the first attempt got — and counts towards
-  `maxIdenticalCalls` and `stopAfterRepeatedFailure`, which are what stop it.
+  repetition stopped the turn; three turns in five of the same run closed that
+  way and needed a human to type "continue". The repetition is now answered
+  without running — `REPEATED_FAILED_CALL`, quoting the failure the first attempt
+  got — and counts towards `TURN_GUARDS.maxIdenticalCalls` and
+  `TURN_GUARDS.stopAfterRepeatedFailure`, which are what stop it.
   That answer is given only where it is true that the call would fail the same
   way: a command, an MCP call or a fetch is run again however it failed — a
   build killed at its timeout passes on the second run — and once any of them
@@ -990,23 +749,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file with three imports of files that do not exist came back `clean`. The
   read now waits, bounded, for a provider to report, and says `unknown` when
   none does.
-- **A long hunk that misses is told where, not shown everything.** A 65-line
-  hunk wrong in one line came back as its own 65 lines followed by the 65
-  nearest lines of the file. Hunks longer than twelve lines now get
-  the places where they depart from the file, each with the file's own numbered
-  line to copy, and are told to send smaller hunks when they restate most of
-  the file.
-- **Git tools and the command footprint work in a folder of repositories.**
-  Opened on a directory whose projects are each their own repository,
-  `git_status` failed with `GIT_NO_REPOSITORY`; it now reports every repository
-  with workspace-relative paths, and `git_diff`, `git_log` and `git_blame`
-  answer in the repository that owns the `path`. What a command changed is now
-  read from `git status` wherever git is available: it no longer goes blind
-  past 4,000 files, and no longer names build output and caches git ignores.
-  Paths of a command run in a subdirectory are reported relative to the
-  workspace, not to that directory.
+- **The command footprint works in a folder of repositories.** What a command
+  changed is read from `git status` wherever git is available: it no longer
+  goes blind past 4,000 files, and no longer names build output and caches git
+  ignores. Paths of a command run in a subdirectory are reported relative to
+  the workspace, not to that directory.
 - **An answer cut at the output token limit is no longer a completed turn.**
-  A provider that hits `model.maxOutputTokens` returns no tool calls, and the
+  A provider that hits its output allowance returns no tool calls, and the
   turn recorded that as `completed` whatever the text looked like: on
   27 September a 30 KB analysis ended mid-sentence, after 3.1 million prompt
   tokens, as a success. `finish_reason=length` with no tool calls now stops the
@@ -1017,7 +766,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   root of this repository read 128 MB — 1.08 GB when `release/` was not
   excluded — to scan about 600 small files, executables and installers
   included; the discarded bytes counted against no budget. The size now comes
-  from `stat` first, in `search_text` and in `get_dependencies`. An `exclude`
+  from `stat` first, in `search_text`. An `exclude`
   pattern without a `/` also prunes the walk: a directory it names is not
   entered, so a subtree the search would discard no longer spends the 20,000
   entry budget. The result reports `directoriesExcluded` beside
@@ -1027,8 +776,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connection, a dropped socket and a stream silent for five minutes all as a
   bare `TypeError`. The provider now names them `PROVIDER_NETWORK` and
   `PROVIDER_STALLED`, and together with HTTP 429/502/503/504 they are retried
-  with the identical request after 2 s, 8 s, 32 s. The profile key
-  `agent.providerRetries` (0–3, default 1) counts retries in a row; each is a
+  with the identical request after 2 s, 8 s, 32 s. The shared turn guard
+  `TURN_GUARDS.providerRetries` (3) counts retries in a row; each is a
   `provider_retry` transcript event, not a continuation, so a resumed chat
   replays nothing that was never said. A Stop during the wait cancels.
 - **SECURITY.md said Dependabot covered npm and GitHub Actions; no
@@ -1043,13 +792,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history, but no host passed the retry allowance, so the CLI, the web chat and
   the editor all ended the turn on the first loop. All eleven aborts in the
   field transcripts were real loops (a paragraph of reasoning four times over,
-  800 empty `+` lines in a patch), and none was recovered. The profile key
-  `agent.degenerateOutputRetries` (0–3, default 1) now reaches every host:
+  800 empty `+` lines in a patch), and none was recovered. The shared turn guard
+  `TURN_GUARDS.degenerateOutputRetries` (3) reaches every host:
   the looping output is discarded and the model is asked for a smaller step.
   The allowance counts loops in a row, as documented: a generation that
   completes restores it, so a second loop twenty generations later is retried
   too instead of ending the turn.
-- **Photos could never be attached in the Web and Desktop chat.** The page
+- **Photos could never be attached in the Web chat.** The page
   decoded a picked image through a `blob:` URL while its CSP allowed
   `img-src data:` only, so every photo failed with "EncodingError: Loading
   error". The CSP now grants `blob:` images, the page decodes with
@@ -1072,18 +821,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web artifact downloads are streamed from disk instead of read whole into
   memory, and a decision id with a broken percent-escape answers 404 instead of
   500.
-- **apply_patch says when a hunk misses only because it was escaped**: when a
-  hunk writes `\"` or `\\` where the file has `"` or `\`, the refusal names the
-  escape and says patch text is literal, before the nearest region. Nothing is
-  repaired silently.
-- **get_dependencies refuses an unsupported language with the list** of the
-  extensions it reads (`INVALID_ARGS`, pointing at `search_text`) instead of
-  an `UNKNOWN` "not configured".
 - The test suites no longer write journals, transcripts and run contracts into
   the real `~/.localharness`: the test setup now redirects the home directory
   as well as the temp directory, in every workspace.
 
-- **Context handoff (opt-in, `agent.contextHandoff`)**: near the window limit
+- **Automatic context handoff**: near the window limit
   — after a tool batch, instead of the `context_exhausted` stop, or at the start
   of a turn — the model writes a short note with no code in it, and the
   conversation continues in a fresh context holding that note plus the
@@ -1094,14 +836,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`read_file` changed-lines answers**: re-reading a file that changed a
   little since the copy already in the conversation returns only the changed
   regions, numbered as they are now.
-- **Delete File + Add File of one path in one patch** is now an atomic
-  wholesale replacement that keeps the file's line endings, BOM and final
-  newline, instead of a `PATH_CONFLICT` that pointed at two separate calls.
 - **GPU editing suite** (`node test/kat-gpu/run.mjs --suite editing`): CRLF
   edits, a wholesale CRLF rewrite, a large-file fix and a multi-module job
   across a context handoff.
 
-- **Voice input in the Web and Desktop composer**, behind a new optional
+- **Voice input in the Web composer**, behind a new optional
   per-profile `transcription:` section naming a whisper.cpp server. The page
   records, decodes and resamples to 16 kHz mono WAV itself — one path for
   webm/opus and for Safari's mp4/aac — and uploads through the host, which
@@ -1112,7 +851,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `transcription.language` is validated against the languages whisper knows,
   because the server answers an unknown code with a confident wrong
   transcription rather than an error.
-- **Voice output in the Web and Desktop chat**, behind a new optional
+- **Voice output in the Web chat**, behind a new optional
   per-profile `speech:` section naming a local text-to-speech server (written
   against Piper's HTTP server). With the default `autoplay: voice`, the answer
   to a message that was dictated is read aloud once the turn ends; typed
@@ -1122,46 +861,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   boundary at `maxChars`. Audio is synthesised through the host and played with
   Web Audio, so the page's CSP is unchanged and nothing is written to disk.
   Recording, sending, Stop, switching chat or profile all silence the voice.
-- **Desktop permission handling**: the Electron shell now answers permission
-  requests itself instead of inheriting Electron's grant-by-default. Audio
-  capture on the origin currently being served is the only thing allowed;
-  every other permission, every other origin and every request that does not
-  name its media types is refused.
 - **Contribution and reporting templates**: a bug-report form that asks
   for the surface, version and endpoint and warns that pasted transcripts
   become public, a pull-request template carrying the gate list and the MIT
   contribution acknowledgement, and issue contact links that route
   vulnerabilities to a private advisory instead of a public issue.
-- **Trademark and independent-implementation notice**: `THIRD_PARTY_NOTICES.md`
-  states that the project is unaffiliated with the products it interoperates
-  with, and that the `apply_patch` language is implemented from the format
-  rather than from anyone else's code.
+- **Trademark notice**: `THIRD_PARTY_NOTICES.md` states that the project is
+  unaffiliated with the products it interoperates with.
 - **Distribution licence notices**: every distributed surface includes the
   applicable third-party notices, and standalone packages ship the exact
   complete Node.js runtime licence.
-- **Explicit AI-output identification** in Web/Desktop, VS Code and the
+- **Explicit AI-output identification** in Web, VS Code and the
   interactive CLI, including visible warnings, `AI` reply labels,
   machine-readable DOM role attributes and persisted `assistant_text` events.
-- **Writable Web/Desktop chat history**: selecting an older conversation now
+- **Writable Web chat history**: selecting an older conversation now
   reopens its persisted transcript, reconstructs the model context and plan,
   and continues appending to that chat instead of locking the composer in a
   read-only file view.
 - **Reliable mobile sidebar reopening**: after closing the sidebar on iPhone,
   a fixed, safe-area-aware menu button remains available outside the sliding
   layout.
-- **Plain-text document attachments** in the Web/Desktop composer through the
+- **Plain-text document attachments** in the Web composer through the
   picker, paste and drag-and-drop. Documents remain available with text-only
   models; unsupported containers are refused, and count, size, label and model
   context are bounded by the host.
-- **Phone-safe Web/Desktop layout** using dynamic viewport units, safe-area
-  insets, keyboard resizing, touch-sized controls and visible history deletion
-  on devices without hover.
-- **One-command installation for every surface**: the verified Windows release
-  installer accepts `-All` to install CLI, VS Code and Desktop in one pass;
-  Linux `--all` installs CLI + VS Code and reports Desktop as Windows-only.
+- **Phone-safe Web layout** using dynamic viewport units, safe-area insets,
+  keyboard resizing, touch-sized controls and visible history deletion on
+  devices without hover.
+- **One-command installation for the CLI and VS Code**: the Linux x64 release
+  installer accepts `--all` or `--with-vscode` to install both in one pass.
   Source checkouts have the matching `npm run install:all`, which builds missing
   artifacts and verifies each installed package.
-- **Image drag and drop** in the Web/Desktop composer and the VS Code chat, in
+- **Image drag and drop** in the Web composer and the VS Code chat, in
   addition to the existing picker and paste paths. The same image count, type,
   size and active-model vision checks apply to every input route.
 - **`localharness-web --host` and `--allowed-host`**: the browser UI can be served
@@ -1171,7 +902,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   host refuses to start instead of answering 421 to every request. A mutation's
   `Origin` may be `https://` for an allowed host, because a proxy terminates
   the TLS this process does not speak. The default is unchanged — loopback
-  only — and the desktop shell keeps using it.
+  only.
 
 ## [0.1.0] — not yet released
 

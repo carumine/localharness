@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, TURN_GUARDS, handoffTriggerFor, maxOutputTokensFor } from "@localharness/core";
 import { ProviderError } from "@localharness/provider-llamacpp";
+import { retiredKeysNotice } from "../src/retiredKeysNotice.js";
 import {
   buildDiagnosticReport,
   classifyDiagnosticCause,
@@ -195,5 +196,14 @@ describe("the configuration a report may carry", () => {
     const withoutOptionalValues = nonSensitiveConfigSummary(DEFAULT_CONFIG);
     expect(withoutOptionalValues["context.handoffTrigger"]).toBeUndefined();
     expect(withoutOptionalValues["reasoning.budgetTokens"]).toBeUndefined();
+  });
+
+  it("uses the startup notice for retired keys, or none when there are none", () => {
+    const config = { ...DEFAULT_CONFIG, retiredKeys: ["mirror", "browser"] };
+
+    expect(nonSensitiveConfigSummary(config)["config.retiredKeys"]).toBe(
+      retiredKeysNotice(config),
+    );
+    expect(nonSensitiveConfigSummary(DEFAULT_CONFIG)["config.retiredKeys"]).toBe("none");
   });
 });

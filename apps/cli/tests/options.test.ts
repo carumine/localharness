@@ -41,39 +41,64 @@ describe("cli options", () => {
     expect(cliEnv(options, {})).toEqual({});
   });
 
-  it("keeps positionals when a retired value option has no separate value", () => {
-    expect(parseCliOptions(["--mirror-to", "project"])).toEqual({
-      help: false,
-      workspace: "project",
-      retiredOptions: ["--mirror-to"],
-    });
-    expect(parseCliOptions(["--mirror-token-file", "project"])).toEqual({
-      help: false,
-      workspace: "project",
-      retiredOptions: ["--mirror-token-file"],
-    });
-    expect(parseCliOptions(["--mirror-host=host-a", "project"])).toEqual({
-      help: false,
-      workspace: "project",
-      retiredOptions: ["--mirror-host"],
-    });
-    for (const name of ["--mirror-to", "--mirror-token-file", "--mirror-host"]) {
-      expect(parseCliOptions([name])).toEqual({ help: false, retiredOptions: [name] });
+  it("consumes a separate value for every retired value option", () => {
+    const cases = [
+      ["--mirror-to", "https://hub.example"],
+      ["--mirror-token-file", "token.txt"],
+      ["--mirror-host", "host-a"],
+    ] as const;
+    for (const [name, value] of cases) {
+      expect(parseCliOptions([name, value])).toEqual({
+        help: false,
+        retiredOptions: [name],
+      });
     }
   });
 
-  it("does not consume a command or subcommand after a retired value option", () => {
-    expect(
-      parseCliOptions(["--mirror-to", "run", "--input", "p.txt", "--format", "jsonl"]),
-    ).toMatchObject({ command: "run", input: "p.txt", format: "jsonl" });
-    expect(parseCliOptions(["--mirror-token-file", "storage", "init"])).toMatchObject({
-      command: "storage",
-      storageCommand: { subcommand: "init" },
-    });
-    expect(parseCliOptions(["storage", "--mirror-host", "init"])).toMatchObject({
-      command: "storage",
-      storageCommand: { subcommand: "init" },
-    });
+  it("removes only an attached value and leaves the next positional", () => {
+    for (const name of ["--mirror-to", "--mirror-token-file", "--mirror-host"]) {
+      expect(parseCliOptions([`${name}=value`, "project"])).toEqual({
+        help: false,
+        workspace: "project",
+        retiredOptions: [name],
+      });
+    }
+  });
+
+  it("handles a missing value and flags without values without taking another token", () => {
+    for (const name of ["--mirror-to", "--mirror-token-file", "--mirror-host"]) {
+      expect(parseCliOptions([name])).toEqual({ help: false, retiredOptions: [name] });
+      expect(parseCliOptions([name, "--help"])).toEqual({
+        help: true,
+        retiredOptions: [name],
+      });
+    }
+    for (const name of ["--mirror-redact", "--no-mirror"]) {
+      expect(parseCliOptions([name, "project"])).toEqual({
+        help: false,
+        workspace: "project",
+        retiredOptions: [name],
+      });
+      expect(parseCliOptions([`${name}=on`])).toEqual({
+        help: false,
+        retiredOptions: [name],
+      });
+    }
+  });
+
+  it("applies the same extraction rule before run", () => {
+    const runArgs = ["run", "--input", "p.txt", "--format", "jsonl"] as const;
+    for (const retired of [
+      ["--mirror-to", "https://hub.example"],
+      ["--mirror-to=https://hub.example"],
+    ]) {
+      expect(parseCliOptions([...retired, ...runArgs])).toMatchObject({
+        command: "run",
+        input: "p.txt",
+        format: "jsonl",
+        retiredOptions: ["--mirror-to"],
+      });
+    }
   });
 
   it("accepts retired options in run without changing the run", () => {

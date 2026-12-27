@@ -19,6 +19,7 @@ import {
   type LocalHarnessConfig,
 } from "@localharness/core";
 import { ProviderError } from "@localharness/provider-llamacpp";
+import { retiredKeysNotice } from "./retiredKeysNotice.js";
 
 /** Remove credentials, query strings and fragments before an endpoint is shown. */
 function redactedEndpoint(raw: string): string {
@@ -266,7 +267,7 @@ export function nonSensitiveConfigSummary(
     "turn.providerRetries": TURN_GUARDS.providerRetries,
     "turn.malformedToolCallRetries": TURN_GUARDS.malformedToolCallRetries,
     "tools.maxReadFileChars": TURN_GUARDS.maxReadFileChars,
-    "config.retiredKeys": config.retiredKeys?.join(", ") ?? "none",
+    "config.retiredKeys": retiredKeysNotice(config) ?? "none",
     "response.maxOutputTokens": maxOutputTokensFor(contextSize),
     ...(contextSize === undefined
       ? {}

@@ -574,36 +574,7 @@ function retiredMirrorFlagOf(arg: string): string | undefined {
   return RETIRED_MIRROR_FLAGS.find((name) => arg === name || arg.startsWith(`${name}=`));
 }
 
-const COMMAND_POSITIONALS = new Set([
-  "run",
-  "storage",
-  "memory",
-  "transcript",
-  "init",
-  "status",
-  "passwd",
-  "export-key",
-  "import-key",
-  "rotate",
-  "migrate",
-  "import",
-  "list",
-  "validate",
-  "replay",
-  "export",
-  "reasoning",
-]);
-
-/** Whether a separate token has the shape of the retired option's value. */
-function retiredValueShape(name: string, value: string): boolean {
-  if (name === "--mirror-to") return /^https?:\/\/\S+$/iu.test(value);
-  if (name === "--mirror-token-file") return value.startsWith("/") || value.startsWith("~");
-  // A host label and a workspace can both be bare strings. The separate form
-  // keeps the value meaning; an attached value leaves the next token free.
-  return true;
-}
-
-/** Remove retired options without taking command or workspace positionals. */
+/** Remove retired options and their separate values before strict parsing. */
 function extractRetiredOptions(args: readonly string[]): {
   args: string[];
   retiredOptions: string[];
@@ -620,17 +591,10 @@ function extractRetiredOptions(args: readonly string[]): {
     if (!retiredOptions.includes(name)) retiredOptions.push(name);
     const next = args[index + 1];
     const valueOption = name !== "--mirror-redact" && name !== "--no-mirror";
-    // Command words stay available to the command routers. For the other
-    // value options, a separate token is consumed only when it has the value
-    // shape; an attached value is always unambiguous.
-    if (
-      valueOption &&
-      !arg.includes("=") &&
-      next !== undefined &&
-      !next.startsWith("-") &&
-      !COMMAND_POSITIONALS.has(next) &&
-      retiredValueShape(name, next)
-    ) {
+    // A value option consumes the next token unless it is another option.
+    // An attached value is already part of this argument, so it consumes no
+    // following token; the two flags without values never consume one either.
+    if (valueOption && !arg.includes("=") && next !== undefined && !next.startsWith("-")) {
       index += 1;
     }
   }

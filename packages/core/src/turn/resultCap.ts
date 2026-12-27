@@ -105,6 +105,7 @@ export function keepHeadAndTail(
   text: string,
   retainedBytes: number,
 ): KeptHeadAndTail | undefined {
+  if (utf8Bytes(text) <= retainedBytes) return undefined;
   const headBudget = Math.floor(retainedBytes * HEAD_SHARE);
   const head = snapHead(utf8Prefix(text, headBudget));
   const tail = snapTail(utf8Suffix(text, retainedBytes - headBudget));

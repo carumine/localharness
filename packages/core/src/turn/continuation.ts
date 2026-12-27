@@ -12,8 +12,7 @@
  * with one small apply_patch call", which is wrong advice whenever the call
  * that broke was not an edit: received live on a read, on a read-only task,
  * it told the model to patch something it had no reason to patch. Host text
- * that assumes the shape of the task is the same defect as the policy digest
- * that assumed the shape of the model.
+ * that assumes the shape of the task is just as misleading.
  *
  * What it may say is what the host actually knows: the arguments did not
  * parse. Which tool to use next is the model's business, and the advice to
@@ -62,25 +61,6 @@ export const DEGENERATE_OUTPUT_RECOVERY =
  * current behaviour of the coordinator and in the regression tests.
  */
 
-/** Bounded checkpoint after a long observation or post-mutation verification loop. */
-export const INSPECTION_PROGRESS_RECOVERY =
-  "<host-turn-continuation>\n" +
-  "Host progress checkpoint: many successful calls occurred without further workspace progress. " +
-  "Reuse the evidence already collected. If an edit already succeeded and later checks found no concrete error, stop calling tools and return the concise final answer now. " +
-  "If the task is inspection or analysis only and requires no workspace change, no edit is needed: deliver your findings now instead of inventing a change. " +
-  "Otherwise, make the smallest allowed edit and run only its stated verifier. " +
-  "Do not keep searching for files that are absent from the bounded workspace; the visible workspace and project instructions are the source of truth. " +
-  "If one essential fact is still missing, use one specifically different targeted call; otherwise report the concrete blocker. Do not repeat a read, listing, status command, or generic confirmation already present in the transcript.\n" +
-  "</host-turn-continuation>";
-
-/** Final opt-in delivery checkpoint: the next generation receives no tools. */
-export const TOOL_FREE_FINAL_RECOVERY =
-  "<host-turn-continuation>\n" +
-  "Final delivery checkpoint: a workspace edit succeeded and repeated later checks found no concrete error, but you continued calling tools. " +
-  "Tools are disabled for the next generation. Return the concise final answer now: state what changed and the verification evidence already observed. " +
-  "Do not emit tool syntax, another plan, or a promise to verify further.\n" +
-  "</host-turn-continuation>";
-
 /**
  * A generation with no visible text and no tool call delivered nothing. In a
  * benchmark task Qwen closed a turn with 104 tokens of reasoning only, after
@@ -91,13 +71,6 @@ export const EMPTY_ANSWER_RECOVERY =
   "<host-turn-continuation>\n" +
   "Your previous generation ended with no visible text and no tool call, so nothing was delivered and the task is not finished by it. " +
   "If work remains, continue now with a tool call. If the work is done, write the final answer as plain text: what you changed and how you verified it.\n" +
-  "</host-turn-continuation>";
-
-/** The same reminder while tools are switched off (tool-free final generation). */
-export const EMPTY_ANSWER_TOOL_FREE_RECOVERY =
-  "<host-turn-continuation>\n" +
-  "Your previous generation ended with no visible text. Tools are disabled now: write the final answer as plain text, " +
-  "stating what changed and the verification evidence already observed. Do not emit tool syntax.\n" +
   "</host-turn-continuation>";
 
 /**
@@ -113,10 +86,4 @@ export const TEXTUAL_TOOL_CALL_RECOVERY =
   "<host-turn-continuation>\n" +
   "Your previous answer contained tool-call markup as plain text, so no tool ran. " +
   "Call the tools through the tool-calling interface, not as text, or write the final answer if the work is done.\n" +
-  "</host-turn-continuation>";
-
-export const TEXTUAL_TOOL_CALL_TOOL_FREE_RECOVERY =
-  "<host-turn-continuation>\n" +
-  "Your previous answer contained tool-call markup, but tools are disabled now. " +
-  "Write the final answer as plain text, without any tool syntax.\n" +
   "</host-turn-continuation>";
