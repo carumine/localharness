@@ -1,16 +1,16 @@
 /**
- * Validation of the root-level machine settings: `mirror:`, `remote:` and
- * `webHost:`.
+ * Validation of the root-level machine settings: `remote:` and `webHost:`.
  *
  * Everything else in the document lives under a profile, because a profile is
- * what a chat runs with and a profile switch changes it. These three do not:
- * where this machine copies its chats, which host the editor connects to, and
- * how `localharness-web` listens are properties of the machine, the same for
- * every profile. They sit next to `profiles:` so a user writes them once.
+ * what a chat runs with and a profile switch changes it. These sections do not:
+ * which host the editor connects to and how `localharness-web` listens are
+ * properties of the machine, the same for every profile. They sit next to
+ * `profiles:` so a user writes them once.
  *
- * Each key mirrors an existing override — a VS Code setting or a command-line
- * flag — with the same meaning and default. The overrides keep working and win
- * when given: flag > VS Code setting > environment > this file > default.
+ * Each key corresponds to an existing override — a VS Code setting or a
+ * command-line flag — with the same meaning and default. The overrides keep
+ * working and win when given: flag > VS Code setting > environment > this file
+ * > default.
  *
  * Secrets follow the rule of the rest of the document: a token is a path to a
  * private file (`tokenFile`, `authTokenFile`, `vapidKeyFile`), never a value.
@@ -27,17 +27,16 @@ import {
 } from "./primitives.js";
 import type {
   HostSettings,
-  MirrorConfig,
   RemoteConfig,
   WebHostConfig,
   WebHostMirrorConfig,
   WebHostNotificationsConfig,
   WebHostPublishedConfig,
 } from "./types.js";
+import { stripRetiredKeys } from "./retired.js";
 
 /** Root keys of the document besides `defaultProfile` and `profiles`. */
-export const HOST_SETTINGS_KEYS = ["mirror", "remote", "webHost"] as const;
-export const MIRROR_KEYS = ["url", "tokenFile", "host", "redact"] as const;
+export const HOST_SETTINGS_KEYS = ["remote", "webHost"] as const;
 export const REMOTE_KEYS = ["url"] as const;
 export const WEB_HOST_KEYS = [
   "host",
@@ -59,8 +58,6 @@ export const WEB_HOST_PUBLISHED_KEYS = [
   "maxMb",
 ] as const;
 
-/** The longest label the hub keeps for a machine; longer ones are cut there. */
-const MAX_MIRROR_HOST_CHARS = 60;
 /** More names than any real deployment answers to; the bound keeps the list a list. */
 const MAX_ALLOWED_HOSTS = 32;
 
@@ -79,39 +76,6 @@ function pathValue(
     );
   }
   return trimmed;
-}
-
-/**
- * `mirror:` — the owner's side of the mirror.
- *
- * `url` and `tokenFile` go together, as in the environment: a hub without its
- * token answers 401 to every batch, and a token without a hub goes nowhere.
- * Either half may still come from an override (`--mirror-to` with the token
- * from here); the pair rule is about what this file says on its own.
- */
-function buildMirror(raw: Record<string, unknown>): MirrorConfig {
-  const url =
-    raw.url === undefined ? undefined : absoluteHttpUrl(raw.url, "mirror.url").replace(/\/+$/u, "");
-  const tokenFile = pathValue(raw, "mirror", "tokenFile");
-  if (url !== undefined && tokenFile === undefined) {
-    throw new ConfigError(
-      `"mirror.tokenFile" is required with "mirror.url": the hub admits no owner without its token, which comes from a private file (chmod 600), never from the URL`,
-    );
-  }
-  if (tokenFile !== undefined && url === undefined) {
-    throw new ConfigError(`"mirror.url" is required with "mirror.tokenFile": a token needs a hub to show it to`);
-  }
-  const host = optionalString(raw, "mirror", "host")?.trim();
-  if (host !== undefined && host.length > MAX_MIRROR_HOST_CHARS) {
-    throw new ConfigError(`"mirror.host" takes at most ${MAX_MIRROR_HOST_CHARS} characters`);
-  }
-  const redact = optionalBoolean(raw, "mirror", "redact");
-  return {
-    ...(url === undefined ? {} : { url }),
-    ...(tokenFile === undefined ? {} : { tokenFile }),
-    ...(host === undefined ? {} : { host }),
-    ...(redact === undefined ? {} : { redact }),
-  };
 }
 
 /**
@@ -165,7 +129,7 @@ function buildNotifications(raw: Record<string, unknown>): WebHostNotificationsC
   };
 }
 
-/** The hub side of the mirror: off without its token, like `--mirror-token-file`. */
+/** The receiver side of copied chats: off without its token. */
 function buildWebHostMirror(raw: Record<string, unknown>): WebHostMirrorConfig {
   const path = "webHost.mirror";
   const tokenFile = pathValue(raw, path, "tokenFile");
@@ -255,23 +219,23 @@ function buildWebHost(raw: Record<string, unknown>): WebHostConfig {
 
 /**
  * Validate the machine settings of a parsed document, or `undefined` when it
- * writes none. Only the three root keys are read: the profiles are validated by
- * `resolveProfile`, and a host that needs nothing but these (the editor in
+ * writes none. Only the current root keys are read: the profiles are validated
+ * by `resolveProfile`, and a host that needs nothing but these (the editor in
  * remote mode, `localharness-web` before it picks a profile) can read them
- * without a profile having to be valid first.
+ * without a profile having to be valid first. Retired root sections are removed
+ * before validation so an old configuration still starts.
  */
 export function validateHostSettings(raw: unknown): HostSettings | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new ConfigError("config root must be an object");
   }
-  const root = raw as Record<string, unknown>;
+  const { config: cleaned } = stripRetiredKeys(raw);
+  const root = cleaned as Record<string, unknown>;
   // Opened (and typo-checked) in document order, like the profile sections.
-  const mirror = section(root, "mirror", MIRROR_KEYS);
   const remote = section(root, "remote", REMOTE_KEYS);
   const webHost = section(root, "webHost", WEB_HOST_KEYS);
   const settings: HostSettings = {
-    ...(root.mirror === undefined ? {} : { mirror: buildMirror(mirror) }),
     ...(root.remote === undefined ? {} : { remote: buildRemote(remote) }),
     ...(root.webHost === undefined ? {} : { webHost: buildWebHost(webHost) }),
   };

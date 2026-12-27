@@ -92,16 +92,6 @@ let profileSwitching = false;
 let chatReadOnly = false;
 // Safe until the host confirms `multimodal` from llama-server /models.
 let supportsImages = false;
-// The mirror, as the host last reported it. The badge is only shown while the
-// copy is actually leaving, because a switch that is off must not ask to be
-// read: what is not happening should not occupy the top bar.
-let mirroring = false;
-let mirrorHub = "";
-let mirrorHostLabel = "";
-let mirrorRedacts = false;
-/** Whether this machine is offering its mailbox, and what is waiting in it. */
-let mirrorTakesText = true;
-let mirrorWaiting = 0;
 let queuedMessageCount = 0;
 let imageDragDepth = 0;
 
@@ -113,19 +103,12 @@ function menuInputs(): {
   turnRunning: boolean;
   blocked: boolean;
   supportsImages: boolean;
-  mirroring: boolean;
-  hubLabel: string;
-  acceptsInput: boolean;
 } {
   return {
     turnRunning: uiBusy,
-    // A pending model switch or a read-only chat: the session is being rebuilt
-    // or must not be written, so even the mirror has nothing to work on.
+    // A pending model switch or a read-only chat locks the attachment items.
     blocked: profileSwitching || chatReadOnly,
     supportsImages,
-    mirroring,
-    hubLabel: mirroring ? mirrorHub : "",
-    acceptsInput: mirrorTakesText,
   };
 }
 
@@ -470,18 +453,6 @@ wireComposerMenu({
   pasteScreenshot: () => {
     void pasteScreenshot();
   },
-  // One request, and nothing else: the host asks for the hub and the token
-  // file, says what would leave, and reports back. A path and a token never
-  // pass through the webview, where whatever is typed would be recorded.
-  remoteControl: () => {
-    vscode.postMessage({ type: "mirror_toggle" });
-  },
-  // The mailbox is the host's state, not this page's: it asks for the other way
-  // round and waits for `mirror_state` to say what it decided. The item is a
-  // request and never a checkbox, so a click cannot leave the two out of step.
-  viewerText: () => {
-    vscode.postMessage({ type: "mirror_input_toggle", accept: !mirrorTakesText });
-  },
 });
 permissionMode.addEventListener("change", () => {
   const mode = permissionMode.value;
@@ -576,10 +547,6 @@ function renderCommandOutput(title: string, text: string, ok: boolean): void {
 
 /** /new and /profile: the same requests the ＋ button and the profile selector make. */
 function runCommandAction(m: AnyRecord): void {
-  if (m.action === "mirror_toggle") {
-    vscode.postMessage({ type: "mirror_toggle" });
-    return;
-  }
   if (m.action === "new_chat") {
     if (profileSwitching) return;
     vscode.postMessage({ type: "new_chat" });
@@ -672,94 +639,6 @@ function appendRecordingPill(): void {
   statusArea.appendChild(recordingPill);
 }
 
-/**
- * The mirror's badge: one pill naming the hub the copy is going to, for as long
- * as it is going. It sits with the other status pills and is re-appended every
- * time the status handler rebuilds that row, so a refresh of the model line can
- * never hide the fact that this chat is leaving the machine. Off, there is no
- * pill: a switch that is not on does not ask to be read.
- */
-let mirrorPill: HTMLElement | undefined;
-
-function mirrorBadgeTitle(): string {
-  const where = mirrorHostLabel
-    ? `${mirrorHub} as "${mirrorHostLabel}"`
-    : mirrorHub;
-  const scope = mirrorRedacts
-    ? "Credentials are masked before sending."
-    : "Credentials are NOT masked: the copy holds the transcript as recorded.";
-  const mailbox = !mirrorTakesText
-    ? "This machine is not taking text right now: the hub refuses it (+ → Text from the viewer opens the mailbox)."
-    : mirrorWaiting > 0
-      ? `${mirrorWaiting} message(s) from a viewer are waiting.`
-      : "A viewer can leave text: it arrives in the message box as a draft and is sent only if you press Send.";
-  return [
-    `Copying this chat to ${where}.`,
-    "The model, the tools and the approvals run here; nothing that device sends runs anything.",
-    mailbox,
-    scope,
-    "The hub keeps the copy with its own storage settings, for as long as its retention lasts.",
-    "\"+\" → Mirror this chat stops copying.",
-  ].join(" ");
-}
-
-function appendMirrorPill(): void {
-  mirrorPill?.remove();
-  mirrorPill = undefined;
-  if (!mirroring || mirrorHub === "") return;
-  // The waiting count rides on the badge rather than on a toast: a message that
-  // scrolled past while nobody was looking has to still be there when they look up.
-  mirrorPill = pill(
-    mirrorWaiting > 0 ? `→ ${mirrorHub} · ${mirrorWaiting} waiting` : `→ ${mirrorHub}`,
-    "mirror",
-  );
-  mirrorPill.title = mirrorBadgeTitle();
-  statusArea.appendChild(mirrorPill);
-}
-
-/** The host's report on the mirror: on or off, where it goes, and the mailbox. */
-function applyMirrorState(m: AnyRecord): void {
-  mirroring = m.enabled === true;
-  mirrorHub = typeof m.hubUrl === "string" ? m.hubUrl : "";
-  mirrorHostLabel = typeof m.host === "string" ? m.host : "";
-  mirrorRedacts = m.redact === true;
-  mirrorTakesText = m.acceptsInput === true;
-  const waiting = Number(m.waiting);
-  mirrorWaiting = Number.isSafeInteger(waiting) && waiting > 0 ? waiting : 0;
-  appendMirrorPill();
-  // The menu items are the way back out of both switches, so their second lines
-  // have to say what is on and where, not keep offering to switch something on.
-  applyComposerMenuState(composerMenuState(menuInputs()));
-}
-
-/**
- * Text a viewer left, written into the composer and sent nowhere.
- *
- * It goes where a person reads it, and stops there: no send, no queue, no tool.
- * What was already typed stays on top, because a viewer's note must not swallow a
- * message half-written here — the two are joined by a blank line and the owner
- * decides what becomes of either. The words are kept exactly as they arrived: a
- * draft that quietly corrected itself would not be the message anyone read.
- *
- * The ack counts what the host handed over, not what survived the trim: the host
- * takes the oldest that many out of its inbox, and a mismatch would leave a real
- * message behind while discarding a blank one.
- */
-function applyViewerText(texts: readonly string[]): void {
-  if (texts.length === 0) return;
-  const readable = texts.map((text) => text.trim()).filter((text) => text !== "");
-  const draft = input.value.trim();
-  if (readable.length > 0) {
-    input.value = draft === "" ? readable.join("\n\n") : `${draft}\n\n${readable.join("\n\n")}`;
-  }
-  composerInfo.textContent =
-    (readable.length === 1
-      ? "A message from the other device is in the box"
-      : `${readable.length} messages from the other device are in the box`) +
-    " — nothing is sent until you press Send";
-  vscode.postMessage({ type: "viewer_text_ack", count: texts.length });
-}
-
 function applyRecordingState(m: AnyRecord): void {
   recordingState =
     m.visible === true
@@ -788,9 +667,6 @@ function renderStatus(m: AnyRecord): void {
       statusArea.appendChild(warning);
     }
     appendRecordingPill();
-    // A copy still leaves even when the endpoint is down, so the badge survives
-    // this row being rebuilt as much as it does the healthy one.
-    appendMirrorPill();
     return;
   }
   if (m.model) statusArea.appendChild(pill(m.model, "model"));
@@ -817,7 +693,6 @@ function renderStatus(m: AnyRecord): void {
   updateComposerInfo();
   if (m.text && !m.model) statusArea.appendChild(pill(m.text));
   appendRecordingPill();
-  appendMirrorPill();
 }
 
 window.addEventListener("message", (e) => {
@@ -841,14 +716,6 @@ window.addEventListener("message", (e) => {
     case "recording_state":
       applyRecordingState(m);
       break;
-    case "mirror_state":
-      applyMirrorState(m);
-      break;
-    case "viewer_text": {
-      const texts = Array.isArray(m.texts) ? m.texts.filter((text): text is string => typeof text === "string") : [];
-      applyViewerText(texts);
-      break;
-    }
     case "permission_state":
       if (isChatPermissionMode(m.mode)) {
         activePermissionMode = m.mode;

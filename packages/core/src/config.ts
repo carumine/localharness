@@ -23,7 +23,7 @@ export { ConfigError } from "./config/primitives.js";
 export { resolveProfile, validateConfig } from "./config/validate.js";
 // Keep retired settings recognizable so old profiles can load and report them.
 export { RETIRED_KEYS, stripRetiredKeys } from "./config/retired.js";
-// The root-level machine settings (mirror, remote, webHost), readable without
+// The root-level machine settings (remote, webHost), readable without
 // resolving a profile: the editor in remote mode and the web host need only these.
 export { validateHostSettings } from "./config/hostSettings.js";
 export { policyFromConfig } from "./config/policy.js";

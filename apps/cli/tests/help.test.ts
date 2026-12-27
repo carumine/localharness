@@ -33,18 +33,23 @@ const ALL_HELP = [CLI_USAGE, RUN_USAGE, TRANSCRIPT_USAGE, STORAGE_USAGE, MEMORY_
 const flagsIn = (text: string) => new Set([...text.matchAll(/(?<![\w-])--[a-z][a-z-]*/g)].map((m) => m[0]));
 
 /**
- * Flags the parser accepts that do nothing yet: kept out of the help and the
- * README until they do what they would say. Empty since --lsp-doctor was
- * implemented (20/11/2026).
+ * Retired sender flags stay out of the help. They remain accepted only for
+ * compatibility and are reported by one startup notice.
  */
-const PARSED_BUT_NOT_IMPLEMENTED = new Set<string>();
+const RETIRED_PARSED_FLAGS = new Set<string>([
+  "--mirror-to",
+  "--mirror-token-file",
+  "--mirror-host",
+  "--mirror-redact",
+  "--no-mirror",
+]);
 
 describe("CLI help", () => {
   it("documents every flag the parser accepts, and no other", () => {
     const parsed = flagsIn(parserSource);
     const documented = new Set(ALL_HELP.flatMap((text) => [...flagsIn(text)]));
     for (const flag of parsed) {
-      if (PARSED_BUT_NOT_IMPLEMENTED.has(flag)) expect(documented.has(flag), flag).toBe(false);
+      if (RETIRED_PARSED_FLAGS.has(flag)) expect(documented.has(flag), flag).toBe(false);
       else expect(documented.has(flag), `${flag} has no help`).toBe(true);
     }
     for (const flag of documented) expect(parsed.has(flag), `${flag} is documented but not parsed`).toBe(true);
@@ -162,7 +167,14 @@ describe("README", () => {
   it("lists every chat command and every CLI flag", () => {
     for (const entry of CHAT_COMMAND_REFERENCE) expect(readme, entry.name).toContain(`\`/${entry.name}`);
     for (const flag of new Set(ALL_HELP.flatMap((text) => [...flagsIn(text)]))) expect(readme, flag).toContain(flag);
-    for (const flag of PARSED_BUT_NOT_IMPLEMENTED) expect(readme, flag).not.toContain(flag);
+    // The web receiver still uses some of these flag names; check only the
+    // CLI command-reference section, not the web option table.
+    const cliReadme = readme.slice(
+      readme.indexOf("## Command reference"),
+      readme.indexOf("### localharness-web"),
+    );
+    const readmeFlags = flagsIn(cliReadme);
+    for (const flag of RETIRED_PARSED_FLAGS) expect(readmeFlags.has(flag), flag).toBe(false);
   });
 
   it("documents the environment variables of the help", () => {

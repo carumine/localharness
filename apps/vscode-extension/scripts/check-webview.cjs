@@ -145,37 +145,13 @@ if (!html.includes('id="plusBtn"') || !html.includes('role="menu"') ||
 if (!html.includes('id="dropHint"') || !html.includes("Drop images to attach")) {
   throw new Error("HTML shell is missing the image drop target");
 }
-// Remote control sits in the same menu, below a separator: it is the one item
-// that is not about the message, and a reader must find it where they look for
-// a switch of this chat rather than in a settings file.
-if (!html.includes('id="remoteBtn"') || !html.includes('id="remoteHint"') ||
-    !html.includes("menu-sep")) {
-  throw new Error("the + menu is missing the remote control item, its hint or its separator");
+// The menu contains only the four ways to add something to the message. The
+// retired sender controls must not leave behind an empty switch or separator.
+for (const required of ['id="fileBtn"', 'id="mentionBtn"', 'id="attachBtn"', 'id="pasteBtn"']) {
+  if (!html.includes(required)) throw new Error(`the + menu is missing ${required}`);
 }
-if (html.indexOf('id="remoteBtn"') < html.indexOf('id="pasteBtn"')) {
-  throw new Error("the remote control item is not below the items that add something");
-}
-// The second line of that item is the promise the whole feature rests on, and
-// it has to be readable before anything is switched on: what may come back is
-// text, and nothing runs on either machine by itself.
-if (!/id="remoteHint"[^>]*>[^<]*nothing runs there/u.test(html)) {
-  throw new Error("the remote control item does not say that nothing runs on the other device");
-}
-// The mailbox is a second decision with an item of its own: watching a chat and
-// being answered by it are not the same thing to agree to. It starts disabled,
-// because with no copy running there is no hub to refuse the text, and its hint
-// says so instead of pretending the switch works.
-if (!html.includes('id="viewerTextBtn"') || !html.includes('id="viewerTextHint"')) {
-  throw new Error("the + menu is missing the viewer text item or its hint");
-}
-if (!/<button id="viewerTextBtn"[^>]*\sdisabled>/u.test(html)) {
-  throw new Error("the viewer text item is enabled before there is a copy to leave text for");
-}
-if (html.indexOf('id="viewerTextBtn"') < html.indexOf('id="remoteBtn"')) {
-  throw new Error("the viewer text item is not below the remote control item");
-}
-if (!/id="viewerTextHint"[^>]*>[^<]*Mirror this chat first/u.test(html)) {
-  throw new Error("the viewer text item does not say it needs the copy switched on first");
+for (const removed of ['id="remoteBtn"', 'id="remoteHint"', 'id="viewerTextBtn"', 'id="viewerTextHint"', "menu-sep"]) {
+  if (html.includes(removed)) throw new Error(`the + menu still contains retired sender control ${removed}`);
 }
 // The SSH control is the only way to relax the blocked transport from inside
 // VS Code, so a shell without it would leave the host-side seam unreachable.
@@ -303,7 +279,7 @@ const elements = new Map();
 for (const id of [
   "log", "logWrap", "toBottom", "statusArea", "statusText", "composerInfo",
   "input", "send", "stop", "attachBtn", "fileBtn", "profileMode", "permissionMode", "fileInput", "thumbs", "dropHint", "chatPanel",
-  "plusBtn", "composerMenu", "mentionBtn", "pasteBtn", "remoteBtn", "fileHint", "mentionHint", "attachHint", "pasteHint", "remoteHint",
+  "plusBtn", "composerMenu", "mentionBtn", "pasteBtn", "fileHint", "mentionHint", "attachHint", "pasteHint",
   "sshMode", "remoteBanner",
   "chatsBtn", "newChatBtn", "transcriptBtn",
   "planBtn", "planPanel",
@@ -598,12 +574,6 @@ for (const id of ["attachBtn", "fileBtn", "permissionMode", "sshMode"]) {
     throw new Error(`${id} is not locked during a turn`);
   }
 }
-// The mirror is the deliberate exception, and the exception is the point: a
-// switch of where the events are copied changes nothing about the turn in
-// flight, and mid-turn is exactly when someone away from the keyboard wants it.
-if (elements.get("remoteBtn").disabled !== false) {
-  throw new Error("the remote control item waited for the turn: copying a chat changes nothing in flight");
-}
 // Chat navigation is deliberately NOT locked: switching the rendered chat does
 // not stop the active session, which keeps running in the host. Asserted
 // rather than merely omitted, so a future change back to locking has to argue
@@ -640,47 +610,6 @@ if (elements.get("composerMenu").hidden !== true) {
 elements.get("mentionBtn").listeners.get("click")?.();
 if (!posted.some((message) => message.type === "pick_mention")) {
   throw new Error("the mention item did not request the project file picker");
-}
-// Remote control: the item asks, the host decides and reports, and the report is
-// what puts the badge in the top bar. The badge has to survive a status refresh,
-// which rebuilds that row from nothing, and it has to go when the copy stops.
-elements.get("plusBtn").listeners.get("click")?.();
-elements.get("remoteBtn").listeners.get("click")?.();
-if (!posted.some((message) => message.type === "mirror_toggle")) {
-  throw new Error("the remote control item did not ask the host to switch the mirror");
-}
-if (elements.get("composerMenu").hidden !== true) {
-  throw new Error("choosing remote control left the menu open");
-}
-// The chat box's /mirror comes back from the host as an action, and is the
-// same single request as the menu item.
-{
-  const before = posted.filter((message) => message.type === "mirror_toggle").length;
-  windowListeners.get("message")?.({ data: { type: "command_action", action: "mirror_toggle" } });
-  if (posted.filter((message) => message.type === "mirror_toggle").length !== before + 1) {
-    throw new Error("/mirror in the chat box did not ask the host to switch the mirror");
-  }
-}
-const statusTexts = () =>
-  elements.get("statusArea").children.map((node) => node.textContent).join(" | ");
-windowListeners.get("message")?.({
-  data: {
-    type: "mirror_state", enabled: true, hubUrl: "http://pi.local:8080",
-    host: "laptop", redact: true, chats: 2,
-  },
-});
-if (!statusTexts().includes("pi.local:8080")) {
-  throw new Error("the mirror badge did not appear while the copy is leaving");
-}
-windowListeners.get("message")?.({ data: { type: "status", ok: true, model: "test-model" } });
-if (!statusTexts().includes("pi.local:8080")) {
-  throw new Error("a status refresh hid the mirror badge: the copy is still leaving");
-}
-windowListeners.get("message")?.({
-  data: { type: "mirror_state", enabled: false, hubUrl: "http://pi.local:8080", host: "laptop", redact: true, chats: 2 },
-});
-if (statusTexts().includes("pi.local:8080")) {
-  throw new Error("the mirror badge stayed after the copy stopped");
 }
 windowListeners.get("message")?.({
   data: { type: "files_selected", paths: ["src/main.ts", "docs/my note.md"] },

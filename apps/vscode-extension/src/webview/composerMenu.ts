@@ -5,14 +5,6 @@
  * not apply. The rules live in composerMenuModel.ts; this module only draws
  * them and wires the keyboard (WAI-ARIA menu button: Arrow keys, Home/End,
  * Escape back to the button, Tab out).
- *
- * Below the separator sit the two items that are not about the message: remote
- * control, which decides where a copy of this chat goes while it runs, and the
- * mailbox, which decides whether words may come back along that copy. They are in
- * this menu because that is where the reader looks for a switch of this chat, and
- * they are separated because neither is another way to attach something. They are
- * also two items and not one: watching a chat and being answered by it are two
- * different things to agree to.
  */
 
 import {
@@ -26,10 +18,6 @@ import {
   pasteBtn,
   pasteHint,
   plusBtn,
-  remoteBtn,
-  remoteHint,
-  viewerTextBtn,
-  viewerTextHint,
 } from "./dom.js";
 import {
   isMenuNavigationKey,
@@ -42,14 +30,10 @@ export interface ComposerMenuActions {
   mention(): void;
   uploadImage(): void;
   pasteScreenshot(): void;
-  /** Ask the host to switch the mirror the other way round. */
-  remoteControl(): void;
-  /** Ask the host to open or close the mailbox a viewer's text arrives in. */
-  viewerText(): void;
 }
 
 function menuItems(): HTMLButtonElement[] {
-  return [fileBtn, mentionBtn, attachBtn, pasteBtn, remoteBtn, viewerTextBtn];
+  return [fileBtn, mentionBtn, attachBtn, pasteBtn];
 }
 
 function isOpen(): boolean {
@@ -62,8 +46,6 @@ export function applyComposerMenuState(state: ComposerMenuState): void {
     [mentionBtn, mentionHint, state.mention],
     [attachBtn, attachHint, state.image],
     [pasteBtn, pasteHint, state.paste],
-    [remoteBtn, remoteHint, state.remote],
-    [viewerTextBtn, viewerTextHint, state.viewerText],
   ];
   for (const [button, hint, item] of rows) {
     button.disabled = !item.enabled;
@@ -128,12 +110,6 @@ export function wireComposerMenu(actions: ComposerMenuActions): void {
   choose(mentionBtn, actions.mention);
   choose(attachBtn, actions.uploadImage);
   choose(pasteBtn, actions.pasteScreenshot);
-  // The host owns the decision and the dialogs that come with it: the webview
-  // only asks, because a token path is never typed into a webview box. The
-  // mailbox is the host's decision too — it decides what that machine will
-  // accept from another — so this item asks as well instead of keeping a state.
-  choose(remoteBtn, actions.remoteControl);
-  choose(viewerTextBtn, actions.viewerText);
   // A press anywhere outside the button and its menu closes it, like a
   // native menu. Focus stays where the press put it.
   window.addEventListener("pointerdown", (event: Event) => {

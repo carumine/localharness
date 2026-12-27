@@ -203,7 +203,7 @@ for local models that loop or overflow their context.
 **Reference sections**
 
 - [Configuration in depth](#configuration-in-depth): [confidential code](#profiles-for-confidential-code) · [API keys and environment variables](#api-keys-and-environment-variables)
-- [Using LocalHarness](#using-localharness): [VS Code](#vs-code) · [web UI](#local-web-ui) · [serving it to another machine](#serving-it-to-another-machine) · [remote host](#remote-host) · [run as a service](#run-as-a-service) · [phone notifications](#phone-notifications) · [watching a chat that runs elsewhere](#watching-a-chat-that-runs-elsewhere)
+- [Using LocalHarness](#using-localharness): [VS Code](#vs-code) · [web UI](#local-web-ui) · [serving it to another machine](#serving-it-to-another-machine) · [remote host](#remote-host) · [run as a service](#run-as-a-service) · [phone notifications](#phone-notifications) · [receiving copied chats on a web host](#receiving-copied-chats-on-a-web-host)
 - [Command reference](#command-reference): [CLI](#cli) · [localharness-web](#localharness-web) · [chat commands](#session-commands)
 - [Recording and encryption at rest](#recording-and-encryption-at-rest) · [Memory and project instructions](#memory-and-project-instructions) · [Artifacts](#artifacts)
 - [Configuration reference](#configuration-reference) · [Installing from a release](#installing-from-a-release) · [How it is verified](#how-it-is-verified) · [Core guarantees](#core-guarantees) · [Data and privacy](#data-and-privacy) · [Responsible use](#responsible-use-and-the-eu-ai-act) · [Documentation](#documentation) · [How it is built](#how-it-is-built)
@@ -497,10 +497,6 @@ Common optional overrides are:
 | `LOCALHARNESS_WORKSPACE` | Override the CLI workspace directory |
 | `LOCALHARNESS_VERBOSE=1` | Start the CLI with verbose tool output |
 | `LOCALHARNESS_RECORDING` | `on`, `off` or `ask`: recording for this session, over the profile (what `--record` / `--no-record` set) |
-| `LOCALHARNESS_MIRROR_URL` | Hub of the copy of this session's chats (what `--mirror-to` sets; over `mirror.url` of `config.yaml`) |
-| `LOCALHARNESS_MIRROR_TOKEN_FILE` | File holding the hub's mirror token (what `--mirror-token-file` sets; over `mirror.tokenFile`) |
-| `LOCALHARNESS_MIRROR_HOST` | The label the hub shows for this machine (what `--mirror-host` sets; over `mirror.host`) |
-| `LOCALHARNESS_MIRROR_REDACT=on` | Mask credentials in the copy before they leave (what `--mirror-redact` sets; over `mirror.redact`) |
 | `NO_COLOR` | Disable colours in the CLI |
 
 A variable that holds a secret should have `KEY`, `SECRET`, `TOKEN` or
@@ -867,141 +863,13 @@ your PC" warning on first run: choose *More info* → *Run anyway* only after
 verifying the file against `SHA256SUMS` on the Releases page. Signing requires
 a code-signing certificate that this project does not ship.
 
-### Watching a chat that runs elsewhere
+### Receiving copied chats on a web host
 
-A chat runs where its agent runs. This makes a copy of it reachable from
-somewhere else: a CLI on a laptop, or a VS Code session on a workstation, can
-push its transcript to a `localharness-web` host — the Raspberry Pi in the
-corner, say — and any screen that can open that host watches the conversation,
-the tool calls and their outcome as they happen. From a phone on the same
-tailnet, that is the page on the Pi.
-
-The hub accepts copies only when it was started with a mirror token:
-
-```bash
-umask 077 && openssl rand -base64 32 > ~/.localharness/mirror-token   # mode 0600
-localharness-web --profile local --host 127.0.0.1 --port 4317 \
-  --allowed-host pi.example-tailnet.ts.net \
-  --auth-token-file ~/.localharness/web-token \
-  --mirror-token-file ~/.localharness/mirror-token
-```
-
-and the machine that owns the chat points at it with its own copy of that same
-token, once, in its `config.yaml` (read by the CLI and by VS Code):
-
-```yaml
-mirror:
-  url: https://pi.example-tailnet.ts.net
-  tokenFile: ~/.localharness/mirror-token
-  # host: laptop        # the label the hub shows; default the host name
-  # redact: true        # mask credentials in the copy
-profiles:
-  # ...
-```
-
-or for one session with flags, which win over the file:
-
-```bash
-localharness --mirror-to https://pi.example-tailnet.ts.net \
-  --mirror-token-file ~/.localharness/mirror-token
-```
-
-The precedence is the same everywhere: a CLI flag or a VS Code setting
-(`localharness.mirror.*`), then the `LOCALHARNESS_MIRROR_*` variables, then
-`config.yaml`. `/status` ends the Mirror row with the place the running copy
-came from (`from config.yaml`, `from --mirror-to`, …), and `localharness
---no-mirror` starts a session without the copy the file asks for. The hub's
-side goes in its own `config.yaml` as `webHost.mirror.tokenFile`
-(`retentionDays`, `maxMb`).
-
-**The two tokens are different credentials.** `--mirror-token-file` on the hub
-grants the right to write copies and nothing else: not the page, not a session,
-not `/api/messages`. `--auth-token-file` is what a browser needs to read them.
-A hub without `--mirror-token-file` has no mirror routes at all: an owner's
-batch falls into the hub's ordinary authentication and is refused with 401, and
-the page shows no section.
-
-**The mirror token is one trust domain shared by every owner of that hub.** Any
-machine holding it can write, replace or delete any copy on that hub, not only
-the copies of its own chats. Give it only to machines you would let see and
-erase each other's copies, or run one hub per trust domain.
-
-The switch does not have to be thrown before the chat starts. In VS Code the
-chat's **+** → **Mirror this chat…** lights the mirror on the session that is
-already running — in the middle of a turn, if that is when you notice you are
-leaving — and carries each chat from its **first** event, so nothing said before
-the switch is missing on the phone. The top bar then shows `→ pi:4317` for as
-long as a copy is leaving, and the same item puts it out. Before anything leaves,
-that switch says what does and what does not, and asks whether credentials are
-masked in the copy; the hub URL and the token file are asked in the editor, never
-in the chat box, because what is typed into a chat is recorded and then copied.
-
-The CLI has the same switch as `/mirror` (`/remote`, its first name, still
-works): `/mirror` says whether a hub is being
-sent a copy and of what, `/mirror on` lights it (on the hub of
-`LOCALHARNESS_MIRROR_URL`, or one named there: `/mirror on <url> <token-file>`,
-where the second argument is the **path** of the token and never the token), and
-`/mirror off` stops it. The same confirmation appears before the first batch, and
-its answer — `[m]` masked, `[p]` as recorded, anything else no — decides what
-leaves. Asking at the prompt is safe in a way asking in a webview is not: the
-prompt line is not the chat, so it is never written to the transcript and never
-copied. Between turns only, because the prompt is not read while a turn runs.
-While the copy runs the prompt carries a `→` and `/status` has a `Mirror` row.
-
-The mailbox has its own two commands. `/mirror inbox` prints what viewers left
-and has not been picked up, oldest first, with the chat each one belongs to;
-`/mirror inbox clear` throws it away. Nothing sends them for you: the text is
-there to be read, and what happens next is typed by whoever read it.
-`/mirror input off` stops fetching it and tells the hub to refuse more — the box
-on the other screen goes away with the next batch — and `/mirror input on` opens
-it again and asks immediately instead of waiting for the client's idle sleep.
-Arriving text prints a notice above the prompt the moment it comes, without
-redrawing a half-typed line.
-
-What the viewer sees is a copy, and the page treats it as one: an **Other
-devices** section in the sidebar lists the mirrored chats with the machine they
-run on, whether they are still talking and the first words of the conversation;
-opening one shows the messages, the tool calls and their outcome, and nothing
-else. Nothing in it reaches the chat itself: there is no route on the hub that
-would steer a copy, so answers, approvals and tools stay on the owning machine,
-watching from a phone cannot interrupt a run and two screens cannot fight over
-one conversation. The pane renders the snapshot the hub holds and then only the
-events that continue it; a batch that does not line up is not patched in, the
-whole copy is re-read.
-
-The one thing the pane may send is text, and it is not a message to the chat.
-The box under the copy posts into a queue on the hub, where the words wait for
-the owner's machine to pick them up; the hub runs nothing, approves nothing and
-cannot interrupt anything. Whether the queue is open is the owner's decision and
-not the viewer's: it closes with `/mirror input off` (CLI) or **+** → **Text from
-the viewer** (VS Code), and with it the box disappears — a control that cannot be
-used invites a reader to find out why, and the answer is on another machine. When
-the text does arrive it lands where a person reads it: as a notice above the CLI
-prompt and the list `/mirror inbox` prints, or as a draft in VS Code's message box
-that nobody but a person at that keyboard can send. Delivery is at-least-once, so
-the owner's side drops duplicates by message id and keeps the newest 32 messages
-rather than growing without bound.
-
-Copies live under `~/.localharness/web-mirror/` (mode 0700), encrypted at rest
-with the host's storage key when its own chats are, under a purpose of their own
-so a mirror file can never be replayed as a real transcript. A chat is forgotten
-`--mirror-retention-days` (default 7) after its owner was last heard from —
-checked at startup and then every hour while the hub runs — and all of them
-together stay under `--mirror-max-mb` (default 2048): the quietest go first, and
-a batch that still would not fit is refused rather than filling the disk. A
-write the hub's disk refuses is answered with 503 and the owner sends the same
-batch again later; a discarded chat's copy is deleted and does not come back
-empty with the next heartbeat. The hub never reads a path it is told about — the workspace name in a
-row is text, not a location — and the only thing that travels back along the
-connection is text a viewer left, which the owner's machine fetches: the hub
-never pushes anything to an owner, so a hub that an attacker owned could not make
-a chat do anything with what it sent.
-
-A mirror is opt-in on the owner's side and off by default, and it is a copy of
-what the transcript holds: a chat that is encrypted at rest stays encrypted on
-its own machine, and `--mirror-redact` additionally masks credentials in the
-copy before it leaves, while the transcript on that machine keeps what actually
-happened.
+A `localharness-web` host can receive read-only copies of chats from other
+machines. Its receiver settings are `webHost.mirror.tokenFile`,
+`webHost.mirror.retentionDays` and `webHost.mirror.maxMb` in `config.yaml`.
+The receiver keeps its own storage and authentication boundaries; this
+configuration does not enable a sender in the CLI or VS Code.
 
 ---
 
@@ -1044,11 +912,6 @@ Every `storage` and `memory` subcommand also takes `--profile <name>`.
 | `--transcript <path>` | written only when recording is on | The run file; a path that exists stops the run |
 | `--artifacts <dir>` | none | Also write `<runId>.manifest.json`: version, build, profile, redacted endpoint, timings, memory peak |
 | `--timeout-ms <n>` | no limit | Cancel the run after `n` ms (exit `12`) |
-| `--mirror-to <url>` | off | Push a copy of this session's chats to a LocalHarness web host (the hub), so another device can watch them and leave text back; needs `--mirror-token-file`. Interactive sessions only: a `run` writes a run contract, not a transcript |
-| `--mirror-token-file <path>` | none | The hub's token, from a file (mode `600`) and never from the command line, where `ps` and the shell history would keep it |
-| `--mirror-host <name>` | the host name | The label the hub shows for this machine |
-| `--mirror-redact` | off | Mask credentials in the copy before they leave; the transcript on this machine keeps what actually happened |
-| `--no-mirror` | — | Start without a copy, whatever the `mirror:` section of `config.yaml` or the `LOCALHARNESS_MIRROR_*` variables say; `/mirror on` can still start one with their hub. Not with the other `--mirror-*` options |
 | `--lsp-doctor` | — | Start each server of the profile's `lsp:` section once and exit: executable found, `initialize` within 15 s, main capabilities, `shutdown`, error. Exit `0` when every server started, `1` otherwise; no session, no model |
 | `--help`, `-h` | — | Print the help and exit |
 | `--version` | — | Print the version and the build id (the same two the support report starts with) and exit |
@@ -1077,9 +940,9 @@ No installer puts `localharness-web` on `PATH` yet: from a checkout, after
 | `--vapid-key-file <path>` | `~/.localharness/web-push/vapid.json`, created when a page first enables notifications | Web Push key pair; a file given here is checked at startup |
 | `--vapid-subject <uri>` | a placeholder `mailto:` | Contact the push services see (`mailto:` or `https:`) |
 | `--notify-webhook <url>` | off | Also POST each notice, ntfy style, to this URL |
-| `--mirror-token-file <path>` | off, nothing is accepted | Accept copies of chats running on other machines, and queue text for their owners (see [Watching a chat that runs elsewhere](#watching-a-chat-that-runs-elsewhere)); the token in this file grants the mirror and nothing else — a viewer leaves text with the page's own authentication, the same one that reads it |
-| `--mirror-retention-days <n>` | `7` | Forget a mirrored chat this long after its owner was last heard from |
-| `--mirror-max-mb <n>` | `2048` | Ceiling for all the copies together; the quietest are forgotten first, and a batch that would still not fit is refused |
+| `--mirror-token-file <path>` | off (no receiver) | Accept read-only copies delivered to this host; the owner-only token grants only the receiver, not the page, session or its tools |
+| `--mirror-retention-days <n>` | `7` | Forget a received copy this many days after its last update; requires `--mirror-token-file` |
+| `--mirror-max-mb <n>` | `2048` | Ceiling for all received copies together; the quietest chats go first; requires `--mirror-token-file` |
 | `--published-token-file <path>` | off (no hub) | Act as an [artifact hub](#serving-artifacts-from-one-machine): require this push token (owner-only, at least 24 characters) on `POST /api/published`. Needs `--auth-token-file` too, so reading is never anonymous |
 | `--published-base-url <url>` | — | The address handed out for a page, this host's `/a` prefix included (`https://chat.example.org/a`); required with `--published-token-file`, and it is the public name behind a proxy, not this socket's |
 | `--published-dir <path>` | `~/.localharness/published` | Folder of the hub's copies — never the publisher's own `~/.localharness/artifacts`, whose index two writers would clobber |
@@ -1115,8 +978,6 @@ works and examples. The answer is shown to you only.
 | `/record` | Show whether this chat is written to disk | yes | yes | yes | yes |
 | `/record on` · `/record off` | Write the chat from its start and keep writing · stop writing (the file stays) | yes | yes | yes | yes |
 | `/record save` · `/record discard` | Write the chat up to here, then stay off · delete this chat's file and stay off | yes | yes | yes | yes |
-| `/mirror` · `/mirror on [url] [token-file]` · `/mirror off` | Whether a hub is watching this session · start the copy from its first event · stop it | yes (also `/remote`) | `/mirror` alone, or the **+** → **Mirror this chat…** | no: the host decides what it mirrors | no: a web host is the hub that receives |
-| `/mirror inbox [clear]` · `/mirror input on\|off` | What a viewer left and nobody has read, oldest first · throw it away · open or close the mailbox that takes their text | yes | the **+** → **Text from the viewer**; arriving text lands in the message box as a draft | no: the host decides whether it takes text | no: the hub queues the text and its page leaves it |
 | `/diff` | Current Git changes | yes | yes: `git diff --stat`, then Source Control | no: a card per change with diff and Undo | no |
 | `/resume` · `/resume <id>` | List this workspace's chats · reopen one; modes go back to the profile | yes | the chat list | the chat list | the sidebar |
 | `/history [text]` | Search this workspace's chats by id and title | yes | the chat list | the chat list | **Search chats** |
@@ -1438,9 +1299,10 @@ configured.
 
 `~/.localharness/config.yaml` (or `LOCALHARNESS_CONFIG`) is the one place a
 setting is written: the CLI, VS Code and `localharness-web` all read it. It
-holds `defaultProfile`, `profiles`, and three **machine sections** next to them
-(`mirror`, `remote`, `webHost`) for what belongs to the machine rather than to a
-profile. Unknown keys are refused at startup (fail closed), in every section.
+holds `defaultProfile`, `profiles`, and two **machine sections** next to them
+(`remote`, `webHost`) for what belongs to the machine rather than to a profile.
+The retired root `mirror:` section is ignored and reported once; other unknown
+keys are refused at startup (fail closed), in every section.
 
 Command-line options and VS Code settings remain, as overrides for one
 session or one editor. The precedence is the same for every setting that has
@@ -1450,17 +1312,13 @@ a token is the path of a private file (`tokenFile`, `authTokenFile`; mode
 `600`), a key the name of a variable (`apiKeyEnv`, `keyEnv`). Paths may start
 with `~`.
 
-A complete file for a laptop that works on a local model, publishes pages to
-a hub and lets the phone watch its chats:
+A complete file for a laptop that works on a local model and publishes pages
+to a hub:
 
 ```yaml
 defaultProfile: local
 
 # Machine sections: the same for every profile.
-mirror:                                  # CLI and VS Code: copy the chats to a hub
-  url: https://pi.example-tailnet.ts.net
-  tokenFile: ~/.localharness/mirror-token
-  host: laptop
 # remote:                                # VS Code only: chat on that host instead of here
 #   url: https://workstation.example-tailnet.ts.net
 webHost:                                 # localharness-web, when this machine serves one
@@ -1484,7 +1342,6 @@ profiles:
 
 | Section | Keys | Default | Override |
 |---|---|---|---|
-| `mirror` | `url`, `tokenFile` (together), `host`, `redact` | no copy · — · the host name · false | `--mirror-to`, `--mirror-token-file`, `--mirror-host`, `--mirror-redact`, `--no-mirror`; `localharness.mirror.*`; `LOCALHARNESS_MIRROR_*` |
 | `remote` | `url` (an origin: no path, no credentials) | the local session | `localharness.remote.url` (VS Code only) |
 | `webHost` | `host`, `port`, `allowedHosts`, `authTokenFile`, `resumeLast`, `notifications.{vapidKeyFile,vapidSubject,webhook}`, `mirror.{tokenFile,retentionDays,maxMb}`, `published.{tokenFile,baseUrl,directory,retentionDays,maxMb}` | as the [`localharness-web` options](#localharness-web) | the flag of the same name; `--allowed-host` replaces the list; `--no-auth` and `--resume` have no key |
 

@@ -36,8 +36,6 @@ import {
 } from "./jsonlCodec.js";
 import type { StorageKeys } from "./keyring.js";
 import { encryptedCodec } from "./lineCipher.js";
-import type { MirrorSinkFactory } from "../mirror/mirrorSink.js";
-import { withMirror } from "../mirror/mirrorSink.js";
 
 export interface ChatStorage {
   /** True when records are written through an encrypting codec. */
@@ -67,8 +65,8 @@ export interface ChatStorage {
   /** This workspace's chats, newest first. */
   list(workspaceRoot: string): Promise<ChatSummary[]>;
   /**
-   * A fresh codec for another append-only log of this storage (the mirror
-   * copy): encrypted when the chats are, and refusing to write when locked.
+   * A fresh codec for another append-only log of this storage: encrypted when
+   * the chats are, and refusing to write when locked.
    */
   codec(purpose: StoragePurpose): LineCodec;
 }
@@ -97,14 +95,6 @@ export interface ChatStorageOptions {
   /** Overrides for tests; default ~/.localharness/{transcripts,runs}. */
   transcriptsDirectory?: string;
   runsDirectory?: string;
-  /**
-   * Optional mirror: asked once per chat the storage opens, and the recorder is
-   * wrapped only when it answers with a sink. Returning undefined — what a host
-   * does when the user asked for no mirror — leaves the writer exactly as it
-   * was. The mirror sees what the recorder writes and nothing else, so
-   * `/record off` and a discarded chat carry over to the copy on their own.
-   */
-  mirror?: MirrorSinkFactory;
 }
 
 /** A store that may neither write nor read: encryption is required and no key is unlocked. */
@@ -164,8 +154,7 @@ export function createChatStorage(options: ChatStorageOptions = {}): ChatStorage
         ...(resume?.events === undefined ? {} : { persisted: resume.events }),
         ...(resume?.written === undefined ? {} : { written: resume.written }),
       });
-      const sink = options.mirror?.({ workspaceRoot, transcriptPath: path });
-      return sink === undefined ? recorder : withMirror(recorder, sink);
+      return recorder;
     },
     async openRunSink(runId, path, record = true) {
       if (path === undefined && (!record || locked)) return undefined;

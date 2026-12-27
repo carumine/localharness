@@ -1,7 +1,7 @@
 /**
- * One word per concept: "Mirror" is the copy of a chat on a hub, "Remote" is
- * only the host that runs a chat elsewhere, and the permission modes are
- * named Profile, Ask, Allow and Deny on every surface.
+ * One word per concept: "Remote" is only the host that runs a chat elsewhere,
+ * and the permission modes are named Profile, Ask, Allow and Deny on every
+ * surface. Retired sender labels must not reappear in the chat view.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +19,5 @@ describe("vocabulary", () => {
       expect(html, retired).not.toContain(retired);
       expect(manifest, retired).not.toContain(retired);
     }
-    expect(html).toContain("Mirror this chat…");
   });
 });

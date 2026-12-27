@@ -17,64 +17,97 @@ describe("cli options", () => {
     expect(() => parseCliOptions(["--record", "--no-record"])).toThrow(/exclude each other/);
   });
 
-  it("turns the mirror flags into the environment the host reads", () => {
+  it("accepts and ignores every retired sender option", () => {
     const options = parseCliOptions([
       "--mirror-to",
-      "http://pi.local:8080",
+      "https://hub.example",
       "--mirror-token-file",
-      "/home/me/.localharness/mirror.token",
+      "/token",
       "--mirror-host",
-      "laptop",
+      "host-a",
       "--mirror-redact",
+      "--no-mirror",
     ]);
-    expect(options.mirrorTo).toBe("http://pi.local:8080");
-    expect(options.mirrorTokenFile).toBe("/home/me/.localharness/mirror.token");
-    expect(options.mirrorHost).toBe("laptop");
-    expect(options.mirrorRedact).toBe(true);
-    expect(cliEnv(options, {})).toMatchObject({
-      LOCALHARNESS_MIRROR_URL: "http://pi.local:8080",
-      LOCALHARNESS_MIRROR_TOKEN_FILE: "/home/me/.localharness/mirror.token",
-      LOCALHARNESS_MIRROR_HOST: "laptop",
-      LOCALHARNESS_MIRROR_REDACT: "on",
+    expect(options).toEqual({
+      help: false,
+      retiredOptions: [
+        "--mirror-to",
+        "--mirror-token-file",
+        "--mirror-host",
+        "--mirror-redact",
+        "--no-mirror",
+      ],
+    });
+    expect(cliEnv(options, {})).toEqual({});
+  });
+
+  it("keeps positionals when a retired value option has no separate value", () => {
+    expect(parseCliOptions(["--mirror-to", "project"])).toEqual({
+      help: false,
+      workspace: "project",
+      retiredOptions: ["--mirror-to"],
+    });
+    expect(parseCliOptions(["--mirror-token-file", "project"])).toEqual({
+      help: false,
+      workspace: "project",
+      retiredOptions: ["--mirror-token-file"],
+    });
+    expect(parseCliOptions(["--mirror-host=host-a", "project"])).toEqual({
+      help: false,
+      workspace: "project",
+      retiredOptions: ["--mirror-host"],
+    });
+    for (const name of ["--mirror-to", "--mirror-token-file", "--mirror-host"]) {
+      expect(parseCliOptions([name])).toEqual({ help: false, retiredOptions: [name] });
+    }
+  });
+
+  it("does not consume a command or subcommand after a retired value option", () => {
+    expect(
+      parseCliOptions(["--mirror-to", "run", "--input", "p.txt", "--format", "jsonl"]),
+    ).toMatchObject({ command: "run", input: "p.txt", format: "jsonl" });
+    expect(parseCliOptions(["--mirror-token-file", "storage", "init"])).toMatchObject({
+      command: "storage",
+      storageCommand: { subcommand: "init" },
+    });
+    expect(parseCliOptions(["storage", "--mirror-host", "init"])).toMatchObject({
+      command: "storage",
+      storageCommand: { subcommand: "init" },
     });
   });
 
-  it("leaves the mirror environment alone when no flag was given", () => {
-    // The environment is the other way to ask, and it must survive the flags.
-    const env = { LOCALHARNESS_MIRROR_URL: "http://pi.local:8080" };
+  it("accepts retired options in run without changing the run", () => {
+    const options = parseCliOptions([
+      "run",
+      "--input",
+      "p.txt",
+      "--format",
+      "jsonl",
+      "--mirror-to=http://hub.example:8080",
+      "--mirror-token-file=/tmp/token",
+      "--mirror-host=host-a",
+      "--mirror-redact=on",
+      "--no-mirror=yes",
+    ]);
+    expect(options).toMatchObject({
+      command: "run",
+      input: "p.txt",
+      format: "jsonl",
+      retiredOptions: [
+        "--mirror-to",
+        "--mirror-token-file",
+        "--mirror-host",
+        "--mirror-redact",
+        "--no-mirror",
+      ],
+    });
+  });
+
+  it("ignores old environment variables but still rejects unknown flags", () => {
+    const env = { LOCALHARNESS_MIRROR_URL: "https://hub.example" };
     expect(cliEnv(parseCliOptions([]), env)).toEqual(env);
     expect(parseCliOptions([])).toEqual({ help: false });
-  });
-
-  it("takes --no-mirror alone, without a value, and keeps it out of the environment", () => {
-    const options = parseCliOptions(["--no-mirror"]);
-    expect(options).toEqual({ help: false, noMirror: true });
-    // The environment stays as it is: /mirror on still offers its hub.
-    const env = { LOCALHARNESS_MIRROR_URL: "http://pi.local:8080" };
-    expect(cliEnv(options, env)).toEqual(env);
-    expect(() => parseCliOptions(["--no-mirror=yes"])).toThrow(/takes no value/);
-    expect(() => parseCliOptions(["--no-mirror", "--mirror-to", "http://hub.example"])).toThrow(/--no-mirror excludes/);
-    expect(() => parseCliOptions(["--mirror-redact", "--no-mirror"])).toThrow(/--no-mirror excludes/);
-    expect(() => parseCliOptions(["run", "--input", "p.txt", "--format", "jsonl", "--no-mirror"])).toThrow(
-      /valid only for an interactive session/,
-    );
-  });
-
-  it("accepts --mirror-to= and refuses an empty or missing value", () => {
-    expect(parseCliOptions(["--mirror-to=http://hub.example:8080"]).mirrorTo).toBe("http://hub.example:8080");
-    expect(() => parseCliOptions(["--mirror-to"])).toThrow(/--mirror-to requires a value/);
-    expect(() => parseCliOptions(["--mirror-to", "--mirror-redact"])).toThrow(/--mirror-to requires a value/);
-    expect(() => parseCliOptions(["--mirror-token-file="])).toThrow(/--mirror-token-file requires a value/);
-    expect(() => parseCliOptions(["--mirror-redact=on"])).toThrow(/takes no value/);
     expect(() => parseCliOptions(["--mirror-nope"])).toThrow(/unknown option --mirror-nope/);
-  });
-
-  it("refuses the mirror flags with run, which writes no transcript to copy", () => {
-    const run = ["run", "--input", "p.txt", "--format", "jsonl"];
-    expect(() => parseCliOptions([...run, "--mirror-to", "http://hub.example:8080"])).toThrow(
-      /valid only for an interactive session/,
-    );
-    expect(() => parseCliOptions([...run, "--mirror-redact"])).toThrow(/valid only for an interactive session/);
   });
 
   it("lets --profile win over LOCALHARNESS_PROFILE", () => {

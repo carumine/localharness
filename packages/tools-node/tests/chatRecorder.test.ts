@@ -131,6 +131,15 @@ describe("chat recorder", () => {
     await chat.flush();
     expect((await readChatEvents(chat.filePath)).map((e) => e.seq)).toEqual([0, 1]);
   });
+
+  it("close flushes the current writer", async () => {
+    const { storage } = await storageIn("on");
+    const chat = storage.openWriter(WORKSPACE);
+    turns(chat.listener, 0, 2);
+    expect(chat.close).toBeTypeOf("function");
+    await chat.close!();
+    expect((await readChatEvents(chat.filePath)).map((e) => e.seq)).toEqual([0, 1]);
+  });
 });
 
 describe("resolveRecording", () => {

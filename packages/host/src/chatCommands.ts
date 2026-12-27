@@ -17,7 +17,7 @@
 
 import type { SessionMemory } from "@localharness/tools-node";
 
-export type ChatCommandName = "help" | "status" | "memory" | "new" | "profile" | "diff" | "record" | "compact" | "mirror";
+export type ChatCommandName = "help" | "status" | "memory" | "new" | "profile" | "diff" | "record" | "compact";
 
 export interface ChatCommandInfo {
   name: ChatCommandName;
@@ -28,7 +28,7 @@ export interface ChatCommandInfo {
 }
 
 /**
- * The six groups every host's `/help` lists the commands under, in this order.
+ * The shared groups every host's `/help` lists the commands under, in this order.
  * They follow the sections of `localharness --help`, so the terminal's two
  * helps and the chat boxes' one read the same way.
  */
@@ -37,7 +37,6 @@ export const COMMAND_GROUPS = [
   "Model and profile",
   "Tools and permissions",
   "Memory and context",
-  "Collaboration",
   "Diagnostics",
 ] as const;
 
@@ -255,38 +254,6 @@ export const CHAT_COMMAND_REFERENCE: readonly ChatCommandReference[] = [
     },
   },
   {
-    name: "mirror",
-    aliases: ["remote"],
-    usage: "/mirror [on [url] [token-file] | off | inbox [clear] | input on|off]",
-    summary: "let another device watch this session on a mirror hub, and read what it left",
-    group: "Collaboration",
-    forms: [
-      ["/mirror", "whether a hub is receiving a copy of this session, which hub, with what label, what is waiting"],
-      ["/mirror on", "start the copy on the configured hub (mirror: in config.yaml, or its override), after showing what leaves and asking"],
-      ["/mirror on <url> <token-file>", "same on a hub named here; the token is read from that file, never typed"],
-      ["/mirror off", "stop the copy; what the hub already holds stays there until its retention removes it"],
-      ["/mirror inbox", "the text a viewer left for you, oldest first; listing it sends nothing"],
-      ["/mirror inbox clear", "throw that text away without using it"],
-      ["/mirror input on", "start picking up text a viewer leaves; the copy keeps running either way"],
-      ["/mirror input off", "stop picking it up, without touching the copy; what was left waits on the hub"],
-    ],
-    details: [
-      "The copy is of the chat, not of the machine: every message and every tool result of each chat of this session, from its FIRST event, plus the machine name, the workspace path and the profile name.",
-      "Nothing runs from the other device: no route takes an approval, a command or a file from a viewer. The model, the tools, the files and the approvals keep running here.",
-      "What comes back is text only: a viewer may leave a message, which arrives as a notice and waits under /mirror inbox. It becomes a message in this chat only if you type it yourself, and /mirror input off stops picking it up without touching the copy.",
-      "The hub stores the copy with its own storage settings - encrypted only if that hub encrypts its chats - and forgets it after its retention (7 days from the owner's last event by default).",
-      "Needs a hub started with --mirror-token-file, and the same token in a file readable only by its owner (chmod 600). Over a plain http hub the copy travels unencrypted: on an untrusted network use https or a tunnel.",
-    ],
-    examples: ["/mirror", "/mirror on", "/mirror off", "/mirror inbox", "/mirror input off"],
-    surfaces: ["cli", "vscode"],
-    notes: {
-      cli: "Between turns only: the command comes from the prompt, and the prompt is not read while a turn runs. The answer to the confirmation decides whether credentials are masked in the copy.",
-      vscode: "/mirror alone is the switch: the same as the \"Mirror this chat...\" entry of the composer's + menu and the LocalHarness: Mirror This Chat to Another Device command; it asks in editors and keeps a badge while the copy runs. It takes no arguments here: the mailbox is the \"Text from the viewer\" entry next to it, and what arrives lands in the message box as a draft instead of a notice.",
-      remote: "Not available: the host already shows you this chat, and whether it mirrors anything is the host's decision.",
-      web: "Not available in the chat box: a web host is the hub that receives copies, and its page lists them under \"other devices\".",
-    },
-  },
-  {
     name: "diff",
     usage: "/diff",
     summary: "show the current Git changes of the workspace",
@@ -439,7 +406,7 @@ export function chatCommandHelpText(name: string, available?: readonly string[])
 }
 
 /** The chat-box commands, in the order `/help` and the `/` menu list them. */
-const CHAT_BOX_COMMANDS: readonly ChatCommandName[] = ["help", "status", "memory", "new", "profile", "compact", "record", "diff", "mirror"];
+const CHAT_BOX_COMMANDS: readonly ChatCommandName[] = ["help", "status", "memory", "new", "profile", "compact", "record", "diff"];
 
 const CATALOGUE: readonly ChatCommandInfo[] = CHAT_BOX_COMMANDS.map((name) => {
   const entry = chatCommandReference(name)!;
@@ -459,8 +426,6 @@ export type ChatCommand =
   | { kind: "new" }
   | { kind: "profile"; name?: string }
   | { kind: "diff" }
-  /** `argument`: anything typed after the word, which the chat box's switch does not take. */
-  | { kind: "mirror"; argument?: string }
   /** A command this host does not offer, or no command at all. */
   | { kind: "unknown"; name: string }
   /** `//text`: send `/text` to the model as an ordinary message. */
@@ -482,7 +447,7 @@ export function parseChatCommand(
   if (!match) return undefined;
   const typed = match[1]!.toLowerCase();
   const rest = match[2]?.trim() || undefined;
-  // An alias of the reference (/remote for /mirror, /profiles for /profile)
+  // An alias of the reference (/profiles for /profile)
   // reads as its command wherever that command is offered.
   const entry = chatCommandReference(typed);
   const name = entry && (available as readonly string[]).includes(entry.name) ? entry.name : typed;
@@ -500,8 +465,6 @@ export function parseChatCommand(
       return rest ? { kind: "profile", name: rest } : { kind: "profile" };
     case "diff":
       return { kind: "diff" };
-    case "mirror":
-      return rest ? { kind: "mirror", argument: rest } : { kind: "mirror" };
     default:
       // record and compact: their own parsers own them.
       return undefined;
@@ -528,7 +491,7 @@ function wrapWords(text: string, width: number): string[] {
 }
 
 /**
- * The commands of `names` (names or aliases) under the six groups, in group
+ * The commands of `names` (names or aliases) under the shared groups, in group
  * order and, inside a group, in reference order; a group with none of them is
  * left out. Every line fits in 80 columns: the summary wraps, and a usage
  * longer than its column puts the summary on the lines below it.

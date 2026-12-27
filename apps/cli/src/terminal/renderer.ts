@@ -38,12 +38,6 @@ export interface SessionBanner {
   storage: string;
   /** Whether this chat is written to disk; absent when recording was never configured. */
   recording?: string;
-  /**
-   * Where a read-only copy of this session is going right now (`/mirror`).
-   * Absent while nothing is being copied: a session that mirrors nothing shows
-   * the card it always showed.
-   */
-  mirror?: string;
   connected: boolean;
   unavailableServices?: number;
   /** One-line startup notices, shown even without verbose mode. */
@@ -129,7 +123,6 @@ export function renderSessionBanner(
   out.write(`${row("Access", banner.access)}\n`);
   out.write(`${row("Chats", `${banner.chats} stored · ${banner.storage}`)}\n`);
   if (banner.recording) out.write(`${row("Recording", banner.recording)}\n`);
-  if (banner.mirror) out.write(`${row("Mirror", banner.mirror)}\n`);
   out.write(`${row("AI output", "AI-generated · review before use")}\n`);
   if (options.verbose) {
     for (const detail of banner.details ?? []) out.write(`${row("Detail", detail)}\n`);

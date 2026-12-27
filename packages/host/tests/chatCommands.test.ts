@@ -16,7 +16,7 @@ import {
   type ChatCommandName,
 } from "../src/chatCommands.js";
 
-const ALL: ChatCommandName[] = ["help", "status", "memory", "new", "profile", "compact", "record", "diff", "mirror"];
+const ALL: ChatCommandName[] = ["help", "status", "memory", "new", "profile", "compact", "record", "diff"];
 const WEB: ChatCommandName[] = ["help", "status", "memory", "new", "profile", "compact", "record"];
 
 describe("parseChatCommand", () => {
@@ -176,7 +176,7 @@ describe("missingConfigText", () => {
 });
 
 describe("grouped /help", () => {
-  it("lists every command under one of the six groups, in group order, within 80 columns", () => {
+  it("lists every command under one of the shared groups, in group order, within 80 columns", () => {
     const names = CHAT_COMMAND_REFERENCE.map((entry) => entry.name);
     const lines = chatHelpByGroup(names);
     const headers = lines.filter((line) => line !== "" && !line.startsWith(" "));
@@ -187,24 +187,12 @@ describe("grouped /help", () => {
 
   it("leaves out the groups a host has no command in, and says where the controls are", () => {
     const help = chatHelpText(WEB);
-    expect(help).not.toContain("Collaboration");
+    expect(help).not.toContain("Tools and permissions");
     expect(help).toContain("Model and profile\n  /status");
     expect(help).toContain("/help <name> says where");
   });
 
   it("accepts an alias for its command", () => {
     expect(chatHelpByGroup(["quit"]).join("\n")).toContain("/exit");
-  });
-});
-
-describe("/mirror", () => {
-  it("is the name, /remote its alias, wherever /mirror is offered", () => {
-    expect(parseChatCommand("/mirror", ALL)).toEqual({ kind: "mirror" });
-    expect(parseChatCommand("/remote", ALL)).toEqual({ kind: "mirror" });
-    expect(parseChatCommand("/mirror inbox", ALL)).toEqual({ kind: "mirror", argument: "inbox" });
-    expect(parseChatCommand("/remote", WEB)).toEqual({ kind: "unknown", name: "remote" });
-    expect(unknownChatCommandText("remote", WEB)).toContain("/help remote says where it works.");
-    expect(chatCommandReference("remote")?.name).toBe("mirror");
-    expect(chatCommandHelpText("mirror")).toContain("Also typed as /remote.");
   });
 });

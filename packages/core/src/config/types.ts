@@ -632,23 +632,6 @@ export interface LocalHarnessConfig {
 }
 
 /**
- * The root-level `mirror:` section: where this machine sends a read-only copy
- * of the chats it runs (CLI and VS Code). The same four things the VS Code
- * settings `localharness.mirror.*` and the CLI flags `--mirror-*` name; those
- * stay as overrides.
- */
-export interface MirrorConfig {
-  /** The hub, `http://host:port` with an optional path prefix, no trailing slash. */
-  url?: string;
-  /** File holding the hub's mirror token (0600). Never the token itself. */
-  tokenFile?: string;
-  /** The label the hub shows for this machine. Absent: the host name. */
-  host?: string;
-  /** Mask credential-looking text in the copy. Absent: not written, read as off. */
-  redact?: boolean;
-}
-
-/**
  * The root-level `remote:` section: a `localharness-web` host the VS Code chat
  * view uses instead of the local session. VS Code only: the CLI always runs
  * its session on this machine.
@@ -704,7 +687,6 @@ export interface WebHostConfig {
  * them. Each is absent when the document does not write it.
  */
 export interface HostSettings {
-  mirror?: MirrorConfig;
   remote?: RemoteConfig;
   webHost?: WebHostConfig;
 }
@@ -724,8 +706,8 @@ export interface ResolvedProfile {
    */
   fallbackFrom?: string;
   /**
-   * The root-level machine settings (`mirror:`, `remote:`, `webHost:`), the
-   * same for every profile. Absent when the document writes none of them.
+   * The root-level machine settings (`remote:`, `webHost:`), the same for
+   * every profile. Absent when the document writes none of them.
    */
   hostSettings?: HostSettings;
 }

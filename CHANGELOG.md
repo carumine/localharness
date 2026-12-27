@@ -655,6 +655,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **Chat mirror sender is removed.** The root `mirror:` section,
+  `LOCALHARNESS_MIRROR_*` variables, CLI `--mirror-to`, `--mirror-token-file`,
+  `--mirror-host`, `--mirror-redact`, `--no-mirror`, `/mirror` (including its
+  `/remote` alias), and the VS Code `localharness.mirror.*` settings and controls
+  are retired. Old sender settings and options are ignored with a startup notice;
+  the `remote:` mode and receiver `webHost.mirror` storage remain.
 - **Consultation is removed.** `consult_expert`, every `consult:` form
   (command, profile, editor and abstract preview), and the consult-only text
   scanner and vocabulary are gone. `consult`, `privacy.blockedTerms`,

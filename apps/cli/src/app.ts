@@ -103,6 +103,7 @@ import {
   CliUsageError,
   cliEnv,
   parseCliOptions,
+  retiredOptionsNotice,
 } from "./options.js";
 import {
   parseSessionInput,
@@ -111,14 +112,6 @@ import {
   SESSION_HELP,
   type ProfileChoice,
 } from "./chat/commands.js";
-import {
-  applyRemoteCommand,
-  remoteArrivalText,
-  mirrorOriginLabel,
-  remoteConfigFromEnv,
-  type RemoteInputHandle,
-  shortHub,
-} from "./chat/remoteCommand.js";
 import { decideProfileSwitch } from "./chat/switching.js";
 import type { PlanSnapshot } from "@localharness/protocol";
 import { LlamaCppClient } from "@localharness/provider-llamacpp";
@@ -135,12 +128,6 @@ import {
   modelApiKey,
   loadProjectInstructions,
   loadWorkspacePolicy,
-  createMirrorGate,
-  createMirrorInbox,
-  MirrorConfigError,
-  type MirrorIncoming,
-  mirrorEnvWithConfig,
-  mirrorSettingsFromEnv,
   profileCards,
   pruneRunEvents,
   pruneTranscripts,
@@ -173,6 +160,15 @@ async function announceRecovery(workspaceRoot: string): Promise<boolean> {
 
 export async function runCli(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   const options = parseCliOptions([...argv]);
+  const optionNotice = retiredOptionsNotice(options.retiredOptions);
+  // Commands without a configuration-loaded session report immediately. The
+  // interactive and headless paths combine this with retired config keys.
+  if (
+    optionNotice &&
+    (options.help || options.version || (options.command !== undefined && options.command !== "run"))
+  ) {
+    stderr.write(`${optionNotice}\n`);
+  }
   if (options.help) {
     stdout.write(`${cliUsage(options.helpTopic)}\n`);
     return;
@@ -250,6 +246,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   const catalog = await loadGlobalConfigCatalog(env);
   const loaded = catalog.active;
   if (options.lspDoctor) {
+    const notice = [retiredKeysNotice(loaded.config), optionNotice]
+      .filter((item): item is string => item !== undefined)
+      .join(" ");
+    if (notice) stderr.write(`${notice}\n`);
     process.exitCode = await runLspDoctor(
       {
         profile: loaded.name,
@@ -277,73 +277,11 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   // written: from storage.keyEnv, or asked here without echo. No key, no
   // files — never a plain fallback.
   const storageKeys = await unlockStorage(config, { stderr, env, prompt: readSecret });
-  // A read-only copy of this session's chats on another device, if asked for.
-  // Both halves are needed and neither is a secret on the command line: the URL
-  // and the file holding the hub's token. The copy follows the recording, and
-  // nothing arriving from the hub can steer this session.
-  // The gate is installed whether or not the flags were given: while it is dark
-  // the tee forwards nothing, and `/mirror on` can light a session that started
-  // with nothing configured, carrying the chat from its first event.
-  const mirror = createMirrorGate();
-  // What `/mirror` shows and asks. Read once: the environment does not change
-  // while the session runs, and the token itself is never read from here.
-  // config.yaml's mirror: section sits under the environment, which the
-  // --mirror-* flags have already filled: flag > variable > file.
-  const fileMirror = loaded.hostSettings?.mirror;
-  const mirrorEnv = mirrorEnvWithConfig(env, fileMirror);
-  const remoteConfig = remoteConfigFromEnv(mirrorEnv, profileName);
-  // What /status says the running copy came from; "/mirror on" once the
-  // command starts one.
-  let mirrorOrigin = mirrorOriginLabel({
-    ...(options.mirrorTo === undefined ? {} : { flag: options.mirrorTo }),
-    env,
-    ...(fileMirror?.url === undefined ? {} : { configUrl: fileMirror.url }),
-  });
-  // What a viewer leaves on the hub lands here and waits: it is never sent, never
-  // run, and whether it is picked up at all is the owner's call (`/mirror input`).
-  const viewerInbox = createMirrorInbox({
-    onProblem: (message) => stdout.write(`${statusLine("warning", message, stdout)}\n`),
-  });
-  let takeViewerText = true;
-  const viewerInput: RemoteInputHandle = {
-    inbox: viewerInbox,
-    acceptsInput: () => takeViewerText,
-    setAcceptsInput: (on) => {
-      takeViewerText = on;
-      // Opening is nudged so the next read is now and the box on the other screen
-      // appears with the command; closing needs nothing, because while the offer is
-      // off the client asks for nothing at all.
-      if (on) mirror.inputsChanged();
-    },
-  };
-  // The notice printed the moment text arrives, without the owner asking. It lands
-  // wherever the terminal is: readline does not redraw a half-typed line, so a
-  // message that arrives while the owner is typing shows up above it, not inside it.
-  const collectViewerText = (items: readonly MirrorIncoming[], chatId: string): void => {
-    if (viewerInbox.collect(items, chatId) === 0) return;
-    stdout.write(
-      `\n${statusLine("info", remoteArrivalText(items.map((item) => item.text), viewerInbox.count), stdout)}`,
-    );
-  };
-  // --no-mirror starts dark whatever the file and the environment say; their
-  // hub and token file remain what /mirror on offers.
-  const mirrorSettings = options.noMirror ? undefined : await mirrorSettingsFromEnv(mirrorEnv, profileName);
-  if (mirrorSettings !== undefined) {
-    mirror.enable({
-      ...mirrorSettings,
-      onInput: collectViewerText,
-      acceptsInput: () => viewerInput.acceptsInput(),
-    });
-    stdout.write(
-      `${statusLine("info", `chats mirrored to ${mirror.hubUrl} as ${mirror.hostLabel} · nothing runs from there${mirror.redact ? " · credentials masked" : ""}`, stdout)}\n`,
-    );
-  }
   // Whether chats reach the disk: --record/--no-record (LOCALHARNESS_RECORDING)
   // over the profile's storage.recording, tightened by the workspace policy.
   const storage = createChatStorage({
     ...(config.storage ? { encryption: config.storage.encryption } : {}),
     ...(storageKeys ? { keys: storageKeys } : {}),
-    mirror: mirror.factory,
     recording: resolveRecording({
       ...(config.storage ? { storage: config.storage } : {}),
       env,
@@ -373,7 +311,9 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   let verbose = env.LOCALHARNESS_VERBOSE === "1";
   const activity = new ActivityIndicator(stdout);
   const startupNotes: string[] = [];
-  const retiredNotice = retiredKeysNotice(config);
+  const retiredNotice = [retiredKeysNotice(config), optionNotice]
+    .filter((item): item is string => item !== undefined)
+    .join(" ") || undefined;
   let startupReady = false;
 
   // The declared window holds from the start, and through a probe that fails.
@@ -584,16 +524,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   const recordingLine = (): string =>
     `${writer.recording ? "on" : writer.undecided ? "ask" : "off"} · ${storage.recording.source}` +
     (storage.recording.allowed ? "" : " · forbidden here");
-  // The status card mentions the mirror only while it is lit: a session that
-  // copies nothing shows the card it always showed.
-  const mirrorBanner = (): { mirror: string } | Record<string, never> =>
-    mirror.enabled
-      ? {
-          mirror: `→ ${shortHub(mirror.hubUrl)} as ${mirror.hostLabel}${mirror.redact ? " · credentials masked" : ""}${
-            mirrorOrigin === undefined ? "" : ` · from ${mirrorOrigin}`
-          }`,
-        }
-      : {};
   const stored = await transcriptUsage();
   const configOrigin =
     loaded.source === "file" ? loaded.path : "built-in defaults";
@@ -611,7 +541,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       chats: stored.files,
       storage: megabytes(stored.totalBytes),
       ...(showRecording() ? { recording: recordingLine() } : {}),
-      ...mirrorBanner(),
       connected: endpointReachable === true,
       unavailableServices: mcpRuntime.failures.length + lspRuntime.failures.length,
       notices: retiredNotice ? [retiredNotice] : [],
@@ -997,7 +926,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
         chats: usage.files,
         storage: megabytes(usage.totalBytes),
         ...(showRecording() ? { recording: recordingLine() } : {}),
-        ...mirrorBanner(),
         connected: endpointReachable === true,
         unavailableServices: mcpRuntime.failures.length + lspRuntime.failures.length,
         details: [
@@ -1196,11 +1124,9 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   });
 
   while (true) {
-    // The prompt says what this session is doing beyond answering: ●/○ whether
-    // the chat reaches the disk, → whether a hub is being sent a copy of it.
+    // The prompt marks whether this chat reaches the disk when that is a choice.
     const promptMarks = [
       ...(showRecording() ? [writer.recording ? "●" : "○"] : []),
-      ...(mirror.enabled ? ["→"] : []),
     ];
     const label = promptMarks.length > 0 ? `You ${promptMarks.join("")} ›` : "You ›";
     const input = await lineInput.read(`${paint(label, "cyan", stdout)} `);
@@ -1220,30 +1146,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     if (command.kind === "record") {
       const outcome = await applyRecordCommand(command.action, writer, storage);
       stdout.write(`${statusLine(outcome.level === "warning" ? "warning" : "info", outcome.text, stdout)}\n`);
-      continue;
-    }
-    if (command.kind === "remote") {
-      const wasMirroring = mirror.enabled;
-      const outcome = await applyRemoteCommand(
-        {
-          action: command.action,
-          ...(command.hub === undefined ? {} : { hub: command.hub }),
-          ...(command.tokenFile === undefined ? {} : { tokenFile: command.tokenFile }),
-          ...(command.clear === undefined ? {} : { clear: command.clear }),
-          ...(command.accept === undefined ? {} : { accept: command.accept }),
-        },
-        {
-          gate: mirror,
-          configured: remoteConfig,
-          // The prompt line is not the chat: a hub URL or a token path asked
-          // here is not written to the transcript, so it cannot be copied.
-          ask: (question) => lineInput.read(`${paint(question, "yellow", stdout)} `),
-          write: (text) => stdout.write(`${text}\n\n`),
-          input: viewerInput,
-        },
-      );
-      if (!wasMirroring && mirror.enabled) mirrorOrigin = "/mirror on";
-      stdout.write(`${statusLine(outcome.level, outcome.text, stdout)}\n`);
       continue;
     }
     if (command.kind === "help") {
@@ -1395,9 +1297,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   } catch (error) {
     stdout.write(`WARNING: transcript not fully saved: ${String(error)}\n`);
   }
-  // After the last flush, so the copy is given the same final events the file
-  // got. A hub that is not answering costs one bounded attempt, not a hang.
-  await mirror.closeAll();
 }
 
 /** Executable boundary kept separate so the interactive application is testable. */
@@ -1411,10 +1310,6 @@ export async function startCli(argv: readonly string[] = process.argv.slice(2)):
       console.error(`${error.message}\n\n${cliUsage(error.topic)}`);
     } else if (error instanceof ConfigError) {
       console.error(`config error — ${error.message}`);
-    } else if (error instanceof MirrorConfigError) {
-      // The mirror is an extra the user asked for: say what is missing and
-      // stop, rather than start a session that quietly does not mirror.
-      console.error(`mirror error — ${error.message}`);
     } else {
       console.error(error);
     }

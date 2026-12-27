@@ -84,11 +84,8 @@ export interface ChatRecorder extends TranscriptWriter {
   /** Delete this chat's file and stay off; every event is held again. */
   discard(): Promise<void>;
   /**
-   * The host is done with this chat (it opened another one, or it is closing):
-   * release what the recorder holds beyond its file. Only a recorder wrapped by
-   * a mirror has anything to release — its client, with the heartbeat and the
-   * held read that come with it — so plain recorders leave it out. The file is
-   * not touched; call `flush` first for that.
+   * The host is done with this chat (it opened another one, or it is closing).
+   * Flush the file writer; the recorder itself holds no other resources.
    */
   close?(): Promise<void>;
 }
@@ -143,6 +140,9 @@ export function createChatRecorder(options: ChatRecorderOptions): ChatRecorder {
       if (recording) writeHeld();
     },
     async flush() {
+      await writer?.flush();
+    },
+    async close() {
       await writer?.flush();
     },
     start() {

@@ -13,6 +13,12 @@ describe("retiredKeysNotice", () => {
     expect(retiredKeysNotice(config)).toBeUndefined();
   });
 
+  it("accepts the host-settings result used by remote mode", () => {
+    expect(retiredKeysNotice({ retiredKeys: ["mirror"] })).toBe(
+      "Configuration: 1 settings are no longer needed and are ignored (mirror); you can delete them.",
+    );
+  });
+
   it("reports the count and paths in one sentence", () => {
     const config = validateConfig({
       agent: {

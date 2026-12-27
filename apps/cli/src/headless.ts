@@ -47,7 +47,7 @@ import {
   withWorkspacePolicy,
   workspaceWarningRecheck,
 } from "@localharness/tools-node";
-import type { CliOptions } from "./options.js";
+import { retiredOptionsNotice, type CliOptions } from "./options.js";
 import { unlockStorage } from "./storage.js";
 import { cliVersion } from "./version.js";
 
@@ -278,7 +278,9 @@ export async function runHeadless(options: RunOptions): Promise<number> {
   const loaded = catalog.active;
   const config = loaded.config;
   stages.mark("config");
-  const retiredNotice = retiredKeysNotice(config);
+  const retiredNotice = [retiredKeysNotice(config), retiredOptionsNotice(options.retiredOptions)]
+    .filter((item): item is string => item !== undefined)
+    .join(" ") || undefined;
   if (retiredNotice) process.stderr.write(`${retiredNotice}\n`);
   const apiBase = env.LOCALHARNESS_API_BASE ?? config.model.apiBase;
   const client = new LlamaCppClient({

@@ -27,16 +27,10 @@ export const plusBtn = document.getElementById("plusBtn") as HTMLButtonElement;
 export const composerMenu = document.getElementById("composerMenu")!;
 export const mentionBtn = document.getElementById("mentionBtn") as HTMLButtonElement;
 export const pasteBtn = document.getElementById("pasteBtn") as HTMLButtonElement;
-/** The "Remote control" item: mirror this chat to another device or stop it. */
-export const remoteBtn = document.getElementById("remoteBtn") as HTMLButtonElement;
-/** The "Text from the viewer" item: open or close the mailbox of these chats. */
-export const viewerTextBtn = document.getElementById("viewerTextBtn") as HTMLButtonElement;
 export const fileHint = document.getElementById("fileHint")!;
 export const mentionHint = document.getElementById("mentionHint")!;
 export const attachHint = document.getElementById("attachHint")!;
 export const pasteHint = document.getElementById("pasteHint")!;
-export const remoteHint = document.getElementById("remoteHint")!;
-export const viewerTextHint = document.getElementById("viewerTextHint")!;
 export const profileMode = document.getElementById("profileMode") as HTMLSelectElement;
 export const permissionMode = document.getElementById("permissionMode") as HTMLSelectElement;
 export const sshMode = document.getElementById("sshMode") as HTMLSelectElement;

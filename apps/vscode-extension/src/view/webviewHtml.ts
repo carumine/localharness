@@ -456,13 +456,6 @@ export function webviewHtml(
   .mi-text { display: flex; flex-direction: column; min-width: 0; }
   .mi-hint { font-size: 0.85em; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
   .menu-item:hover:not(:disabled) .mi-hint, .menu-item:focus:not(:disabled) .mi-hint { color: inherit; opacity: 0.85; }
-  /* The line between "add something to this message" and the one item in the
-     menu that is not about the message: remote control. */
-  .menu-sep { height: 1px; margin: 4px 6px; border: 0;
-              background: var(--vscode-menu-separatorBackground, var(--vscode-widget-border, rgba(128, 128, 128, 0.35))); }
-  /* The mirror's badge in the top bar: the copy is leaving this machine, so it
-     is the colour the theme uses for something to look at, not for an error. */
-  #statusArea .pill.mirror { color: var(--vscode-textLink-foreground); }
   #profileMode, #permissionMode, #sshMode { max-width: 140px; min-width: 0;
                     border: 1px solid transparent; border-radius: 6px; cursor: pointer;
                     color: var(--vscode-descriptionForeground); background: transparent;
@@ -541,10 +534,10 @@ export function webviewHtml(
       <div id="thumbs" hidden></div>
       <div id="composerBar">
         <div class="plus-wrap">
-          <button id="plusBtn" type="button" title="Add files, mentions or images, or mirror this chat to another device"
-                  aria-label="Add files, mentions or images, or mirror this chat to another device"
+          <button id="plusBtn" type="button" title="Add files, mentions or images"
+                  aria-label="Add files, mentions or images"
                   aria-haspopup="menu" aria-expanded="false" aria-controls="composerMenu">+</button>
-          <div id="composerMenu" role="menu" aria-label="Add to the message, or mirror this chat" hidden>
+          <div id="composerMenu" role="menu" aria-label="Add to the message" hidden>
             <button id="fileBtn" class="menu-item" type="button" role="menuitem" tabindex="-1">
               <span class="mi-icon" aria-hidden="true">📄</span>
               <span class="mi-text"><span>Attach workspace files…</span><span class="mi-hint" id="fileHint">File picker; added as @ mentions</span></span>
@@ -560,21 +553,6 @@ export function webviewHtml(
             <button id="pasteBtn" class="menu-item" type="button" role="menuitem" tabindex="-1" disabled>
               <span class="mi-icon" aria-hidden="true">📋</span>
               <span class="mi-text"><span>Paste screenshot</span><span class="mi-hint" id="pasteHint">From the clipboard; Ctrl+V in the message works too</span></span>
-            </button>
-            <hr class="menu-sep" aria-hidden="true">
-            <!-- Not an "add": these two decide where a copy of the chat goes
-                 while it runs, and whether words may come back along it. The
-                 model, the tools and the approvals stay on this machine either
-                 way; what a viewer can send is text, and it stops here as a
-                 draft until someone presses Send. Two items because they are
-                 two decisions: many people want the first without the second. -->
-            <button id="remoteBtn" class="menu-item" type="button" role="menuitem" tabindex="-1">
-              <span class="mi-icon" aria-hidden="true">📡</span>
-              <span class="mi-text"><span>Mirror this chat…</span><span class="mi-hint" id="remoteHint">Copy this chat to another device; it can leave text, nothing runs there</span></span>
-            </button>
-            <button id="viewerTextBtn" class="menu-item" type="button" role="menuitem" tabindex="-1" disabled>
-              <span class="mi-icon" aria-hidden="true">📬</span>
-              <span class="mi-text"><span>Text from the viewer</span><span class="mi-hint" id="viewerTextHint">Only while this chat is being copied: turn on Mirror this chat first</span></span>
             </button>
           </div>
         </div>

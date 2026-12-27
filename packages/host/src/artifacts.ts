@@ -54,8 +54,8 @@ export interface ArtifactHubTargetOptions {
   /**
    * One line when the token file cannot be read at all — missing, world
    * readable, too short. Said once: the hub stays off for this process until
-   * it is fixed and the host restarts, which is the same rule the mirror
-   * follows with a locked keyring.
+   * it is fixed and the host restarts, using the same fail-closed rule as a
+   * locked keyring.
    */
   onProblem?: (message: string) => void;
   /** One line per push outcome, for a host that shows what left the machine. */

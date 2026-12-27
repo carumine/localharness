@@ -105,7 +105,7 @@ const NOT_RECORDED = "(not recorded)";
 
 /** The slash commands the editor's chat box accepts (see @localharness/host chatCommands). */
 const VSCODE_CHAT_COMMANDS: readonly ChatCommandName[] = [
-  "help", "status", "memory", "new", "profile", "compact", "record", "diff", "mirror",
+  "help", "status", "memory", "new", "profile", "compact", "record", "diff",
 ];
 
 /** What the view composes for one chat's system prompt (see sessionPromptOptions). */
@@ -264,11 +264,6 @@ export class ChatSession {
     ) => Promise<{ text: string; truncated: boolean }>,
     private readonly health?: SessionHealthReporter,
     private readonly storage: ChatStorage = createChatStorage(),
-    /**
-     * The Mirror row of `/status`, from the view that owns the mirror: off, or
-     * the hub, the label and where that setting came from. Absent, no row.
-     */
-    private readonly mirrorStatus?: () => string,
   ) {
     this.apiBase = config.model.apiBase;
     this.client = new LlamaCppClient({
@@ -780,20 +775,6 @@ export class ChatSession {
       case "profile":
         this.post({ type: "command_action", action: "select_profile", ...(command.name ? { name: command.name } : {}) });
         return;
-      case "mirror":
-        // The chat box's /mirror is the + menu's switch, nothing more: the hub
-        // and the token file are asked for in the editor's own dialogs, never
-        // typed here, where what is typed is recorded and then copied.
-        if (command.argument !== undefined) {
-          output(
-            "Mirror",
-            "In VS Code /mirror takes no arguments: it switches the copy on or off and asks for the hub. Text a viewer left is under + → Text from the viewer.",
-            false,
-          );
-          return;
-        }
-        this.post({ type: "command_action", action: "mirror_toggle" });
-        return;
       case "diff": {
         const stat = await runGit(this.workspaceRoot, ["diff", "--stat", "--no-color", "--no-ext-diff"]);
         if (stat.exitCode !== 0) {
@@ -822,7 +803,6 @@ export class ChatSession {
       ["Recording", recordingStatus(this.writer, this.storage)],
       ["Encryption", this.storage.encrypted ? "on" : this.storage.locked ? "required, key locked: nothing is written" : "off"],
       ["Memory", !this.memoryConfigured ? "off" : this.prompt.memory ? "on" : "enabled but not open"],
-      ["Mirror", this.mirrorStatus?.()],
       ["Chat file", this.writer.recording ? this.writer.filePath : NOT_RECORDED],
       ["Workspace", this.workspaceRoot],
     ]);
@@ -994,13 +974,11 @@ export class ChatSession {
       await new Promise<void>((resolve) => this.idleWaiters.add(resolve));
     }
     await this.flush();
-    // A mirrored chat lets go of its client with the session, or every chat
-    // ever opened in this window would keep a heartbeat and a held read.
     await this.writer.close?.().catch(() => undefined);
   }
 
   /**
-   * Stream one generation and mirror it into the webview. The text-channel
+   * Stream one generation into the webview. The text-channel
    * circuit breaker is armed here because a verbatim loop never proposes a tool
    * call, so LoopBudget alone cannot stop it (a model once repeated a planning
    * block verbatim for minutes).

@@ -60,7 +60,7 @@ import {
 import { TRANSCRIPTION_KEYS, buildTranscription } from "./transcription.js";
 import { STORAGE_KEYS, buildStorage } from "./storage.js";
 import { HOST_SETTINGS_KEYS, validateHostSettings } from "./hostSettings.js";
-import { stripRetiredKeys } from "./retired.js";
+import { RETIRED_KEYS, stripRetiredKeys } from "./retired.js";
 import type {
   LocalHarnessConfig,
   ResolvedProfile,
@@ -85,13 +85,19 @@ const ROOT_KEYS = [
   "systemMessage",
   "storage",
 ];
+
+// `mirror` was a machine-level section, not a profile section. Keep the
+// profile validator strict about a same-named key while the document root
+// still retires it.
+const PROFILE_RETIRED_KEYS = RETIRED_KEYS.filter((key) => key !== "mirror");
+
 export function validateConfig(raw: unknown): LocalHarnessConfig {
   if (raw === undefined || raw === null) return structuredClone(DEFAULT_CONFIG);
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new ConfigError("config root must be an object");
   }
   const root = raw as Record<string, unknown>;
-  const { config: strippedRoot, retiredKeys } = stripRetiredKeys(root);
+  const { config: strippedRoot, retiredKeys } = stripRetiredKeys(root, PROFILE_RETIRED_KEYS);
   const cleanedRoot = strippedRoot as Record<string, unknown>;
   rejectUnknownKeys(cleanedRoot, "config", ROOT_KEYS);
 
@@ -265,7 +271,8 @@ export function resolveProfile(
   const cleanedRoot = strippedRoot as Record<string, unknown>;
   rejectUnknownKeys(cleanedRoot, "config", ["defaultProfile", "profiles", ...HOST_SETTINGS_KEYS]);
   // The machine settings are validated with every resolution, like the
-  // inactive profiles: a typo in `mirror:` fails whichever profile is asked for.
+  // inactive profiles: a typo in `remote:` or `webHost:` fails whichever
+  // profile is asked for.
   const hostSettings = validateHostSettings(cleanedRoot);
   const withHost = <T extends ResolvedProfile>(resolved: T): T =>
     hostSettings === undefined ? resolved : { ...resolved, hostSettings };

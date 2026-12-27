@@ -40,13 +40,10 @@ import {
   serializeKeys,
   unlockKeyring,
   type StorageKeys,
-  createMirrorGate,
   loadGlobalConfigCatalog,
   loadHostSettings,
   loadProjectInstructions,
   loadWorkspacePolicy,
-  mirrorSettingsFromEnv,
-  type MirrorGate,
   modelApiKey,
   pruneRunEvents,
   pruneTranscripts,
@@ -72,9 +69,6 @@ import { pickMentionPaths } from "./mentionPicker.js";
 import { chooseRemoteUrl, type RemoteTarget } from "../remote/remoteUrl.js";
 import { RemoteChatController } from "../remote/remoteChat.js";
 import { parseRemoteDiffUri } from "../remote/remoteChanges.js";
-import { mirrorConfig, mirrorEnv, mirrorOrigin } from "../chat/mirrorSettings.js";
-import { createMirrorControl, type MirrorControl } from "../chat/mirrorControl.js";
-import { vsCodeMirrorControlUi } from "./mirrorControlUi.js";
 
 /** The setting that turns the view into a client of a remote `localharness-web`. */
 export const REMOTE_URL_SETTING = "remote.url";
@@ -153,20 +147,7 @@ export class ChatViewProvider
   private storage: ChatStorage = createChatStorage();
   /** The unlocked storage keys, when the profile requires encryption. */
   private storageKeys: StorageKeys | undefined;
-  /**
-   * The copy of these chats on another device, always present and off unless
-   * the settings or the "+" → Remote control switch light it. A gate rather
-   * than a client, so the switch works on the chat that is already open.
-   */
-  private mirrorGate: MirrorGate | undefined;
-  /** The switch itself: the questions it asks and the state it reports. */
-  private mirrorControl: MirrorControl | undefined;
-  /**
-   * Where the running copy came from, for `/status`: a setting, the
-   * environment, config.yaml, or the switch. Undefined while it is off.
-   */
-  private mirrorStartedFrom: string | undefined;
-  /** The root-level machine settings of config.yaml (`mirror:`, `remote:`). */
+  /** The root-level machine settings of config.yaml (`remote:`). */
   private hostSettings: HostSettings | undefined;
   private profileSwitching = false;
   private workspacePolicy: WorkspacePolicy | undefined;
@@ -267,17 +248,26 @@ export class ChatViewProvider
     // The machine settings of config.yaml first, and only them: remote mode
     // needs no profile, so a mistake in one must not keep the editor from the
     // host. A mistake in these sections is reported like any config error.
+    let hostRetiredKeys: readonly string[] = [];
     try {
-      this.hostSettings = (await loadHostSettings(process.env)).settings;
+      const loaded = await loadHostSettings(process.env);
+      this.hostSettings = loaded.settings;
+      hostRetiredKeys = loaded.retiredKeys ?? [];
     } catch (error) {
       webviewView.webview.html = simpleMessageHtml(String(error));
       void vscode.window.showErrorMessage(`LocalHarness: ${String(error)}`);
       return;
     }
+    const showHostRetiredNotice = (): void => {
+      const notice = retiredKeysNotice({ retiredKeys: hostRetiredKeys });
+      if (notice) void vscode.window.showWarningMessage(`LocalHarness: ${notice}`);
+    };
     // Remote mode first: it needs no folder, no profile and no local tool,
     // because the host on the other machine owns all of them.
     const remote = configuredRemote(this.hostSettings?.remote);
     if (remote) {
+      // No profile is loaded on this path, so report retired root settings here.
+      showHostRetiredNotice();
       if (!remote.result.ok) {
         // Only the setting can be malformed here: config.yaml was validated.
         webviewView.webview.html = simpleMessageHtml(
@@ -291,6 +281,7 @@ export class ChatViewProvider
     }
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) {
+      showHostRetiredNotice();
       webviewView.webview.html = simpleMessageHtml(
         "Open a folder first — LocalHarness tools need a workspace root.",
       );
@@ -366,55 +357,9 @@ export class ChatViewProvider
     const retiredNotice = retiredKeysNotice(config);
     if (retiredNotice) void vscode.window.showWarningMessage(`LocalHarness: ${retiredNotice}`);
     try {
-      // The mirror is installed always and lit only when asked for. A gate that
-      // is off costs one boolean per event and holds nothing; what it buys is
-      // that "+" → Remote control can start the copy on the chat already open,
-      // from its first event, instead of only on the next chat you start.
-      const gate = createMirrorGate();
-      this.mirrorGate = gate;
-      this.mirrorControl = createMirrorControl({
-        gate,
-        ui: vsCodeMirrorControlUi(),
-        configured: () => ({
-          ...mirrorConfig(process.env, this.hostSettings?.mirror),
-          ...(this.profileName ? { profile: this.profileName } : {}),
-        }),
-        onState: () => {
-          // Lit by anything but the settings, it was the switch; off, it came
-          // from nowhere.
-          if (!gate.enabled) this.mirrorStartedFrom = undefined;
-          else this.mirrorStartedFrom ??= "the + menu switch";
-          this.postMirrorState();
-        },
-        // Text a viewer left goes to the composer as a draft, and nowhere else:
-        // not into the chat, not into a tool. The person at this keyboard reads it
-        // and decides, which is the whole difference between a draft and a command.
-        onViewerText: (texts) => this.postViewerText(texts),
-        log: (message) => void vscode.window.setStatusBarMessage(`LocalHarness: ${message}`, 5_000),
-      });
-      // Settings or environment may already ask for a copy: that is the switch
-      // found on when the window opens. A wrong URL or token file is said once
-      // and the local chat still opens: the mirror is an extra, not a dependency.
-      const wanted = await mirrorSettingsFromEnv(
-        mirrorEnv(process.env, this.hostSettings?.mirror),
-        this.profileName,
-      ).catch(
-        (error: unknown) => {
-          void vscode.window.showErrorMessage(`LocalHarness mirror: ${String((error as Error).message)}`);
-          return undefined;
-        },
-      );
-      // Through the control and not straight into the gate: that is where the
-      // mailbox is attached, so a mirror that came from the settings takes viewer
-      // text under the same offer and closes with the same menu item.
-      if (wanted !== undefined) {
-        this.mirrorStartedFrom = mirrorOrigin(process.env, this.hostSettings?.mirror);
-        this.mirrorControl?.enableFromSettings(wanted);
-      }
       this.storage = createChatStorage({
         ...(config.storage ? { encryption: config.storage.encryption } : {}),
         ...(this.storageKeys ? { keys: this.storageKeys } : {}),
-        mirror: gate.factory,
         recording: resolveRecording({
           ...(config.storage ? { storage: config.storage } : {}),
           env: process.env,
@@ -683,12 +628,6 @@ export class ChatViewProvider
       this.webviewReady = true;
       this.clearWebviewReadyTimer();
       this.postProfileState();
-      // Whether a copy is already leaving: the badge has to be there from the
-      // first frame, not only after someone touches the switch.
-      this.postMirrorState();
-      // And whatever a viewer left while this view did not exist: it waited in the
-      // host, and now it can become a draft.
-      this.postPendingViewerText();
       // The starting page or the conversation: the renderer cannot know which
       // until the host says what this chat holds, and it must be told before
       // it draws anything else.
@@ -730,20 +669,6 @@ export class ChatViewProvider
       this.session?.setSshPolicy(m.mode);
     } else if (m?.type === "select_profile" && typeof m.name === "string") {
       void this.selectProfile(m.name);
-    } else if (m?.type === "mirror_toggle") {
-      // The switch asks its own questions here in the host: the hub URL and the
-      // path of the token file are never typed into the webview, because what is
-      // typed into a chat is recorded and then copied.
-      void this.mirrorControl?.toggle();
-    } else if (m?.type === "mirror_input_toggle") {
-      // The mailbox, opened or closed. The webview only asks for it: whether text
-      // is wanted is a decision about this machine, and the host holds the answer.
-      this.mirrorControl?.setInputAccept(m.accept === true);
-    } else if (m?.type === "viewer_text_ack") {
-      // The view says the oldest `count` messages are on screen as a draft. Until
-      // it does, they are still waiting and still counted.
-      const count = Number(m.count);
-      if (Number.isSafeInteger(count) && count > 0) this.mirrorControl?.ackViewerText(count);
     } else if (m?.type === "pick_workspace_files") {
       void this.pickWorkspaceFiles();
     } else if (m?.type === "pick_mention") {
@@ -956,7 +881,6 @@ export class ChatViewProvider
       this.resourceReader(resources.mcpRuntime),
       this.health,
       this.storage,
-      () => this.mirrorStatusText(),
     );
     this.sessionResources.set(session, resources);
     this.liveChats.register(
@@ -1259,62 +1183,6 @@ export class ChatViewProvider
     });
   }
 
-  /**
-   * The command palette's way to the same switch the "+" menu's Remote control
-   * item is: one handler, two doors. The switch needs the view, because that is
-   * where the chats and the storage live.
-   */
-  async toggleRemoteControl(): Promise<void> {
-    const control = this.mirrorControl;
-    if (control === undefined) {
-      void vscode.window.showInformationMessage(
-        "LocalHarness: open the LocalHarness chat view first — the mirror belongs to the chats it runs.",
-      );
-      return;
-    }
-    await control.toggle();
-  }
-
-  /**
-   * Tell the renderer where a copy of these chats is going, or that none is.
-   * The report is the gate's own: origin, machine label, whether credentials are
-   * masked, how many chats it covers. Never the token, never the token's path —
-   * the webview has no use for either and everything in it is drawn from text.
-   */
-  /** The Mirror row of `/status`: off, or where the copy goes and where that came from. */
-  private mirrorStatusText(): string {
-    const gate = this.mirrorGate;
-    if (!gate?.enabled) return "off";
-    return `${gate.hubUrl} as ${gate.hostLabel}${gate.redact ? " · credentials masked" : ""}${
-      this.mirrorStartedFrom === undefined ? "" : ` · from ${this.mirrorStartedFrom}`
-    }`;
-  }
-
-  private postMirrorState(): void {
-    const report = this.mirrorControl?.report();
-    if (report === undefined) return;
-    this.post({ type: "mirror_state", ...report });
-  }
-
-  /**
-   * Hand text a viewer left to the composer, as a draft and nothing more.
-   *
-   * The words travel as text, never as a message the host would send: the composer
-   * is where a person reads them, and Send is where a person decides. A webview
-   * that is not open simply does not receive them, and they stay in the host's
-   * inbox for the next one — the hub has already forgotten them, so this is the
-   * only copy on this machine.
-   */
-  private postViewerText(texts: readonly string[]): void {
-    if (texts.length === 0) return;
-    this.post({ type: "viewer_text", texts });
-  }
-
-  /** What arrived while no view was listening, offered again to the one that just opened. */
-  private postPendingViewerText(): void {
-    this.postViewerText((this.mirrorControl?.pendingViewerText() ?? []).map((item) => item.text));
-  }
-
   /** Apply every profile-owned adapter while retaining provider-owned state. */
   private async configureProfileResources(
     config: LocalHarnessConfig,
@@ -1403,12 +1271,6 @@ export class ChatViewProvider
   private async shutdownResources(): Promise<void> {
     this.clearWebviewReadyTimer();
     this.artifactPanels.dispose();
-    // Give the copy the events queued up to here. Bounded per client, so a hub
-    // that is not answering delays the teardown by one attempt, not forever.
-    const mirrorGate = this.mirrorGate;
-    this.mirrorGate = undefined;
-    this.mirrorControl = undefined;
-    await mirrorGate?.closeAll();
     this.remote?.dispose();
     this.remote = undefined;
     this.releaseViewListeners();

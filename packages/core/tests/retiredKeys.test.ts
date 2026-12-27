@@ -7,6 +7,8 @@ import {
   validateConfig,
 } from "../src/config.js";
 
+const PROFILE_RETIRED_KEYS = RETIRED_KEYS.filter((key) => key !== "mirror");
+
 function profileWithRetiredKeys() {
   return {
     consult: { old: "value" },
@@ -58,7 +60,7 @@ describe("retired configuration keys", () => {
   it("loads every retired key, including a complete browser section, without validating values", () => {
     const config = validateConfig(profileWithRetiredKeys());
 
-    expect(config.retiredKeys).toEqual(RETIRED_KEYS);
+    expect(config.retiredKeys).toEqual(PROFILE_RETIRED_KEYS);
     expect(config).not.toHaveProperty("browser");
     expect(config.tools).not.toHaveProperty("browserPolicy");
     expect(config).toEqual({
@@ -66,7 +68,7 @@ describe("retired configuration keys", () => {
         agent: { maxIdenticalCalls: 7 },
         privacy: { dataClass: "public", clientRoots: ["~/clients"] },
       }),
-      retiredKeys: [...RETIRED_KEYS],
+      retiredKeys: [...PROFILE_RETIRED_KEYS],
     });
   });
 
@@ -74,12 +76,23 @@ describe("retired configuration keys", () => {
     const resolved = resolveProfile({ profiles: { default: profileWithRetiredKeys() } });
 
     expect(resolved.name).toBe("default");
-    expect(resolved.config.retiredKeys).toEqual(RETIRED_KEYS);
+    expect(resolved.config.retiredKeys).toEqual(PROFILE_RETIRED_KEYS);
     expect(resolved.config).not.toHaveProperty("consult");
     expect(resolved.config.privacy).toEqual({
       dataClass: "public",
       clientRoots: ["~/clients"],
     });
+  });
+
+  it("retires mirror at the document root but not inside a profile", () => {
+    const resolved = resolveProfile({
+      mirror: { invalid: "not validated" },
+      profiles: { default: {} },
+    });
+    expect(resolved.config.retiredKeys).toContain("mirror");
+    expect(() =>
+      resolveProfile({ profiles: { default: { mirror: { invalid: true } } } }),
+    ).toThrow(/unknown key/);
   });
 
   it("still rejects unknown keys beside retired keys", () => {

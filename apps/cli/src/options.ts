@@ -103,19 +103,8 @@ export interface CliOptions {
   timeoutMs?: number;
   /** --record / --no-record: recording for this session only, over the profile. */
   record?: boolean;
-  /** --mirror-to: hub that gets a read-only copy of this session's chats. */
-  mirrorTo?: string;
-  /** --mirror-token-file: the file holding the hub's mirror token. */
-  mirrorTokenFile?: string;
-  /** --mirror-host: the label the hub shows for this machine. */
-  mirrorHost?: string;
-  /** --mirror-redact: mask credentials in the copy, not in the transcript. */
-  mirrorRedact?: boolean;
-  /**
-   * --no-mirror: start this session without a copy, whatever config.yaml or the
-   * environment says. `/mirror on` still offers their hub and token file.
-   */
-  noMirror?: boolean;
+  /** Retired command-line options found and ignored during parsing. */
+  retiredOptions?: readonly string[];
   /** --lsp-doctor: check the profile's language servers and exit, no session. */
   lspDoctor?: boolean;
 }
@@ -176,33 +165,6 @@ Recording and encryption
   terminal. \`localharness storage\` manages the key; \`localharness transcript
   export\` decrypts one file.
 
-Watching a chat from another device
-  --mirror-to <url>     Push a copy of this session's chats to a
-                        LocalHarness web host (the hub), so another device can
-                        watch them: http://192.0.2.20:8080. That device can
-                        leave text, which waits under /mirror inbox and is
-                        never sent by itself. Off unless set.
-                        The hub must have been started with
-                        --mirror-token-file holding the same token.
-  --mirror-token-file <path>
-                        The token, from a file and never from the command line,
-                        where ps and the shell history would keep it. Mode 600.
-  --mirror-host <name>  The label the hub shows for this machine (default the
-                        host name).
-  --mirror-redact       Mask credentials in the copy before they leave. The
-                        transcript on this machine keeps what actually
-                        happened. Off by default.
-  --no-mirror           Start without a copy, whatever config.yaml or the
-                        environment says; /mirror on can still start one.
-  All four can also be written once in the mirror: section of config.yaml
-  (url, tokenFile, host, redact). Precedence: these options, then the
-  LOCALHARNESS_MIRROR_* variables, then config.yaml; /status says which one
-  the running copy came from.
-  The copy follows the recording: a chat held back from disk with --no-record
-  or /record off is held back from the hub too, and a discarded chat deletes its
-  copy. Nothing on the hub can steer this session: approvals, /stop and every
-  tool stay here.
-
 Diagnostics
   --help, -h            Print this help and exit. After run, transcript,
                         storage or memory: that command's help.
@@ -224,11 +186,6 @@ Environment
   LOCALHARNESS_WORKSPACE  workspace when the positional is absent
   LOCALHARNESS_VERBOSE    1: detailed interactive output
   LOCALHARNESS_RECORDING  on, off or ask: recording over the profile
-  LOCALHARNESS_MIRROR_URL  hub of a read-only copy, as --mirror-to
-  LOCALHARNESS_MIRROR_TOKEN_FILE
-                          the hub's token file, as --mirror-token-file
-  LOCALHARNESS_MIRROR_HOST  the label the hub shows, as --mirror-host
-  LOCALHARNESS_MIRROR_REDACT  on: mask credentials in the copy
   NO_COLOR                any value: no colours
   A variable holding a secret should have KEY, SECRET, TOKEN or PASSWORD in its
   name: the host removes such variables from the commands the model runs.
@@ -267,9 +224,6 @@ Options
   --timeout-ms <n>      Cancel the run after n milliseconds (exit 12).
                         Default: no limit.
   --record, --no-record Recording for this run, over the profile.
-  --mirror-to and the other mirror options are refused here: a run writes a run
-  contract, not a chat transcript, and the mirror copies transcripts. Watch an
-  interactive session instead.
   --help, -h            Print this help.
 
 The workspace is LOCALHARNESS_WORKSPACE or the current directory. Approval
@@ -611,14 +565,102 @@ function withTopic<T>(topic: CliHelpTopic, parse: () => T): T {
   }
 }
 
-/** The mirror flags, in either spelling: `--mirror-to x` or `--mirror-to=x`. */
-const MIRROR_FLAGS = ["--mirror-to", "--mirror-token-file", "--mirror-host", "--mirror-redact", "--no-mirror"];
+/** Retired sender options are accepted only so old invocations still start. */
+const RETIRED_MIRROR_FLAGS = [
+  "--mirror-to",
+  "--mirror-token-file",
+  "--mirror-host",
+  "--mirror-redact",
+  "--no-mirror",
+] as const;
 
-function mirrorFlagOf(arg: string): string | undefined {
-  return MIRROR_FLAGS.find((name) => arg === name || arg.startsWith(`${name}=`));
+function retiredMirrorFlagOf(arg: string): string | undefined {
+  return RETIRED_MIRROR_FLAGS.find((name) => arg === name || arg.startsWith(`${name}=`));
+}
+
+const COMMAND_POSITIONALS = new Set([
+  "run",
+  "storage",
+  "memory",
+  "transcript",
+  "init",
+  "status",
+  "passwd",
+  "export-key",
+  "import-key",
+  "rotate",
+  "migrate",
+  "import",
+  "list",
+  "index",
+  "validate",
+  "replay",
+  "export",
+  "reasoning",
+]);
+
+/** Whether a separate token has the shape of the retired option's value. */
+function retiredValueShape(name: string, value: string): boolean {
+  if (name === "--mirror-to") return /^https?:\/\/\S+$/iu.test(value);
+  if (name === "--mirror-token-file") return value.startsWith("/") || value.startsWith("~");
+  // A host label and a workspace can both be bare strings. The separate form
+  // keeps the value meaning; an attached value leaves the next token free.
+  return true;
+}
+
+/** Remove retired options without taking command or workspace positionals. */
+function extractRetiredOptions(args: readonly string[]): {
+  args: string[];
+  retiredOptions: string[];
+} {
+  const currentArgs: string[] = [];
+  const retiredOptions: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    const name = retiredMirrorFlagOf(arg);
+    if (name === undefined) {
+      currentArgs.push(arg);
+      continue;
+    }
+    if (!retiredOptions.includes(name)) retiredOptions.push(name);
+    const next = args[index + 1];
+    const valueOption = name !== "--mirror-redact" && name !== "--no-mirror";
+    // Command words stay available to the command routers. For the other
+    // value options, a separate token is consumed only when it has the value
+    // shape; an attached value is always unambiguous.
+    if (
+      valueOption &&
+      !arg.includes("=") &&
+      next !== undefined &&
+      !next.startsWith("-") &&
+      !COMMAND_POSITIONALS.has(next) &&
+      retiredValueShape(name, next)
+    ) {
+      index += 1;
+    }
+  }
+  return { args: currentArgs, retiredOptions };
+}
+
+/** One notice for all retired command-line options in an invocation. */
+export function retiredOptionsNotice(retiredOptions: readonly string[] | undefined): string | undefined {
+  if (retiredOptions === undefined || retiredOptions.length === 0) return undefined;
+  return `Retired CLI options are ignored (${retiredOptions.join(", ")}); you can remove them from the invocation.`;
+}
+
+function withRetiredOptions(
+  options: CliOptions,
+  retiredOptions: readonly string[],
+): CliOptions {
+  return retiredOptions.length === 0 ? options : { ...options, retiredOptions };
 }
 
 export function parseCliOptions(args: readonly string[]): CliOptions {
+  const extracted = extractRetiredOptions(args);
+  return withRetiredOptions(parseCliOptionsCurrent(extracted.args), extracted.retiredOptions);
+}
+
+function parseCliOptionsCurrent(args: readonly string[]): CliOptions {
   // Transcript and memory own a positional subcommand, so route them before
   // the interactive workspace positional can claim the word.
   const first = args[0];
@@ -654,16 +696,6 @@ function parseSessionOrRun(args: readonly string[]): CliOptions {
   let artifacts: string | undefined;
   let timeoutMs: number | undefined;
   let record: boolean | undefined;
-  let mirrorTo: string | undefined;
-  let mirrorTokenFile: string | undefined;
-  let mirrorHost: string | undefined;
-  let mirrorRedact = false;
-  let noMirror = false;
-  /** The value of one of the three mirror options that take one, in either spelling. */
-  const mirrorValue = (name: string, value: string | undefined): string => {
-    if (value === undefined || value.trim() === "") throw new CliUsageError(`${name} requires a value`);
-    return value.trim();
-  };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
     if (isHelpFlag(arg)) return args.includes("run") ? { help: true, helpTopic: "run" } : { help: true };
@@ -674,35 +706,6 @@ function parseSessionOrRun(args: readonly string[]): CliOptions {
         throw new CliUsageError("--record and --no-record exclude each other");
       }
       record = value;
-      continue;
-    }
-    if (mirrorFlagOf(arg) !== undefined) {
-      const separator = arg.indexOf("=");
-      const name = separator === -1 ? arg : arg.slice(0, separator);
-      // A run writes a run contract, not a chat transcript, so there is nothing
-      // here for a mirror to copy. Refusing beats accepting and doing nothing.
-      if (command === "run") {
-        throw new CliUsageError(
-          `${name} is valid only for an interactive session: a run writes a run contract, not a chat transcript to mirror`,
-        );
-      }
-      if (name === "--mirror-redact" || name === "--no-mirror") {
-        if (separator !== -1) throw new CliUsageError(`${name} takes no value`);
-        if (name === "--no-mirror") noMirror = true;
-        else mirrorRedact = true;
-        continue;
-      }
-      // A value may not start with a dash: `--mirror-to --mirror-token-file p`
-      // is a typo for a missing URL, not a hub whose name begins with a dash.
-      const value = separator === -1 ? args[index + 1] : arg.slice(separator + 1);
-      if (separator === -1 && (value === undefined || value.startsWith("-"))) {
-        throw new CliUsageError(`${name} requires a value`);
-      }
-      const taken = mirrorValue(name, value);
-      if (name === "--mirror-to") mirrorTo = taken;
-      else if (name === "--mirror-token-file") mirrorTokenFile = taken;
-      else mirrorHost = taken;
-      if (separator === -1) index += 1;
       continue;
     }
     if (arg === "run") {
@@ -810,9 +813,6 @@ function parseSessionOrRun(args: readonly string[]): CliOptions {
     }
     throw new CliUsageError(`unknown option ${arg}`);
   }
-  if (noMirror && (mirrorTo !== undefined || mirrorTokenFile !== undefined || mirrorHost !== undefined || mirrorRedact)) {
-    throw new CliUsageError("--no-mirror excludes --mirror-to, --mirror-token-file, --mirror-host and --mirror-redact");
-  }
   if (command === "run") {
     if (input === undefined) throw new CliUsageError("run requires --input <path> (or --input -)");
     if (format !== "jsonl") throw new CliUsageError("run requires --format jsonl");
@@ -826,7 +826,6 @@ function parseSessionOrRun(args: readonly string[]): CliOptions {
       ...(artifacts === undefined ? {} : { artifacts }),
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       ...(record === undefined ? {} : { record }),
-      ...mirrorFields({ mirrorTo, mirrorTokenFile, mirrorHost, mirrorRedact, noMirror }),
     };
   }
   return {
@@ -835,28 +834,9 @@ function parseSessionOrRun(args: readonly string[]): CliOptions {
     ...(profile === undefined ? {} : { profile }),
     ...(workspace === undefined ? {} : { workspace }),
     ...(record === undefined ? {} : { record }),
-    ...mirrorFields({ mirrorTo, mirrorTokenFile, mirrorHost, mirrorRedact, noMirror }),
   };
 }
 
-/** Only the mirror options that were actually given: an absent one leaves the environment alone. */
-function mirrorFields(values: {
-  mirrorTo?: string;
-  mirrorTokenFile?: string;
-  mirrorHost?: string;
-  mirrorRedact: boolean;
-  noMirror: boolean;
-}): Pick<CliOptions, "mirrorTo" | "mirrorTokenFile" | "mirrorHost" | "mirrorRedact" | "noMirror"> {
-  return {
-    ...(values.noMirror ? { noMirror: true } : {}),
-    ...(values.mirrorTo === undefined ? {} : { mirrorTo: values.mirrorTo }),
-    ...(values.mirrorTokenFile === undefined ? {} : { mirrorTokenFile: values.mirrorTokenFile }),
-    ...(values.mirrorHost === undefined ? {} : { mirrorHost: values.mirrorHost }),
-    ...(values.mirrorRedact ? { mirrorRedact: true } : {}),
-  };
-}
-
-/** The environment the config loader sees, with the flag already applied. */
 /**
  * The environment the config loader sees, with the flag already applied.
  * The workspace positional wins over LOCALHARNESS_WORKSPACE.
@@ -870,11 +850,5 @@ export function cliEnv(
     ...(options.profile === undefined ? {} : { LOCALHARNESS_PROFILE: options.profile }),
     ...(options.workspace === undefined ? {} : { LOCALHARNESS_WORKSPACE: options.workspace }),
     ...(options.record === undefined ? {} : { LOCALHARNESS_RECORDING: options.record ? "on" : "off" }),
-    ...(options.mirrorTo === undefined ? {} : { LOCALHARNESS_MIRROR_URL: options.mirrorTo }),
-    ...(options.mirrorTokenFile === undefined
-      ? {}
-      : { LOCALHARNESS_MIRROR_TOKEN_FILE: options.mirrorTokenFile }),
-    ...(options.mirrorHost === undefined ? {} : { LOCALHARNESS_MIRROR_HOST: options.mirrorHost }),
-    ...(options.mirrorRedact === true ? { LOCALHARNESS_MIRROR_REDACT: "on" } : {}),
   };
 }

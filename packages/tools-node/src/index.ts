@@ -309,57 +309,6 @@ export {
   type ChatStorageOptions,
   createChatStorage,
 } from "./storage/chatStorage.js";
-// Mirroring a chat onto another machine. Off unless a host passes a factory:
-// the tee forwards what the recorder wrote, the client posts it to a hub, the
-// redactor is the owner's optional look at what is about to leave.
-export {
-  type MirrorOrigin,
-  type MirrorSink,
-  type MirrorSinkFactory,
-  type MirrorSinkHooks,
-  withMirror,
-} from "./mirror/mirrorSink.js";
-export { createMirrorGate, type MirrorGate } from "./mirror/mirrorGate.js";
-// What a viewer left, parked on the owner's machine: never a command, always a
-// message the person here decides what to do with.
-export {
-  createMirrorInbox,
-  type MirrorInbox,
-  type MirrorInboxItem,
-  type MirrorInboxOptions,
-} from "./mirror/mirrorInbox.js";
-export {
-  MirrorClient,
-  type MirrorClientOptions,
-  type MirrorFetch,
-  type MirrorFetchInit,
-  type MirrorFetchReply,
-  type MirrorIncoming,
-  type MirrorProgress,
-} from "./mirror/mirrorClient.js";
-export {
-  createMirrorRedactor,
-  type MirrorRedactor,
-  type MirrorRedactorOptions,
-} from "./mirror/mirrorRedact.js";
-export {
-  createMirrorHandle,
-  createMirrorSinkFactory,
-  expandHomePath,
-  MIRROR_HOST_ENV,
-  MIRROR_REDACT_ENV,
-  MIRROR_TOKEN_FILE_ENV,
-  MIRROR_URL_ENV,
-  MirrorConfigError,
-  mirrorFromEnv,
-  mirrorEnvWithConfig,
-  mirrorIdForTranscript,
-  mirrorSettingsFromEnv,
-  type MirrorHostHandle,
-  normalizeMirrorUrl,
-  readMirrorTokenFile,
-  type MirrorSettings,
-} from "./mirror/mirrorTarget.js";
 
 import type { ToolAdapter } from "@localharness/protocol";
 import { deleteFileTool, editFileTool, writeFileTool } from "./editing/fileEdits.js";

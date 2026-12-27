@@ -3,6 +3,7 @@
  * files can still be loaded and their ignored settings can be reported.
  */
 export const RETIRED_KEYS: readonly string[] = [
+  "mirror",
   "agent.contextEpoch",
   "agent.toolRouting",
   "agent.observationProjection",

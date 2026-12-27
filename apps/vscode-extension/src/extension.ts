@@ -175,13 +175,6 @@ export function activate(context: vscode.ExtensionContext): {
     vscode.commands.registerCommand("localharness.setRemoteToken", () =>
       setRemoteToken(provider),
     ),
-    // The same switch as the chat's "+" → Mirror this chat, for the keyboard.
-    // Distinct from "Connect to Remote Host" above: that one makes this window a
-    // client of another machine's chat; this one copies the chats this window
-    // runs to a hub that only watches them.
-    vscode.commands.registerCommand("localharness.mirrorToggle", () =>
-      provider.toggleRemoteControl(),
-    ),
     // ~/.localharness/config.yaml in the editor; a missing file is offered with
     // a minimal profile, and the chat view rereads it once written.
     vscode.commands.registerCommand("localharness.openConfig", () =>

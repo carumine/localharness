@@ -435,26 +435,6 @@ describe("compact layout", () => {
     expect(rendered.split(notice)).toHaveLength(2);
   });
 
-  it("shows a Mirror row only while a copy is leaving", () => {
-    const base = {
-      workspace: "demo",
-      profile: "local",
-      location: "local",
-      access: "file ask",
-      chats: 1,
-      storage: "0.1 MB",
-      connected: true,
-    };
-    const dark = sink();
-    renderSessionBanner(base, dark);
-    expect(dark.lines.join("")).not.toContain("Mirror");
-
-    const lit = sink();
-    renderSessionBanner({ ...base, mirror: "→ pi:4317 as laptop · credentials masked" }, lit);
-    expect(lit.lines.join("")).toContain("Mirror");
-    expect(lit.lines.join("")).toContain("pi:4317 as laptop");
-  });
-
   it("shows startup details only in verbose mode", () => {
     const out = sink();
     renderSessionBanner(

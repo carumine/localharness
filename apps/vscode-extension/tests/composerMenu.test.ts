@@ -10,8 +10,6 @@ import {
   composerMenuState,
   MENU_HINTS,
   nextEnabledIndex,
-  remoteItemHint,
-  viewerTextItemHint,
 } from "../src/webview/composerMenuModel.js";
 
 import {
@@ -27,20 +25,14 @@ const idle = {
   turnRunning: false,
   blocked: false,
   supportsImages: true,
-  mirroring: false,
-  hubLabel: "",
-  acceptsInput: true,
 };
 
 describe("composer menu state", () => {
-  it("offers everything on an idle vision profile", () => {
+  it("offers every attachment on an idle vision profile", () => {
     const state = composerMenuState(idle);
-    // The mailbox is the one item that needs a copy already running, so it is the
-    // one not offered yet — and its hint names the switch to turn on first.
-    const { viewerText, ...addsAndRemote } = state;
-    expect(Object.values(addsAndRemote).every((item) => item.enabled)).toBe(true);
+    expect(Object.values(state).every((item) => item.enabled)).toBe(true);
     expect(state.image.hint).toBe(MENU_HINTS.image);
-    expect(viewerText).toEqual({ enabled: false, hint: MENU_HINTS.viewerTextNeedsMirror });
+    expect(state.paste.hint).toBe(MENU_HINTS.paste);
   });
 
   it("disables images with the reason on a text-only profile, files stay available", () => {
@@ -67,48 +59,11 @@ describe("composer menu state", () => {
     );
   });
 
-  it("keeps remote control live during a turn: copying changes nothing in flight", () => {
-    // This is the one item that does not wait. Someone reaches for it exactly
-    // while the model is working — that is when they want it on their phone.
-    expect(composerMenuState({ ...idle, turnRunning: true }).remote.enabled).toBe(true);
-  });
-
-  it("waits for a model switch or a read-only chat, where there is nothing to mirror", () => {
+  it("waits for a model switch or a read-only chat", () => {
     const switching = composerMenuState({ ...idle, blocked: true });
-    expect(switching.remote).toEqual({ enabled: false, hint: MENU_HINTS.blocked });
-    expect(composerMenuState({ ...idle, blocked: true, turnRunning: true }).remote.enabled).toBe(false);
-  });
-
-  it("says where the copy is going once it is going", () => {
-    const on = composerMenuState({ ...idle, mirroring: true, hubLabel: "pi.local:8080" });
-    expect(on.remote.enabled).toBe(true);
-    expect(on.remote.hint).toBe(`${MENU_HINTS.remoteOn}: pi.local:8080`);
-    expect(remoteItemHint(true, "")).toBe(MENU_HINTS.remoteOn);
-    expect(remoteItemHint(false, "pi.local:8080")).toBe(MENU_HINTS.remote);
-    // The promise the whole feature rests on, in the item's own second line: what
-    // comes back is text, and nothing runs on either machine by itself.
-    expect(MENU_HINTS.remote).toContain("nothing runs there");
-    expect(MENU_HINTS.remote).toContain("it can leave text");
-  });
-
-  it("offers the mailbox only with a copy running, and says which way it is set", () => {
-    const open = composerMenuState({ ...idle, mirroring: true, acceptsInput: true });
-    expect(open.viewerText).toEqual({ enabled: true, hint: MENU_HINTS.viewerTextOn });
-    // Closed is a state the owner chose, so the item stays clickable: the way back
-    // open has to be as reachable as the way it was closed.
-    expect(composerMenuState({ ...idle, mirroring: true, acceptsInput: false }).viewerText).toEqual({
-      enabled: true,
-      hint: MENU_HINTS.viewerTextOff,
-    });
-    // With no copy there is no hub to refuse the text: the item explains instead.
-    expect(viewerTextItemHint(false, true)).toBe(MENU_HINTS.viewerTextNeedsMirror);
-    expect(composerMenuState({ ...idle, blocked: true, mirroring: true }).viewerText).toEqual({
-      enabled: false,
-      hint: MENU_HINTS.blocked,
-    });
-    // Both lines say what actually happens to the words, not "remote control".
-    expect(MENU_HINTS.viewerTextOn).toContain("draft");
-    expect(MENU_HINTS.viewerTextOff).toContain("refuses");
+    expect(Object.values(switching).every((item) => !item.enabled)).toBe(true);
+    expect(switching.files.hint).toBe(MENU_HINTS.busy);
+    expect(composerMenuState({ ...idle, blocked: true, turnRunning: true }).files.enabled).toBe(false);
   });
 });
 

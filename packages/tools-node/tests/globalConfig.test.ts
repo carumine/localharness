@@ -241,9 +241,6 @@ describe("loadHostSettings", () => {
   it("reads the machine settings even when a profile is broken", async () => {
     const path = await write(
       [
-        "mirror:",
-        "  url: http://hub.example:8080",
-        "  tokenFile: ~/.localharness/mirror.token",
         "remote:",
         "  url: http://100.64.0.7:4317",
         "profiles:",
@@ -253,11 +250,18 @@ describe("loadHostSettings", () => {
       ].join("\n"),
     );
     expect((await loadHostSettings({ LOCALHARNESS_CONFIG: path })).settings).toEqual({
-      mirror: { url: "http://hub.example:8080", tokenFile: "~/.localharness/mirror.token" },
       remote: { url: "http://100.64.0.7:4317" },
     });
     // The whole catalog still refuses the profile's typo.
     await expect(loadGlobalConfigCatalog({ LOCALHARNESS_CONFIG: path })).rejects.toThrow(ConfigError);
+  });
+
+  it("loads a retired root section without validating it and reports its name", async () => {
+    const path = await write("mirror:\n  url: [not, a, url]\n");
+    expect(await loadHostSettings({ LOCALHARNESS_CONFIG: path })).toEqual({
+      path,
+      retiredKeys: ["mirror"],
+    });
   });
 
   it("names the file in a mistake inside the machine settings", async () => {
@@ -266,12 +270,10 @@ describe("loadHostSettings", () => {
   });
 
   it("is carried on every profile of the catalog", async () => {
-    const path = await write("mirror:\n  host: laptop\nprofiles:\n  a: {}\n  b: {}\n");
+    const path = await write("remote:\n  url: http://100.64.0.7:4317\nprofiles:\n  a: {}\n  b: {}\n");
     const catalog = await loadGlobalConfigCatalog({ LOCALHARNESS_CONFIG: path });
-    expect(catalog.active.hostSettings).toEqual({ mirror: { host: "laptop" } });
-    expect(catalog.profiles.map((profile) => profile.hostSettings)).toEqual([
-      { mirror: { host: "laptop" } },
-      { mirror: { host: "laptop" } },
-    ]);
+    const expected = { remote: { url: "http://100.64.0.7:4317" } };
+    expect(catalog.active.hostSettings).toEqual(expected);
+    expect(catalog.profiles.map((profile) => profile.hostSettings)).toEqual([expected, expected]);
   });
 });

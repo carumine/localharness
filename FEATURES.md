@@ -8,8 +8,9 @@ protect, and [ARCHITECTURE.md](ARCHITECTURE.md) says who owns what.
 
 Everything below is off by default unless the table says otherwise, and every
 switch can be written in `~/.localharness/config.yaml`: in a profile, or in one
-of the three machine sections next to the profiles (`mirror`, `remote`,
-`webHost`). Command-line options and VS Code settings stay as overrides, with
+of the two machine sections next to the profiles (`remote`, `webHost`). The
+retired root `mirror:` section is ignored and reported once. Command-line
+options and VS Code settings stay as overrides, with
 one precedence everywhere: option > VS Code setting > environment variable >
 `config.yaml` > default (see [Configuration](#configuration)). Nothing here phones home: there are no accounts, no telemetry and no
 crash reporting.
@@ -28,7 +29,6 @@ crash reporting.
 - [Artifacts hub](#artifacts-hub)
 - [Serving the web host to other devices](#serving-the-web-host-to-other-devices)
 - [Remote host: one chat on several devices](#remote-host-one-chat-on-several-devices)
-- [Mirror: watch a chat that runs elsewhere](#mirror-watch-a-chat-that-runs-elsewhere)
 - [Phone notifications](#phone-notifications)
 - [Voice and images](#voice-and-images)
 - [Model and context management](#model-and-context-management)
@@ -42,7 +42,7 @@ crash reporting.
 | Surface | Package | What it is |
 |---|---|---|
 | CLI | `apps/cli` | Interactive terminal session and the headless `localharness run`; `transcript`, `storage` and `memory` subcommands act on the same files from any terminal |
-| Web UI | `apps/web` | `localharness-web`, a local HTTP host with SSE streaming and a phone-friendly page; also the hub that receives mirrored chats and published artifacts |
+| Web UI | `apps/web` | `localharness-web`, a local HTTP host with SSE streaming and a phone-friendly page; also a hub for copied chats and published artifacts |
 | VS Code | `apps/vscode-extension` | A chat view in the editor with diff review, Accept/Undo, an artifacts panel and a remote mode that drives a web host |
 
 All three run against a local `llama-server` or any OpenAI-compatible endpoint.
@@ -57,15 +57,12 @@ that prove each claim (`npm run check-surface`).
   `~/.localharness/config.yaml` (or `LOCALHARNESS_CONFIG`); every profile is
   validated at startup, unknown keys are refused, secrets are referenced by
   file path or variable name and never written in it.
-- **Machine sections** at the root, the same for every profile: `mirror:`
-  (`url`, `tokenFile`, `host`, `redact` — CLI and VS Code), `remote:` (`url` —
-  VS Code only) and `webHost:` (one key per `localharness-web` flag:
-  listener, token, notifications, mirror hub, artifact hub). VS Code reads
+- **Machine sections** at the root, the same for every profile: `remote:`
+  (`url` — VS Code only) and `webHost:` (one key per `localharness-web` flag:
+  listener, token, notifications, copied-chat hub, artifact hub). VS Code reads
   them before any profile, so a profile mistake does not block remote mode.
-- **Overrides**: flags and `localharness.*` settings win over the file; `/status`
-  names where the running mirror came from, and the web host's startup lines
-  name the `webHost` keys it used. `localharness --no-mirror` starts a session
-  without the file's mirror.
+- **Overrides**: flags and `localharness.*` settings win over the file; the web
+  host's startup lines name the `webHost` keys it used.
 
 ## The contract: RunEventV1
 
@@ -84,7 +81,7 @@ that prove each claim (`npm run check-surface`).
   a model or a tool), `transcript export` (decrypt one file, as an explicit
   act), `transcript reasoning` (the model's reasoning next to its answer, when
   `transcripts.reasoning` is on; the web page shows it as a closed Reasoning
-  block in a reopened chat and in a mirrored copy).
+  block in a reopened chat).
 - **Run manifest** (`--artifacts <dir>`): version, build, profile, redacted
   endpoint, timings and memory peak per run.
 
@@ -145,7 +142,7 @@ a refusal is answered as a refusal, not as a malformed call.
 ## Session commands
 
 `/help`, `/status`, `/memory`, `/new`, `/profile`, `/compact`, `/record`,
-`/mirror`, `/diff`, `/resume`, `/history`, `/undo`, `/permissions`, `/ssh`,
+`/diff`, `/resume`, `/history`, `/undo`, `/permissions`, `/ssh`,
 `/verbose`, `/diagnostics`, `/exit`, with a per-surface table in
 [Session commands](README.md#session-commands). A `/` in an empty VS Code box
 opens a menu; an unknown `/word` is refused and never sent to the model;
@@ -257,37 +254,6 @@ before.
 - Settings are read from user scope only, so a checked-out workspace cannot
   redirect the chat.
 
-## Mirror: watch a chat that runs elsewhere
-
-A chat has an owner, the machine that runs it, and may have a hub that shows a
-read-only copy. Approvals, `/stop` and every tool stay on the owner.
-
-- **Owner switches**: the `mirror:` section of `config.yaml` (`url`,
-  `tokenFile`, `host`, `redact`), read by the CLI and VS Code; over it the
-  `LOCALHARNESS_MIRROR_*` variables, then CLI `--mirror-to`,
-  `--mirror-token-file`, `--mirror-host`, `--mirror-redact`, `--no-mirror`, or
-  VS Code `localharness.mirror.*` (the path of the token, never the secret); mid-chat
-  with `/mirror on|off` in the CLI or **+ → Mirror this chat…** in VS Code, with
-  a confirmation that says what leaves (everything from the first event) and a
-  per-chat choice between masked and as-recorded. `localharness run` refuses
-  the mirror flags.
-- **Hub switches**: `--mirror-token-file` (a different secret from the page
-  token), `--mirror-retention-days` (7), `--mirror-max-mb` (2048, 64 MiB per
-  chat), or `webHost.mirror.{tokenFile,retentionDays,maxMb}` in `config.yaml`.
-- **Contract**: `POST /api/mirror/<id>/events` idempotent by sequence with
-  `409 {expected}` to resume; `DELETE` by the owner; `GET /api/mirror` and
-  `GET /api/mirror/<id>/events` for the page. Copies are encrypted at rest
-  like the hub's own transcripts, under a storage purpose of their own.
-- **Redaction** masks credential-shaped text in the copy only; code, paths and
-  host names are deliberately kept.
-- **Mailbox**: a viewer may leave text (`POST /api/mirror/<id>/input`, same
-  origin, 16 × 4000 characters); the owner reads it with a held
-  `GET …/input?wait=` and it arrives as a notice in the CLI (`/mirror inbox`)
-  or a draft in the VS Code composer. It becomes a message only if a person on
-  the owner sends it; `/mirror input on|off` opens and closes the offer.
-- **Page**: an «other devices» section lists copies with their host and whether
-  the owner is live, and shows a copy that nothing on the page can steer.
-
 ## Phone notifications
 
 Web Push from `localharness-web` when a turn finishes, stops or asks: encrypted
@@ -382,5 +348,3 @@ size against a baseline), `check-surface`, `check-docs`, `check-audit`
 
 - No operating-system sandbox: `ask` means user consent, not isolation.
 - No hosted service, accounts or telemetry.
-- Approvals from a mirror viewer, mirrors across accounts and transcript sync
-  between machines are out of scope: there is no owner to resolve a conflict.

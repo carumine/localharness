@@ -45,26 +45,11 @@ export type SessionCommand =
   | { kind: "memory"; query?: string }
   /** Recording of this chat: show it, turn it on or off, save it once, or delete its file. */
   | { kind: "record"; action: "status" | "on" | "off" | "save" | "discard" }
-  /**
-   * Watch this session from another device: report it, start the copy (optionally
-   * on a hub named here), stop it, read what a viewer left here, or say whether a
-   * viewer may leave text at all. The token is never an argument.
-   */
-  | {
-      kind: "remote";
-      action: "status" | "on" | "off" | "inbox" | "input";
-      hub?: string;
-      tokenFile?: string;
-      /** `/mirror inbox clear` throws the waiting text away instead of listing it. */
-      clear?: boolean;
-      /** `/mirror input on|off`: whether text from a viewer is picked up here. */
-      accept?: boolean;
-    }
   | { kind: "unknown"; command: string };
 
 /**
  * `/help` in the terminal: every CLI command of the shared reference, under
- * the six groups, so this list and `/help <command>` cannot disagree.
+ * the shared groups, so this list and `/help <command>` cannot disagree.
  */
 export const SESSION_HELP = [
   ...chatHelpByGroup(
@@ -115,46 +100,6 @@ export function parseSessionInput(line: string): SessionCommand {
       return action === "on" || action === "off" || action === "save" || action === "discard"
         ? { kind: "record", action }
         : { kind: "unknown", command: `/record ${argument}` };
-    }
-    case "mirror":
-    case "remote": {
-      // /mirror is the name; /remote, its first one, still works. The refusals
-      // quote the word that was typed.
-      const typed = `/${(head ?? "").toLowerCase()}`;
-      if (argument === "") return { kind: "remote", action: "status" };
-      const [word, ...rest] = argument.split(/\s+/);
-      const mode = (word ?? "").toLowerCase();
-      if (mode === "status" || mode === "off") {
-        return rest.length === 0
-          ? { kind: "remote", action: mode }
-          : { kind: "unknown", command: `${typed} ${argument}` };
-      }
-      // The two halves of what a viewer can leave: read it, or refuse it. Neither
-      // takes text as an argument — a message typed at this prompt is a message,
-      // and this line is not where a viewer's words should arrive.
-      if (mode === "inbox") {
-        if (rest.length === 0) return { kind: "remote", action: "inbox" };
-        return rest.length === 1 && (rest[0] ?? "").toLowerCase() === "clear"
-          ? { kind: "remote", action: "inbox", clear: true }
-          : { kind: "unknown", command: `${typed} ${argument}` };
-      }
-      if (mode === "input") {
-        const answer = rest.length === 1 ? (rest[0] ?? "").toLowerCase() : "";
-        if (answer === "on") return { kind: "remote", action: "input", accept: true };
-        if (answer === "off") return { kind: "remote", action: "input", accept: false };
-        return { kind: "unknown", command: `${typed} ${argument}` };
-      }
-      if (mode !== "on") return { kind: "unknown", command: `${typed} ${argument}` };
-      // At most a hub and the path of its token: a third word is a typo, and a
-      // token typed here would land in the shell history instead of a file.
-      if (rest.length > 2) return { kind: "unknown", command: `${typed} ${argument}` };
-      const [hub, tokenFile] = rest;
-      return {
-        kind: "remote",
-        action: "on",
-        ...(hub === undefined ? {} : { hub }),
-        ...(tokenFile === undefined ? {} : { tokenFile }),
-      };
     }
     case "status":
       return { kind: "show_status" };

@@ -104,60 +104,6 @@ describe("parseSessionInput", () => {
     expect(parseSessionInput("/ssh deny")).toEqual({ kind: "ssh", mode: "deny" });
   });
 
-  it("reads /mirror, and /remote as its alias", () => {
-    expect(parseSessionInput("/mirror")).toEqual({ kind: "remote", action: "status" });
-    expect(parseSessionInput("/mirror input off")).toEqual({ kind: "remote", action: "input", accept: false });
-    expect(parseSessionInput("/mirror off now")).toEqual({ kind: "unknown", command: "/mirror off now" });
-    expect(parseSessionInput("/remote on")).toEqual({ kind: "remote", action: "on" });
-  });
-
-  it("parses /remote without ever taking a token as an argument", () => {
-    expect(parseSessionInput("/remote")).toEqual({ kind: "remote", action: "status" });
-    expect(parseSessionInput("/remote status")).toEqual({ kind: "remote", action: "status" });
-    expect(parseSessionInput("/remote off")).toEqual({ kind: "remote", action: "off" });
-    expect(parseSessionInput("/remote on")).toEqual({ kind: "remote", action: "on" });
-    expect(parseSessionInput("/remote on https://pi.local")).toEqual({
-      kind: "remote",
-      action: "on",
-      hub: "https://pi.local",
-    });
-    expect(parseSessionInput("/remote on http://pi.local:8080 /home/me/pi.token")).toEqual({
-      kind: "remote",
-      action: "on",
-      hub: "http://pi.local:8080",
-      tokenFile: "/home/me/pi.token",
-    });
-    // A third word would be a token on the command line: refused, not run.
-    expect(parseSessionInput("/remote on https://pi.local f tok")).toEqual({
-      kind: "unknown",
-      command: "/remote on https://pi.local f tok",
-    });
-    expect(parseSessionInput("/remote off now")).toEqual({
-      kind: "unknown",
-      command: "/remote off now",
-    });
-    expect(parseSessionInput("/remote inbox")).toEqual({ kind: "remote", action: "inbox" });
-    expect(parseSessionInput("/remote inbox CLEAR")).toEqual({ kind: "remote", action: "inbox", clear: true });
-    expect(parseSessionInput("/remote input on")).toEqual({ kind: "remote", action: "input", accept: true });
-    expect(parseSessionInput("/remote input off")).toEqual({ kind: "remote", action: "input", accept: false });
-    // Neither half of the viewer's text is an argument here: what a viewer has to
-    // say arrives through the hub, and a token or a message typed here would end up
-    // in the shell history.
-    expect(parseSessionInput("/remote inbox hello")).toEqual({
-      kind: "unknown",
-      command: "/remote inbox hello",
-    });
-    expect(parseSessionInput("/remote input")).toEqual({ kind: "unknown", command: "/remote input" });
-    expect(parseSessionInput("/remote input maybe")).toEqual({
-      kind: "unknown",
-      command: "/remote input maybe",
-    });
-    expect(parseSessionInput("/remote mirror")).toEqual({
-      kind: "unknown",
-      command: "/remote mirror",
-    });
-  });
-
   it("reports an unknown command instead of sending it to the model", () => {
     expect(parseSessionInput("/profle")).toEqual({
       kind: "unknown",

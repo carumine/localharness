@@ -70,11 +70,7 @@ export class ChatController {
     return { id, events };
   }
 
-  /**
-   * Let go of the current chat's mirror client, if it has one. Called when the
-   * writer is about to be replaced and on the way out: a client per chat ever
-   * opened would keep its heartbeat and its held read for the whole session.
-   */
+  /** Close the current writer before replacing it or leaving the session. */
   async release(): Promise<void> {
     await this.writer.close?.().catch(() => undefined);
   }

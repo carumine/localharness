@@ -124,68 +124,19 @@ host prove what happened:
 | **LocalHarness: Connect to Remote Host** | Ask for a `localharness-web` URL, store it in `localharness.remote.url` and reload the chat in remote mode |
 | **LocalHarness: Disconnect from Remote Host** | Empty `localharness.remote.url`: the chat runs locally again, unless `remote.url` in `config.yaml` names a host, which the command then points to |
 | **LocalHarness: Set Remote Host Token** | Store the remote host's `--auth-token-file` token in the system keychain, for that host only; empty removes it |
-| **LocalHarness: Mirror This Chat to Another Device** | The same switch as **Mirror this chat…** in the chat's **+** menu: ask for the hub, say what leaves, then start or stop the copy |
 | **LocalHarness: Open Configuration File** | Open `~/.localharness/config.yaml` (or `LOCALHARNESS_CONFIG`); when it does not exist, offer to create it with one profile for `http://127.0.0.1:8080/v1`, then reload the chat |
 
-These settings are **overrides**: the place to write the remote host and the
-mirror once, for the editor and the CLI together, is the root of
-`~/.localharness/config.yaml` (`remote: { url }`, `mirror: { url, tokenFile,
-host, redact }`). A setting left empty leaves the file in charge; precedence:
-setting > `LOCALHARNESS_MIRROR_*` variable > `config.yaml`. `/status` shows
-where the running mirror came from.
+These settings are **overrides**: the remote host can be written once in the
+root of `~/.localharness/config.yaml` (`remote: { url }`). A setting left empty
+leaves the file in charge; precedence: setting > `config.yaml`.
 
 | Setting | Default | What it does |
 |---|---|---|
 | `localharness.remote.url` | empty (local mode) | URL of the `localharness-web` host the chat runs on. `http://` or `https://`, host and optional port only; user settings only |
-| `localharness.mirror.url` | empty (no copy) | URL of a `localharness-web` host that receives a copy of the chats this machine runs, so another device can watch them and leave text back as a draft. The opposite of `localharness.remote.url`: with a mirror the chat stays here. User settings only, so a workspace cannot redirect your transcripts |
-| `localharness.mirror.tokenFile` | empty (no copy) | Path of the file holding the hub's mirror token (the same secret its `--mirror-token-file` names, mode `600`). A path, never the secret: settings sync would carry a token away |
-| `localharness.mirror.host` | the host name | The label the hub shows for this machine in its list of mirrored chats |
-| `localharness.mirror.redact` | `false` | Mask credential-looking text in the copy before it leaves; the local transcript keeps what happened. **Mirror this chat…** asks again at the moment of switching on, and its answer wins |
 
 Profiles, permissions, memory and the rest live in `~/.localharness/config.yaml`,
 shared with the CLI and the web host: see the
 [configuration reference](https://github.com/carumine/localharness#configuration-reference).
-
-## Watch from another device
-
-Open the chat's **+** menu and choose **Mirror this chat…**. The chat keeps
-running here; a copy of it goes to a `localharness-web` hub, which shows it in
-its own chat list so a phone or a second machine can follow along.
-
-The switch asks for the hub's URL and the path of the file holding its token —
-never the token itself, which would be recorded if it were typed into the chat —
-unless the `mirror:` section of `config.yaml` (or `localharness.mirror.url` and
-`localharness.mirror.tokenFile` over it) already names them. Then it says what leaves before anything does: every message and every tool
-result of each chat of this session, **from its first event**, including the
-content of files those results read, plus the machine name, the workspace path
-and the profile name. What does not leave is the point: the model, the tools, the
-files and the approvals stay here, and nothing that device sends runs anything on
-this machine. You then choose masked or as-recorded for credentials, and can
-change your mind on every switch.
-
-What may come back is text, and it is a second switch. The viewer gets a box under
-the copy; what they type waits in a mailbox on this machine and lands in your
-message box as a **draft** — never sent, never run, never an approval. **+** →
-**Text from the viewer** closes that mailbox, and while it is closed the hub
-refuses the text instead of queueing it, so the box on the phone disappears too.
-It is a separate item because watching a chat and being answered by it are two
-different things to agree to; the CLI has the same switch as `/mirror input on|off`
-and the same list of what is waiting as `/mirror inbox`.
-
-While the copy is going a `→ host:port` pill sits in the top bar (hover it for the
-full statement), the menu item reads "Mirroring — click to stop", and the pill
-counts what nobody has picked up yet (`→ pi.local:8080 · 2 waiting`). Both switches
-work in the middle of a turn: switching changes nothing about what is running, and
-switching on carries the chat from its first event, so nothing said before the
-switch is missing on the phone. Stopping does not take the copy back — the hub
-keeps it with its own storage settings until its retention removes it, while
-deleting a chat here also asks the hub to drop its copy. Text that arrived and was
-never shown is handed to the composer one last time rather than lost with the link.
-
-The hub must run with `--mirror-token-file` holding the same token. Keep it on a
-private network such as Tailscale: over plain `http` the copy travels
-unencrypted. See
-[Watching a chat that runs elsewhere](https://github.com/carumine/localharness#watching-a-chat-that-runs-elsewhere).
 
 ## Remote host
 

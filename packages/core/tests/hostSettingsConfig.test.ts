@@ -1,7 +1,7 @@
 /**
- * The root-level machine settings: `mirror:`, `remote:` and `webHost:` next to
- * `profiles:`, validated as strictly as a profile section and carried on every
- * resolved profile.
+ * The root-level machine settings: `remote:` and `webHost:` next to `profiles:`,
+ * validated as strictly as a profile section and carried on every resolved
+ * profile. The retired sender section is ignored without being validated.
  */
 
 import { describe, expect, it } from "vitest";
@@ -20,51 +20,29 @@ describe("host settings", () => {
   it("ride on every resolved profile, the same whichever is asked for", () => {
     const raw = {
       profiles: { a: {}, b: {} },
-      mirror: { url: "http://hub.example:8080/", tokenFile: "~/.localharness/mirror.token" },
+      remote: { url: "http://100.64.0.7:4317/" },
     };
-    const expected = { mirror: { url: "http://hub.example:8080", tokenFile: "~/.localharness/mirror.token" } };
+    const expected = { remote: { url: "http://100.64.0.7:4317" } };
     expect(resolveProfile(raw, "a").hostSettings).toEqual(expected);
     expect(resolveProfile(raw, "b").hostSettings).toEqual(expected);
     // The fallback path carries them too.
     expect(resolveProfile({ ...raw, defaultProfile: "gone" }).hostSettings).toEqual(expected);
   });
 
+  it("ignores the retired sender root and reports it once", () => {
+    const resolved = resolveProfile(doc({ mirror: { invalid: "not a sender configuration" } }), "local");
+    expect(resolved.hostSettings).toBeUndefined();
+    expect(resolved.config.retiredKeys).toEqual(["mirror"]);
+  });
+
   it("refuse unknown root keys and unknown keys inside each section", () => {
     expect(() => resolveProfile(doc({ mirorr: {} }))).toThrow(/unknown key "config.mirorr"/u);
-    expect(() => settings({ mirror: { urll: "x" } })).toThrow(/unknown key "mirror.urll"/u);
+    expect(settings({ mirror: { urll: "x" } })).toBeUndefined();
     expect(() => settings({ remote: { url: "http://a:1", token: "x" } })).toThrow(ConfigError);
     expect(() => settings({ webHost: { noAuth: true } })).toThrow(/unknown key "webHost.noAuth"/u);
     expect(() => settings({ webHost: { mirror: { token: "x" } } })).toThrow(/webHost.mirror.token/u);
     // A typo in the machine settings fails whichever profile is requested.
     expect(() => resolveProfile(doc({ remote: { url: "ftp://x" } }), "local")).toThrow(ConfigError);
-  });
-
-  describe("mirror", () => {
-    it("takes the four keys of the VS Code settings", () => {
-      expect(
-        settings({
-          mirror: { url: "https://hub.example/prefix/", tokenFile: "/etc/lh/mirror.token", host: " laptop ", redact: true },
-        }),
-      ).toEqual({
-        mirror: { url: "https://hub.example/prefix", tokenFile: "/etc/lh/mirror.token", host: "laptop", redact: true },
-      });
-      expect(settings({ mirror: { host: "laptop" } })).toEqual({ mirror: { host: "laptop" } });
-    });
-
-    it("keeps url and tokenFile together", () => {
-      expect(() => settings({ mirror: { url: "http://hub.example" } })).toThrow(/mirror.tokenFile" is required/u);
-      expect(() => settings({ mirror: { tokenFile: "~/t" } })).toThrow(/mirror.url" is required/u);
-    });
-
-    it("refuses a token in the URL, a relative token path and wrong types", () => {
-      expect(() => settings({ mirror: { url: "http://u:p@hub.example", tokenFile: "~/t" } })).toThrow(/credentials/u);
-      expect(() => settings({ mirror: { url: "ftp://hub.example", tokenFile: "~/t" } })).toThrow(ConfigError);
-      expect(() => settings({ mirror: { url: "http://hub.example", tokenFile: "mirror.token" } })).toThrow(
-        /absolute path or start with ~/u,
-      );
-      expect(() => settings({ mirror: { redact: "on" } })).toThrow(/must be a boolean/u);
-      expect(() => settings({ mirror: { host: "x".repeat(61) } })).toThrow(/at most 60/u);
-    });
   });
 
   describe("remote", () => {

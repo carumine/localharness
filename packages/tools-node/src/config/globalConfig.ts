@@ -15,6 +15,7 @@ import { join } from "node:path";
 import {
   ConfigError,
   resolveProfile,
+  stripRetiredKeys,
   validateHostSettings,
   type HostSettings,
   type ModelConfig,
@@ -204,13 +205,15 @@ export async function loadGlobalConfigCatalog(
 export interface LoadedHostSettings {
   /** Absolute path the loader looked at. */
   path: string;
-  /** Absent when the file is missing or writes no `mirror:`, `remote:` or `webHost:`. */
+  /** Absent when the file is missing or writes no `remote:` or `webHost:`. */
   settings?: HostSettings;
+  /** Retired root settings found in the document, before they were ignored. */
+  retiredKeys?: readonly string[];
 }
 
 /**
- * Read only the root-level machine settings (`mirror:`, `remote:`,
- * `webHost:`), without resolving a profile.
+ * Read only the root-level machine settings (`remote:`, `webHost:`), without
+ * resolving a profile. Retired root sections are ignored by the validator.
  *
  * For a host that needs nothing else before it starts: `localharness-web`
  * reads its listener from here before any profile is chosen, and the editor
@@ -231,12 +234,17 @@ export async function loadHostSettings(
     throw new ConfigError(`${path}: ${String(error)}`);
   }
   const raw = parseConfigYaml(text, path);
+  const { config: cleaned, retiredKeys } = stripRetiredKeys(raw);
   let settings: HostSettings | undefined;
   try {
-    settings = validateHostSettings(raw);
+    settings = validateHostSettings(cleaned);
   } catch (error) {
     const reason = error instanceof ConfigError ? error.message : String(error);
     throw new ConfigError(`${path}: ${reason}`);
   }
-  return settings === undefined ? { path } : { path, settings };
+  return {
+    path,
+    ...(retiredKeys.length === 0 ? {} : { retiredKeys }),
+    ...(settings === undefined ? {} : { settings }),
+  };
 }
