@@ -10,11 +10,14 @@ import type { TranscriptEvent } from "@localharness/protocol";
 import type {
   RunEventBuffer,
   RunEventPayload,
+  RunMentionSummary,
 } from "@localharness/protocol";
 
 export interface RunProjectionState {
   generation: number;
   currentGenerationId: string;
+  /** Mention metadata for the next user message; consumed by the projection. */
+  nextUserMessageMentions?: RunMentionSummary;
   /** True when a call was denied or an approval was refused. */
   policyDenied: boolean;
   /** Headless adapters fail closed when an asking policy cannot be approved. */
@@ -89,9 +92,16 @@ export function projectTranscriptEvent(
   state: RunProjectionState,
 ): void {
   switch (event.type) {
-    case "user_message":
-      append(stream, "message", { role: "user", text: event.text });
+    case "user_message": {
+      const mentions = state.nextUserMessageMentions;
+      state.nextUserMessageMentions = undefined;
+      append(stream, "message", {
+        role: "user",
+        text: event.text,
+        ...(mentions ? { mentions } : {}),
+      });
       break;
+    }
     case "assistant_text":
       append(stream, "message", {
         role: "assistant",

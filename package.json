@@ -52,6 +52,7 @@
     "test:e2e-vscode": "node test/e2e-vscode/run.mjs",
     "smoke:cli": "node test/cli-smoke/run.mjs",
     "smoke:headless": "node test/headless/run.mjs",
+    "smoke:headless-mentions": "node test/headless/mentions.mjs",
     "smoke:durability": "node test/headless/durability.mjs",
     "test:kat": "node test/kat/run.mjs",
     "kat:gpu": "node test/kat-gpu/run.mjs",

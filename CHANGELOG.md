@@ -703,6 +703,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignored with a startup warning and can be deleted.
 
 ### Fixed
+- **`localharness run` now composes `@` mentions like a session.** Text files
+  are appended as fenced blocks, and cited images reach vision servers as
+  `image_url` parts; text-only servers visibly skip them. Attached and skipped
+  mentions are reported on stderr and in optional RunEventV1 message metadata,
+  with paths, measurable sizes and reasons, never image data URLs. Unreadable
+  paths remain prose, and `run` leaves MCP mentions as text because it has no
+  MCP runtime.
 - **Retired-key notices reach the CLI and web startup.** The CLI prints the
   warning once without requiring `verbose`; the web page gets it once after
   `bootstrap`, with no duplicate on reconnect.

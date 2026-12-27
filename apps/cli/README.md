@@ -198,7 +198,14 @@ localharness run --profile <name> --input prompt.txt --format jsonl `
   --transcript run.jsonl --artifacts artifacts/ --timeout-ms 600000
 ```
 
-- `--input <path>`, or `--input -` to read the prompt from stdin;
+- `--input <path>`, or `--input -` to read the prompt from stdin. `@path`
+  mentions expand exactly as in a session: text files become fenced blocks,
+  and images become `image_url` parts when the probe and profile allow vision.
+  Attached and skipped mentions are reported on stderr and in the user
+  message's optional `mentions` field, with paths, sizes and skip reasons;
+  image data URLs are never written to the run transcript. A mention that is
+  not a readable workspace file stays as prose. `run` has no MCP runtime, so
+  `@mcp:…` tokens also stay as prose;
 - `--format jsonl` is mandatory and is the only accepted value;
 - `--timeout-ms <n>` must be a positive integer;
 - `--transcript <path>`: if the path is already taken the run stops, because a

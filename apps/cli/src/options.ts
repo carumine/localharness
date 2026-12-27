@@ -211,7 +211,7 @@ Usage
 
 Options
   --input <file|->      The prompt: a text file, or - to read it from stdin.
-                        Required.
+                        Required. @path attaches files and images.
   --format jsonl        The output format; jsonl is the only one. Required.
   --profile <name>      Profile, as for the session (default:
                         LOCALHARNESS_PROFILE, then defaultProfile).

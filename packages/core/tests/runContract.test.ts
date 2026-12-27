@@ -142,6 +142,25 @@ describe("RunEventV1", () => {
     expect(() => validateRunEvent({ ...handoff, style: "summary" }, 1)).toThrow(/event.style/);
   });
 
+  it("accepts optional mention metadata without an image payload", () => {
+    const message = {
+      ...base,
+      seq: 0,
+      type: "message",
+      role: "user",
+      text: "see @shot.png",
+      mentions: {
+        attached: [{ kind: "image", label: "shot.png", bytes: 8 }],
+        skipped: [{ kind: "file", label: "../secret.txt", reason: "not a readable file in the workspace" }],
+      },
+    };
+    expect(validateRunEvent(message, 1)).toMatchObject({ mentions: message.mentions });
+    expect(() => validateRunEvent({
+      ...message,
+      mentions: { attached: [{ kind: "image", label: "shot.png", dataUrl: "data:image/png;base64,AA==" }], skipped: [] },
+    }, 1)).toThrow(/unknown field "dataUrl"/);
+  });
+
   it("rejects unknown fields in message events", () => {
     expect(() => validateRunEvent({ ...base, seq: 0, type: "message", role: "user", text: "hi", extra: 42 }, 1)).toThrow(/unknown field "extra"/);
   });

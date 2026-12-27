@@ -42,6 +42,23 @@ export type RunApprovalMode = "policy" | "deny" | "allow";
 
 export type RunPolicyRuling = "allowed" | "denied" | "ask";
 
+/** One file, image, MCP resource or uploaded document mentioned by the user. */
+export interface RunMention {
+  kind: "file" | "image" | "mcp" | "upload";
+  /** Workspace-relative path, or `server:uri` for an MCP resource. */
+  label: string;
+  /** Why the mention was skipped; absent on attachments. */
+  reason?: string;
+  /** File size when it could be measured without leaving the workspace. */
+  bytes?: number;
+}
+
+/** Mention outcomes carried by a user message without any image payload. */
+export interface RunMentionSummary {
+  attached: RunMention[];
+  skipped: RunMention[];
+}
+
 export interface RunEventBase {
   schemaVersion: typeof RUN_CONTRACT_VERSION;
   runId: string;
@@ -69,6 +86,8 @@ export interface RunMessageEvent extends RunEventBase {
   role: "user" | "assistant" | "system";
   text: string;
   generationId?: string;
+  /** Optional additive v1 field: mention metadata, never image data URLs. */
+  mentions?: RunMentionSummary;
 }
 
 /**
@@ -424,7 +443,7 @@ function validateOutcome(value: unknown, path: string, line?: number): ToolOutco
 /** Field inventory used by strict decoders and cross-runtime compatibility gates. */
 export const RUN_EVENT_FIELDS_V1: Readonly<Record<RunEventType, readonly string[]>> = {
   run_started: ["profile", "provider", "inputSource", "approvalMode"],
-  message: ["role", "text", "generationId"],
+  message: ["role", "text", "generationId", "mentions"],
   reasoning: ["generationId", "generation", "text", "originalBytes", "truncated", "redactions"],
   generation_metrics: ["generationId", "generation", "metrics"],
   tool_proposed: ["generationId", "callId", "tool", "arguments"],
@@ -489,11 +508,26 @@ export function validateRunEvent(value: unknown, line?: number): RunEventV1 {
       enumValue(entry.approvalMode, ["policy", "deny", "allow"] as const, "event.approvalMode", line);
       break;
     }
-    case "message":
+    case "message": {
       enumValue(entry.role, ["user", "assistant", "system"] as const, "event.role", line);
       string(entry.text, "event.text", line);
       optionalString(entry.generationId, "event.generationId", line);
+      if (entry.mentions !== undefined) {
+        const mentions = exactObject(entry.mentions, ["attached", "skipped"], "event.mentions", line);
+        for (const status of ["attached", "skipped"] as const) {
+          if (!Array.isArray(mentions[status])) fail(`event.mentions.${status} must be an array`, line);
+          for (const [index, value] of mentions[status].entries()) {
+            const path = `event.mentions.${status}[${index}]`;
+            const mention = exactObject(value, ["kind", "label", "reason", "bytes"], path, line);
+            enumValue(mention.kind, ["file", "image", "mcp", "upload"] as const, `${path}.kind`, line);
+            string(mention.label, `${path}.label`, line);
+            optionalString(mention.reason, `${path}.reason`, line);
+            if (mention.bytes !== undefined) nonNegativeInteger(mention.bytes, `${path}.bytes`, line);
+          }
+        }
+      }
       break;
+    }
     case "reasoning":
       string(entry.generationId, "event.generationId", line);
       nonNegativeInteger(entry.generation, "event.generation", line);

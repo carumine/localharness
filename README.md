@@ -977,7 +977,8 @@ The CLI also accepts `/?`, `/profiles`, `/chats`, `/permission`,
 - **Where the answer goes:** the answers are cards in the chat (lines in the CLI), outside the transcript, and the model never sees them.
 - **Terminal commands:** `storage`, `memory` and `transcript` act on the same files from any terminal, including VS Code's.
 
-Anything else is a message; in the CLI, `@path` attaches a file.
+Anything else is a message; in the CLI, `@path` attaches a file or image.
+`localharness run` expands the same mentions in its `--input` prompt.
 
 ---
 

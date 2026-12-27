@@ -72,6 +72,9 @@ that prove each claim (`npm run check-surface`).
 - **Fail-closed validator**: a run that ended with a tool still running, an
   approval never resolved, a mutation never verified nor rolled back, or a
   `succeeded` outcome next to a failing exit code is rejected.
+- **Mention metadata**: a user message can carry optional attached and skipped
+  mention records with paths, measurable sizes and skip reasons. Image data
+  URLs never appear in RunEventV1; the provider request carries them separately.
 - **Parity across surfaces**: each host writes its own file and
   `npm run test:parity` compares what they actually emitted.
 - **Host-owned exit codes** for `localharness run` (`0` succeeded, `10` denied,

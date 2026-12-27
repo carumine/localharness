@@ -74,6 +74,10 @@ describe("CLI help", () => {
     expect(cliUsage()).toBe(CLI_USAGE);
   });
 
+  it("documents mention expansion in a run input prompt", () => {
+    expect(RUN_USAGE).toContain("@path attaches files and images");
+  });
+
   it("follows a wrong invocation of a command with that command's help", () => {
     const topicOf = (args: string[]) => {
       try {

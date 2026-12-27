@@ -63,6 +63,35 @@ describe("shared RunEventV1 projection", () => {
       .toBe(canonicalRunTranscript(validateRunTranscript(vscode.all(), { requireFinished: true })));
   });
 
+  it("projects mention metadata once and never projects image bytes", () => {
+    const stream = new RunEventBuffer("run-mentions");
+    const state = createRunProjectionState();
+    started(stream);
+    state.nextUserMessageMentions = {
+      attached: [{ kind: "image", label: "shot.png", bytes: 8 }],
+      skipped: [{ kind: "file", label: "missing.txt", reason: "not a readable file in the workspace" }],
+    };
+    project({
+      ...stamp,
+      type: "user_message",
+      text: "see @shot.png",
+      images: ["data:image/png;base64,AA=="],
+    }, stream, state);
+    project({ ...stamp, type: "user_message", text: "next" }, stream, state);
+
+    const [first, second] = stream.all().slice(1);
+    expect(first).toMatchObject({
+      type: "message",
+      mentions: {
+        attached: [{ kind: "image", label: "shot.png", bytes: 8 }],
+        skipped: [{ kind: "file", label: "missing.txt", reason: "not a readable file in the workspace" }],
+      },
+    });
+    expect(state.nextUserMessageMentions).toBeUndefined();
+    expect(JSON.stringify(first)).not.toContain("data:image");
+    expect(second).not.toHaveProperty("mentions");
+  });
+
   it("maps a verified mutation identically for every host", () => {
     const stream = new RunEventBuffer("run-host");
     const state = createRunProjectionState({ failClosedApprovals: true });

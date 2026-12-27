@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { stdin, stderr } from "node:process";
@@ -14,12 +14,16 @@ import {
   artifactBuildId,
   composeHostTools,
   contextWindow,
+  composeUserTurn,
   createGenerateFn,
+  imageSupport,
   profileOrchestratorOptions,
   retiredKeysNotice,
   createRunProjectionState,
   probeRuntime,
   projectTranscriptEvent,
+  type ComposedTurn,
+  type MentionNote,
 } from "@localharness/host";
 import {
   RunEventBuffer,
@@ -27,6 +31,8 @@ import {
   type RunEventPayload,
   type RunEventType,
   type RunFinishedDecision,
+  type RunMention,
+  type RunMentionSummary,
 } from "@localharness/protocol";
 import { LlamaCppClient } from "@localharness/provider-llamacpp";
 import {
@@ -42,6 +48,7 @@ import {
   loadWorkspacePolicy,
   modelApiKey,
   recoverJournals,
+  resolveRealWithinWorkspace,
   resolveShell,
   transcriptsDirectory,
   withWorkspacePolicy,
@@ -232,6 +239,68 @@ async function readPrompt(input: string): Promise<{ text: string; source: "file"
   return { text: text.replace(/^﻿/u, ""), source: "file" };
 }
 
+/**
+ * Add file sizes to the shared mention notes without changing what was sent.
+ * The size is metadata only: a failed stat must not turn a completed mention
+ * expansion into a failed run, and workspace confinement stays in force for
+ * paths that could not be attached in the first place.
+ */
+async function mentionRecord(
+  note: MentionNote,
+  workspaceRoot: string,
+): Promise<RunMention> {
+  let bytes: number | undefined;
+  if (note.kind === "file" || note.kind === "image") {
+    try {
+      const absolute = await resolveRealWithinWorkspace(workspaceRoot, note.label);
+      const info = await stat(absolute);
+      if (info.isFile()) bytes = info.size;
+    } catch {
+      // Missing paths, workspace escapes and races are already described by
+      // the mention outcome; an unavailable size is not a new error.
+    }
+  }
+  return {
+    kind: note.kind,
+    label: note.label,
+    ...(note.reason ? { reason: note.reason } : {}),
+    ...(bytes !== undefined ? { bytes } : {}),
+  };
+}
+
+async function mentionSummary(
+  composed: ComposedTurn,
+  workspaceRoot: string,
+): Promise<RunMentionSummary> {
+  return {
+    attached: await Promise.all(
+      composed.attached.map((note) => mentionRecord(note, workspaceRoot)),
+    ),
+    skipped: await Promise.all(
+      composed.skipped.map((note) => mentionRecord(note, workspaceRoot)),
+    ),
+  };
+}
+
+function formatMentionNote(note: RunMention, attached: boolean): string {
+  const clean = (value: string): string => value.replace(/[\r\n\t]+/g, " ");
+  const what = note.kind === "mcp"
+    ? `MCP ${clean(note.label)}`
+    : note.kind === "image"
+      ? `image ${clean(note.label)}`
+      : clean(note.label);
+  const size = note.bytes !== undefined ? ` · ${note.bytes} bytes` : "";
+  const reason = !attached && note.reason ? ` · ${clean(note.reason)}` : "";
+  return attached
+    ? `  + Context  ${what}${size}\n`
+    : `  ! Skipped  ${what}${size}${reason}\n`;
+}
+
+function reportMentions(mentions: RunMentionSummary): void {
+  for (const note of mentions.attached) stderr.write(formatMentionNote(note, true));
+  for (const note of mentions.skipped) stderr.write(formatMentionNote(note, false));
+}
+
 function resultOutcome(
   result: TurnResult,
   timedOut: boolean,
@@ -400,19 +469,19 @@ export async function runHeadless(options: RunOptions): Promise<number> {
     undefined,
     artifactsPromptBlock(config.artifacts),
   );
-  // n_ctx, when the endpoint reports it, or the window the profile declares.
-  // Without either the context-pressure stop and a profile's context handoff
-  // have no evidence to act on, and a long headless run meets the server's
-  // own truncation instead. A probe that fails leaves the declared window, or
-  // none: the run proceeds as before, blind to it.
+  // n_ctx and vision support, when the endpoint reports them, or the profile
+  // declares them. Without either the context-pressure stop and a profile's
+  // context handoff have no evidence to act on, and a long headless run meets
+  // the server's own truncation instead. A probe that fails leaves the declared
+  // values, or none: the run proceeds as before, blind to them.
   let contextSize = contextWindow(config.model.contextSize);
+  let supportsImages = imageSupport(config.model.supportsImages);
   try {
-    contextSize = contextWindow(
-      config.model.contextSize,
-      (await probeRuntime(client, 5_000)).contextSize,
-    );
+    const probe = await probeRuntime(client, 5_000);
+    supportsImages = imageSupport(config.model.supportsImages, probe.supportsImages);
+    contextSize = contextWindow(config.model.contextSize, probe.contextSize);
   } catch {
-    // The declared window, if any, stands.
+    // The declared window and vision capability, if any, stand.
   }
   const generate = createGenerateFn(client, config, { getContextSize: () => contextSize });
   // A profile with tools.backgroundProcesses gets the same four tools here as
@@ -467,11 +536,24 @@ export async function runHeadless(options: RunOptions): Promise<number> {
   let exitCode = 17;
   try {
     const turnStartedAtMs = monotonicMs();
+    // run has no MCP runtime at this point. Omitting the reader deliberately
+    // leaves @mcp tokens as prose, exactly as composeUserTurn does for a host
+    // without MCP servers; file and image mentions still use the session path.
+    const composed = await composeUserTurn(prompt.text, workspaceRoot, { supportsImages });
+    const mentions = await mentionSummary(composed, workspaceRoot);
+    reportMentions(mentions);
+    if (mentions.attached.length > 0 || mentions.skipped.length > 0) {
+      projection.nextUserMessageMentions = mentions;
+    }
     // Bounded: once cancellation is requested the run gets a fixed grace
     // period to unwind. Waiting forever for a turn that will not stop is how a
     // cancelled run ends up with no record of having been cancelled.
     const result = await Promise.race([
-      orchestrator.runTurn(prompt.text, undefined, controller.signal),
+      orchestrator.runTurn(
+        composed.text,
+        composed.images.length > 0 ? composed.images : undefined,
+        controller.signal,
+      ),
       cancellationGrace(controller.signal, CANCELLATION_GRACE_MS),
     ]);
     const turnFinishedAtMs = monotonicMs();
