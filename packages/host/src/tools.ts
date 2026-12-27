@@ -19,6 +19,7 @@ import {
   isSensitivePath,
   privacyForWorkspace,
   toolResultCapBytes,
+  TURN_GUARDS,
   type LocalHarnessConfig,
 } from "@localharness/core";
 import type { ToolAdapter } from "@localharness/protocol";
@@ -49,6 +50,8 @@ export interface HostToolComposition {
    * later probe without rebuilding the orchestrator; false omits view_image.
    */
   supportsImages?: boolean | (() => boolean);
+  /** Current server window, read when a tool executes rather than at composition. */
+  getContextSize?: () => number | undefined;
   /**
    * Required before background processes can be offered at all: the opt-in is
    * a configuration flag, but the lifecycle owner is the host.
@@ -90,24 +93,27 @@ export interface HostToolComposition {
 }
 
 /**
- * How much one `read_file` returns: `editing.maxReadFileChars`, held to the
- * share of the declared context window one tool result may take.
+ * How much one `read_file` returns. The shared ceiling is held to the share
+ * of the current context window one tool result may take; nine tenths of that
+ * ceiling leave room for JSON escaping and the notices around the text.
  *
- * The limit used to ignore the window: a profile with 262,144 characters and
- * a 45K-token window could read more than the window holds in one call. The
- * ceiling of core/turn/resultCap.ts would cut such a read anyway, from the
- * middle; held here instead, read_file stops at a line it names and the model
- * continues from there. Nine tenths of the ceiling leave room for the JSON
- * escaping of the text and the notices around it.
- *
- * Only a declared `model.contextSize` counts — a window that is merely probed
- * is not known when the tools are built, and the ceiling still covers it.
+ * With a `getContextSize` callback the returned limit is itself a function, so
+ * a probe that changes the window after composition is observed on the next
+ * read. Without one, the declared profile window keeps the old static API.
  */
-export function readFileLimit(config: LocalHarnessConfig): number {
-  const cap = toolResultCapBytes(config.model.contextSize, config.agent.toolResultContextShare);
-  return cap === undefined
-    ? config.editing.maxReadFileChars
-    : Math.min(config.editing.maxReadFileChars, Math.floor(cap * 0.9));
+export function readFileLimit(
+  config: LocalHarnessConfig,
+  getContextSize?: () => number | undefined,
+): number | (() => number) {
+  const limit = (contextSize: number | undefined): number => {
+    const cap = toolResultCapBytes(contextSize, TURN_GUARDS.toolResultContextShare);
+    return cap === undefined
+      ? TURN_GUARDS.maxReadFileChars
+      : Math.min(TURN_GUARDS.maxReadFileChars, Math.floor(cap * 0.9));
+  };
+  return getContextSize === undefined
+    ? limit(config.model.contextSize)
+    : () => limit(getContextSize());
 }
 
 /** The write gate of the memory tools: refused while the chat is not recorded. */
@@ -125,7 +131,7 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
   const client = privacy.dataClass === "client";
   const tools = [
     ...createDefaultTools(workspaceRoot, {
-      maxReadFileChars: readFileLimit(config),
+      maxReadFileChars: readFileLimit(config, input.getContextSize),
       // The policy rules on a credential file named in a call; a search over
       // the tree names none, so it is told which files not to open.
       ...((config.tools.sensitiveFiles ?? "allow") === "allow"

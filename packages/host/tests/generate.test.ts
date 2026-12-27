@@ -91,6 +91,32 @@ describe("createGenerateFn", () => {
     });
   });
 
+  it("derives the output allowance from the window, not maxOutputTokens", () => {
+    const config = configWith({ contextSize: 65_536, maxOutputTokens: 123 });
+    expect(samplingFrom(config, config.model.contextSize).maxTokens).toBe(16_384);
+    expect(samplingFrom(config).maxTokens).toBe(8_192);
+    expect(samplingFrom(config, 196_608).maxTokens).toBe(32_768);
+    expect(samplingFrom(config, 32_768).maxTokens).toBe(8_192);
+    expect(samplingFrom(configWith({ maxOutputTokens: 123 })).maxTokens).toBe(8_192);
+  });
+
+  it("reads the current window on every request", async () => {
+    const { client, requests } = fakeClient([DONE]);
+    let contextSize: number | undefined = 65_536;
+    const config = configWith({ contextSize: 196_608, maxOutputTokens: 123 });
+    const generate = createGenerateFn(client, config, { getContextSize: () => contextSize });
+
+    await generate([], []);
+    contextSize = 32_768;
+    await generate([], []);
+    contextSize = 196_608;
+    await generate([], []);
+    contextSize = undefined;
+    await generate([], []);
+
+    expect(requests.map((request) => request.maxTokens)).toEqual([16_384, 8_192, 32_768, 8_192]);
+  });
+
   it("stamps the probed context size onto the returned metrics", async () => {
     const { client } = fakeClient([DONE]);
 

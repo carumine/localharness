@@ -81,8 +81,8 @@ describe("validateConfig", () => {
   });
 
   it("accepts a per-generation tool-call ceiling and defaults it prudently", () => {
-    expect(DEFAULT_CONFIG.agent.maxToolCallsPerGeneration).toBe(16);
-    expect(validateConfig({}).agent.maxToolCallsPerGeneration).toBe(16);
+    expect(DEFAULT_CONFIG.agent.maxToolCallsPerGeneration).toBe(64);
+    expect(validateConfig({}).agent.maxToolCallsPerGeneration).toBe(64);
     expect(
       validateConfig({ agent: { maxToolCallsPerGeneration: 4 } }).agent
         .maxToolCallsPerGeneration,
@@ -587,8 +587,8 @@ describe("validateConfig", () => {
     ).toThrow(ConfigError);
   });
 
-  it("grants one retry after a degenerate generation unless the profile says otherwise", () => {
-    expect(validateConfig({}).agent.degenerateOutputRetries).toBe(1);
+  it("grants three retries after a degenerate generation unless the profile says otherwise", () => {
+    expect(validateConfig({}).agent.degenerateOutputRetries).toBe(3);
     expect(
       validateConfig({ agent: { degenerateOutputRetries: 0 } }).agent
         .degenerateOutputRetries,
@@ -604,8 +604,8 @@ describe("validateConfig", () => {
     }
   });
 
-  it("grants one provider retry unless the profile says otherwise", () => {
-    expect(validateConfig({}).agent.providerRetries).toBe(1);
+  it("grants three provider retries unless the profile says otherwise", () => {
+    expect(validateConfig({}).agent.providerRetries).toBe(3);
     expect(
       validateConfig({ agent: { providerRetries: 0 } }).agent.providerRetries,
     ).toBe(0);

@@ -430,6 +430,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   menu bar hidden behind Alt, and clipboard writes allowed for the copy buttons.
 
 ### Changed
+- **Turn guards are shared by every host.** `TURN_GUARDS` now supplies the
+  repeated-call, generation, retry, self-correction, tool-result and read_file
+  limits instead of the numeric `agent` and `editing` profile values. Those
+  sections remain valid configuration for now, but no longer tune a host turn;
+  `agent.turnCost` keeps its separate profile-owned behavior. Automatic context
+  handoff is armed without a profile section and derives its token trigger from
+  the current server window (the window minus the output allowance and a 4%
+  reserve, never below half the window). Each request's `max_tokens` uses the
+  same window-derived output allowance; an unknown window keeps 8,192. The
+  automatic style is `compact` (30% recent context, 10% restore), while
+  `/compact` is unchanged. A failed automatic handoff is a cancellation, not a
+  declined compaction.
 - **Fewer questions for harmless removals.** Under an allowed terminal `rm` of
   single files in the workspace, of directories a build recreates (`node_modules`,
   `dist`, `build`, `__pycache__`, `target`, `.cache`, `coverage`…) and of scratch

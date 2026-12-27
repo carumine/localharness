@@ -38,6 +38,7 @@ import {
   parseRecordCommand,
   recordingStatus,
   profileOrchestratorOptions,
+  selfCorrectionGuardConfig,
   chatCommands,
   chatHelpText,
   memoryCommandText,
@@ -368,7 +369,7 @@ export class ChatSession {
       ...profileOrchestratorOptions(config, () => this.contextSize),
       selfCorrection: new LspSelfCorrection(
         (file) => readErrorDiagnostics(lspBridge, file),
-        config.agent.selfCorrection,
+        selfCorrectionGuardConfig(config),
       ),
       // Reviewed file tools are admitted without a modal: consent is collected
       // afterwards, inline, against the actual diff.
@@ -1057,6 +1058,7 @@ export class ChatSession {
         workspaceRoot: this.workspaceRoot,
         config: { ...config, tools: { ...config.tools, sshPolicy } },
         supportsImages: () => this.supportsImages,
+        getContextSize: () => this.contextSize,
         // The editor is the only host that can read an unsaved buffer; the
         // diagnostics bridge remains available to self-correction separately.
         hostTools: extraTools,

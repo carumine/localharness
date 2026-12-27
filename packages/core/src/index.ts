@@ -8,6 +8,7 @@ export * from "./types.js";
 // bytes.js is absent: utf8Bytes is the shared counter INSIDE core, not a
 // product utility.
 export * from "./budget.js";
+export * from "./autotune.js";
 export {
   DegenerateOutputError,
   StreamLoopGuard,

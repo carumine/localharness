@@ -3,6 +3,7 @@ import { DEFAULT_BUDGET, LoopBudget } from "../src/budget.js";
 
 describe("LoopBudget defaults", () => {
   it("keeps a bounded but increased allowance for identical calls", () => {
+    expect(DEFAULT_BUDGET.stopAfterRepeatedFailure).toBe(20);
     expect(DEFAULT_BUDGET.maxIdenticalCalls).toBe(20);
     const budget = new LoopBudget();
     const args = JSON.stringify({ path: "stable.ts" });
@@ -55,7 +56,7 @@ describe("LoopBudget defaults", () => {
     expect(budget.recordOutcome(false)).toEqual({
       reason: "budget_repeated_failures",
       detail:
-        "6 consecutive tool failures (stopAfterRepeatedFailure=6)",
+        "20 consecutive tool failures (stopAfterRepeatedFailure=20)",
     });
   });
 

@@ -26,8 +26,6 @@ import type { LoopBudgetConfig } from "../budget.js";
 import type { LspSelfCorrection } from "../selfCorrection.js";
 import type { Transcript } from "../transcript.js";
 import type { TranscriptReasoningPolicy } from "../reasoningRecord.js";
-import type { ObservationProjectionPolicy } from "./observationProjection.js";
-import type { StagnationLimits } from "./stagnation.js";
 
 /** Provider-agnostic generation function (implemented by an adapter app). */
 export interface GenerateResult {
@@ -60,98 +58,31 @@ export type PrepareProviderMessagesFn = (
   messages: ChatMessage[],
 ) => ChatMessage[];
 
-/** Experimental, host-owned trigger for deterministic provider projection epochs. */
-export interface ContextEpochPolicy {
-  /** Emergency occupancy threshold (0.90 <= ratio < 0.95). */
-  triggerRatio: number;
-  /**
-   * Do not invalidate the reusable provider prefix for a smaller reclaim.
-   * Required because a useful value depends on the model, window and runtime.
-   */
-  minimumReclaimBytes: number;
-  /** Never rewrite before this session generation. */
-  minimumGeneration?: number;
-  /** Minimum generations between rewrites after the first one (default 64). */
-  minimumGenerationGap?: number;
-}
-
 /**
  * Continue in a fresh context before the window fills (see
  * turn/contextHandoff.ts). Opt-in per profile: the conversation the model sees
  * is replaced, so a session only does it when its profile asks.
  */
 export interface ContextHandoffPolicy {
-  /** Occupancy after which the next safe checkpoint hands off (0.25 <= ratio < 0.95). */
-  triggerRatio: number;
   /**
-   * "handoff" (default): a short note and host facts, nothing else kept.
-   * "compact": a detailed summary, the current text of recently used files
-   * and the most recent messages verbatim (see turn/contextHandoff.ts).
+   * Occupancy after which the next safe checkpoint hands off (0.25 <= ratio < 0.95).
+   * Absent, the host derives the trigger from the window at each check.
+   */
+  triggerRatio?: number;
+  /**
+   * "handoff" (the explicit legacy style): a short note and host facts,
+   * nothing else kept. "compact": a detailed summary, the current text of
+   * recently used files and the most recent messages verbatim (see
+   * turn/contextHandoff.ts). An automatic policy without a ratio uses compact.
    */
   style?: ContextHandoffStyle;
-  /** compact: share of the window the verbatim recent messages may take (default 0.1). */
+  /** compact: automatic default 0.3; manual /compact keeps its legacy default 0.1. */
   keepRecentRatio?: number;
-  /** compact: share of the window the current text of recent files may take (default 0.1, 0 = none). */
+  /** compact: share for restored files (default 0.1, 0 = none). */
   restoreRatio?: number;
 }
 
 export type ContextHandoffStyle = "handoff" | "compact";
-
-/**
- * Experimental, deterministic tool-catalog routing (P1A). An opt-in allowlist
- * that narrows ONLY the provider-visible schema for the whole session: the
- * host registry, admission policy, approval flow and mutation verification
- * keep the full catalog, so a hidden tool stays executable but is simply never
- * advertised to the model.
- *
- * The selection is static and resolved once per orchestrator. It must not
- * change between generations: re-shaping the tool schema inside the reusable
- * prefix would invalidate the KV cache, which is exactly the cost this feature
- * exists to avoid. Order always follows the host catalog, never the allowlist,
- * and no tool is added or removed mid-generation.
- */
-export interface ToolRoutingPolicy {
-  /**
-   * Names of the tools the provider may see. Required and non-empty when
-   * routing is enabled; duplicates and names absent from the host catalog are
-   * rejected explicitly, never silently dropped or substituted.
-   *
-   * This is the BASE catalog: it is visible in every session regardless of
-   * which groups activate, which is what makes "the tool the work needs is
-   * always reachable" a property of the configuration rather than a hope
-   * about the trigger words.
-   */
-  include: readonly string[];
-  /**
-   * Optional groups added to the base catalog when the session's opening
-   * request mentions one of their trigger words (P1, step 3: load extra tool
-   * groups only when the task needs them).
-   *
-   * Two rules make this safe rather than clever. The selection is DETERMINISTIC
-   * — literal, case-insensitive, whole-word matching done by the host, never a
-   * free summary produced by the model. And it is resolved ONCE, before the
-   * first generation of the session, then frozen: a group that appeared later
-   * would re-shape the tool schema inside the reusable prefix and invalidate
-   * the whole KV cache, which costs far more than the schema bytes it saves.
-   */
-  groups?: readonly ToolRoutingGroup[];
-}
-
-/** One conditional slice of the catalog, activated by the opening request. */
-export interface ToolRoutingGroup {
-  /** Audit label recorded in the transcript; never sent to the provider. */
-  name: string;
-  /** Tools added to the base catalog when this group activates. */
-  include: readonly string[];
-  /**
-   * Literal trigger words. Matched case-insensitively against the opening
-   * user message, on word boundaries, so "git" does not fire on "legitimate".
-   * A group whose words are absent stays hidden for the whole session — its
-   * tools remain registered, executable and reachable by exact name, they are
-   * simply never advertised.
-   */
-  when: readonly string[];
-}
 
 /** Host policy hook; the default allows readonly tools and asks otherwise. */
 export type PolicyFn = (
@@ -211,35 +142,14 @@ export interface OrchestratorOptions {
   generate: GenerateFn;
   /** Optional projection of canonical history before provider-only messages. */
   prepareProviderMessages?: PrepareProviderMessagesFn;
-  /** Opt-in until benchmark evidence supports a product default. */
-  contextEpoch?: ContextEpochPolicy;
-  /** Fresh-context handoff near the context limit; undefined disables it. */
+  /** Fresh-context handoff; undefined disables it, a policy without a ratio derives the trigger. */
   contextHandoff?: ContextHandoffPolicy;
-  /**
-   * Opt-in deterministic catalog routing. Absent (or `enabled: false` in the
-   * profile, which resolves to absent) keeps the full catalog visible to the
-   * provider, in its original order and serialization.
-   */
-  toolRouting?: ToolRoutingPolicy;
-  /**
-   * Opt-in first-emission compaction of heavy tool observations (P2). Absent
-   * keeps every observation verbatim. A host that resumes a stored chat must
-   * pass the SAME policy to `historyFromEvents`, or the rebuilt history will
-   * not match the bytes the provider originally saw.
-   */
-  observationProjection?: ObservationProjectionPolicy;
   /**
    * The share of the context window one tool result may take (see
    * turn/resultCap.ts). Needs `getContextSize`; absent or 0 keeps every
-   * result whole, as before. Hosts pass `agent.toolResultContextShare`.
+   * result whole, as before. Hosts pass `TURN_GUARDS.toolResultContextShare`.
    */
   toolResultContextShare?: number;
-  /**
-   * Opt-in anti-thrashing ceilings (P3). Absent leaves the turn governed by
-   * LoopBudget alone. No ceiling here has a default: see turn/stagnation.ts
-   * for the measurement that refused one.
-   */
-  stagnation?: StagnationLimits;
   /**
    * Record each completed generation's reasoning as an `assistant_reasoning`
    * transcript event, masked and bounded (see reasoningRecord.ts). Absent
@@ -275,8 +185,6 @@ export interface OrchestratorOptions {
    * host's, and never undoes the replacement.
    */
   onContextSummary?: (summary: string) => Promise<void> | void;
-  /** Host-owned policy digest appended only to provider-bound message copies. */
-  tailReminder?: string;
   /** Retry provider-rejected malformed/truncated native tool calls. */
   maxMalformedToolCallRetries?: number;
   /**
@@ -291,8 +199,8 @@ export interface OrchestratorOptions {
    * aborted stream contributed no assistant message, so the retry starts from
    * clean history and is asked for a materially smaller step. Counted in a
    * row: a generation that completes restores the allowance. Zero (the
-   * default here) keeps ending the turn on the first collapse; hosts pass the
-   * profile's agent.degenerateOutputRetries, which defaults to one.
+   * default here) keeps ending the turn on the first collapse; hosts pass
+   * `TURN_GUARDS.degenerateOutputRetries`.
    */
   maxDegenerateOutputRetries?: number;
   /**
@@ -300,7 +208,7 @@ export interface OrchestratorOptions {
    * connection, a stalled stream, HTTP 429/502/503/504. The failed generation
    * contributed no assistant message, so the retry is the identical request.
    * Counted in a row, like degenerate output. Zero (the default here) ends the
-   * turn on the first failure; hosts pass the profile's agent.providerRetries.
+   * turn on the first failure; hosts pass `TURN_GUARDS.providerRetries`.
    */
   maxProviderRetries?: number;
   /**
@@ -308,33 +216,6 @@ export interface OrchestratorOptions {
    * 32 s by default. Tests pass 0.
    */
   providerRetryBaseDelayMs?: number;
-  /**
-   * Inject a progress checkpoint after this many consecutive successful
-   * readonly calls. Undefined (the default) disables it, and interactive
-   * hosts arm it only from a profile's agent.progressNudge: a long analysis
-   * makes many inspections by construction, so the count alone never
-   * separated a sterile loop from real work. Bounded fixture runs (the
-   * benchmark) can still opt in explicitly. This does not stop or charge
-   * extra tool budget.
-   */
-  maxReadOnlyCallsBeforeProgressNudge?: number;
-  /**
-   * After the first verified workspace mutation, inject a progress checkpoint
-   * after this many successful calls that make no further change. This catches
-   * verifier/inspection loops through adapters such as run_command, whose
-   * capability cannot truthfully be declared readonly. Undefined/zero disables
-   * it; the normal interactive host profile leaves it disabled because long
-   * analyses legitimately perform many post-edit verification calls.
-   */
-  maxPostMutationNoChangeCallsBeforeProgressNudge?: number;
-  /**
-   * After this many post-mutation progress checkpoints, advertise no tools for
-   * the following generation so the model must deliver a textual conclusion.
-   * Undefined/zero keeps the normal tool surface for every generation.
-   */
-  forceToolFreeFinalAfterPostMutationNudges?: number;
-  /** Maximum progress checkpoints in one human turn. */
-  maxProgressNudges?: number;
   /**
    * Re-run the detectors that raised the currently open warnings.
    *

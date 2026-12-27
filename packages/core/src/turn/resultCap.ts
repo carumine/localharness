@@ -27,6 +27,7 @@
  */
 
 import { utf8Bytes } from "../bytes.js";
+import { TURN_GUARDS } from "../autotune.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -118,7 +119,7 @@ export function keepHeadAndTail(
 }
 
 /** The share of the window one result may take when the profile says nothing. */
-export const DEFAULT_TOOL_RESULT_CONTEXT_SHARE = 0.2;
+export const DEFAULT_TOOL_RESULT_CONTEXT_SHARE = TURN_GUARDS.toolResultContextShare;
 
 /**
  * UTF-8 bytes of ordinary code and prose per token. The same figure

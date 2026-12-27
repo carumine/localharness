@@ -18,6 +18,7 @@ import {
   handoffNoteProblem,
   handoffNoteWords,
 } from "../src/turn/contextHandoff.js";
+import { TURN_GUARDS, handoffTriggerFor } from "../src/autotune.js";
 import { historyFromEvents } from "../src/replay.js";
 import { Transcript } from "../src/transcript.js";
 import { TurnOrchestrator, type GenerateFn } from "../src/orchestrator.js";
@@ -199,6 +200,47 @@ describe("context handoff", () => {
 
     expect(result.stopReason).toBe("completed");
     expect(handoffs(transcript)).toHaveLength(0);
+  });
+
+  it("derives the automatic trigger without a configured ratio or a known window", () => {
+    const controller = new ContextHandoffController({});
+
+    expect(controller.style).toBe("compact");
+    expect(controller.triggerRatioFor(100_000)).toBe(0.71);
+    expect(controller.due({ used: 70_999, contextSize: 100_000 })).toBe(false);
+    expect(controller.due({ used: 71_000, contextSize: 100_000 })).toBe(true);
+    expect(controller.due({ used: 100_000, contextSize: 0 })).toBe(false);
+  });
+
+  it("keeps automatic compact shares separate from /compact defaults", () => {
+    const automatic = new ContextHandoffController({ style: "compact" });
+
+    expect(automatic.automaticKeepRecentRatio).toBe(TURN_GUARDS.keepRecentRatio);
+    expect(automatic.automaticRestoreRatio).toBe(TURN_GUARDS.restoreRatio);
+    expect(automatic.keepRecentRatio).toBe(0.1);
+    expect(automatic.restoreRatio).toBe(0.1);
+
+    const explicit = new ContextHandoffController({
+      style: "compact",
+      keepRecentRatio: 0.2,
+      restoreRatio: 0,
+    });
+    expect(explicit.automaticKeepRecentRatio).toBe(0.2);
+    expect(explicit.automaticRestoreRatio).toBe(0);
+    expect(explicit.keepRecentRatio).toBe(0.2);
+    expect(explicit.restoreRatio).toBe(0);
+    expect(new ContextHandoffController({ keepRecentRatio: 0.2 }).style).toBe("handoff");
+  });
+
+  it("keeps the derived token trigger monotone as the window grows", () => {
+    let previous = -1;
+    for (const contextSize of [1, 2, 3, 10, 100, 1_000, 4_175, 4_176, 32_768, 65_536, 196_608, 1_000_000]) {
+      const trigger = handoffTriggerFor(contextSize);
+      expect(trigger).toBeGreaterThanOrEqual(previous);
+      expect(trigger).toBeGreaterThanOrEqual(Math.ceil(contextSize / 2));
+      expect(trigger).toBeLessThanOrEqual(contextSize);
+      previous = trigger;
+    }
   });
 
   it("hands off before a new turn that starts past the trigger", async () => {

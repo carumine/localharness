@@ -45,6 +45,7 @@ import type {
   TranscriptEvent,
 } from "@localharness/protocol";
 import { CONTEXT_STOP_RATIO } from "./context.js";
+import { TURN_GUARDS, handoffTriggerFor } from "../autotune.js";
 import { messageText } from "./messages.js";
 import type { ContextHandoffPolicy, ContextHandoffStyle } from "./options.js";
 
@@ -54,9 +55,9 @@ export const HANDOFF_MARKER = "[LocalHarness host: context handoff]";
 /** First line of every compaction message. */
 export const COMPACTION_MARKER = "[LocalHarness host: context compaction]";
 
-/** Defaults for the compact style (shares of the context window). */
+/** Legacy defaults for manual compaction and option-driven callers. */
 export const DEFAULT_KEEP_RECENT_RATIO = 0.1;
-export const DEFAULT_RESTORE_RATIO = 0.1;
+export const DEFAULT_RESTORE_RATIO = TURN_GUARDS.restoreRatio;
 /** At most this many files are carried, however small (Claude Code keeps 5). */
 export const MAX_RESTORED_FILES = 5;
 /** A compaction summary is longer than a note, and still bounded. */
@@ -252,8 +253,9 @@ export interface HandoffRefusal {
 export function assertContextHandoffPolicy(policy: ContextHandoffPolicy | undefined): void {
   if (!policy) return;
   if (
-    !(policy.triggerRatio >= CONTEXT_HANDOFF_MIN_TRIGGER_RATIO) ||
-    !(policy.triggerRatio < CONTEXT_STOP_RATIO)
+    policy.triggerRatio !== undefined &&
+    (!(policy.triggerRatio >= CONTEXT_HANDOFF_MIN_TRIGGER_RATIO) ||
+      !(policy.triggerRatio < CONTEXT_STOP_RATIO))
   ) {
     throw new Error(
       `contextHandoff.triggerRatio must be >= ${CONTEXT_HANDOFF_MIN_TRIGGER_RATIO} and < ${CONTEXT_STOP_RATIO}`,
@@ -371,9 +373,24 @@ export class ContextHandoffController {
     return this.policy?.triggerRatio ?? 1;
   }
 
+  /** The explicit ratio, or the window-derived automatic trigger. */
+  triggerRatioFor(contextSize: number): number {
+    if (this.policy?.triggerRatio !== undefined) return this.policy.triggerRatio;
+    if (!Number.isFinite(contextSize) || contextSize <= 0) return 1;
+    return handoffTriggerFor(contextSize) / contextSize;
+  }
+
   /** The style of an automatic replacement; `/compact` is always "compact". */
   get style(): ContextHandoffStyle {
-    return this.policy?.style ?? "handoff";
+    if (this.policy?.style !== undefined) return this.policy.style;
+    // A policy without the legacy ratio is the new automatic path. Keep the
+    // old option-driven handoff behavior when a caller explicitly supplies a
+    // ratio, while making the configuration-free automatic path compact.
+    const legacyOption =
+      this.policy?.triggerRatio !== undefined ||
+      this.policy?.keepRecentRatio !== undefined ||
+      this.policy?.restoreRatio !== undefined;
+    return this.policy !== undefined && !legacyOption ? "compact" : "handoff";
   }
 
   get keepRecentRatio(): number {
@@ -382,6 +399,15 @@ export class ContextHandoffController {
 
   get restoreRatio(): number {
     return this.policy?.restoreRatio ?? DEFAULT_RESTORE_RATIO;
+  }
+
+  /** Automatic compact carries use the measured shares, not /compact defaults. */
+  get automaticKeepRecentRatio(): number {
+    return this.policy?.keepRecentRatio ?? TURN_GUARDS.keepRecentRatio;
+  }
+
+  get automaticRestoreRatio(): number {
+    return this.policy?.restoreRatio ?? TURN_GUARDS.restoreRatio;
   }
 
   /** Verified edits first, then other reads; newest first within each group. */
@@ -410,7 +436,11 @@ export class ContextHandoffController {
     if (!usage) return;
     this.lastUsage = usage;
     if (!this.fitSinceHandoff && this.startAfterHandoff === undefined) this.startAfterHandoff = usage.used;
-    if (this.policy && usage.contextSize > 0 && usage.used < usage.contextSize * this.policy.triggerRatio) {
+    if (
+      this.policy &&
+      usage.contextSize > 0 &&
+      usage.used < usage.contextSize * this.triggerRatioFor(usage.contextSize)
+    ) {
       this.fitSinceHandoff = true;
     }
   }
@@ -435,7 +465,7 @@ export class ContextHandoffController {
    */
   due(usage: HandoffUsage | undefined): usage is HandoffUsage {
     if (this.policy === undefined || usage === undefined || usage.contextSize <= 0) return false;
-    if (usage.used < usage.contextSize * this.policy.triggerRatio) return false;
+    if (usage.used < usage.contextSize * this.triggerRatioFor(usage.contextSize)) return false;
     if (this.fitSinceHandoff) return true;
     return (
       this.startAfterHandoff !== undefined &&

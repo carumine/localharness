@@ -27,6 +27,7 @@
  */
 
 import { readFile, stat } from "node:fs/promises";
+import { TURN_GUARDS } from "@localharness/core";
 import type { RawExecution, ToolAdapter, Verification } from "@localharness/protocol";
 import {
   guardedExecute,
@@ -41,16 +42,16 @@ import { diffHunks } from "../editing/patch/lineDiff.js";
 
 /** Hard cap on bytes loaded into memory for one read. */
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
-/** Chars actually shown to the model; aligned with the tool result bound. */
-const MAX_CONTENT_CHARS = 96 * 1024;
+/** Chars actually shown to the model; aligned with the shared turn guard. */
+const MAX_CONTENT_CHARS = TURN_GUARDS.maxReadFileChars;
 /** Window scanned for NUL bytes to detect binary content. */
 const BINARY_PROBE_BYTES = 8_192;
 /** Large enough to inspect ordinary source files without pagination loops. */
 const MAX_LINE_RANGE = 2_000;
 
 export interface ReadFileOptions {
-  /** Maximum text characters returned in one observation. */
-  maxContentChars?: number;
+  /** Maximum text characters returned in one observation, or a live limit. */
+  maxContentChars?: number | (() => number | undefined);
   /**
    * Return a pointer on the first unchanged repeat of the same path and range,
    * then alternate it with a full copy. Defaults to enabled; hosts that evict
@@ -93,7 +94,7 @@ export function readFileTool(
   workspaceRoot: string,
   options: ReadFileOptions = {},
 ): ToolAdapter {
-  const maxContentChars = options.maxContentChars ?? MAX_CONTENT_CHARS;
+  const maxContentChars = options.maxContentChars;
   const pointerOnRepeat = options.pointerOnRepeat ?? true;
   // Scoped to this adapter instance, which the host builds alongside the
   // conversation it serves: the memory can never outlive the transcript whose
@@ -163,7 +164,13 @@ export function readFileTool(
       const observedSha256 = sha256(content);
       const range = requestedLineRange(args, content);
       const selected = range?.text ?? content;
-      const truncated = selected.length > maxContentChars;
+      // Read the live limit at execution time: a startup probe can replace the
+      // window after this adapter was composed.
+      const limit =
+        typeof maxContentChars === "function"
+          ? (maxContentChars() ?? MAX_CONTENT_CHARS)
+          : (maxContentChars ?? MAX_CONTENT_CHARS);
+      const truncated = selected.length > limit;
 
       // Same path, same range, same bytes: alternate the pointer and the text.
       const key = `${requireString(args, "path")}\u0000${range ? `${range.start}-${range.end}` : "full"}`;
@@ -228,8 +235,8 @@ export function readFileTool(
 
       const shown = truncated
         ? range
-          ? `${selected.slice(0, maxContentChars)}\n[... read_file truncated: first ${maxContentChars} of ${selected.length} selected chars; full-file sha256=${observedSha256}]`
-          : `${content.slice(0, maxContentChars)}\n[... read_file truncated: first ${maxContentChars} of ${content.length} chars; full sha256=${observedSha256}]`
+          ? `${selected.slice(0, limit)}\n[... read_file truncated: first ${limit} of ${selected.length} selected chars; full-file sha256=${observedSha256}]`
+          : `${content.slice(0, limit)}\n[... read_file truncated: first ${limit} of ${content.length} chars; full sha256=${observedSha256}]`
         : selected;
       return {
         observations: [

@@ -8,6 +8,7 @@ import { DEFAULT_BUDGET } from '../budget.js';
 import { DEFAULT_TURN_COST } from '../turn/cost.js';
 import { DEFAULT_TOOL_RESULT_CONTEXT_SHARE } from '../turn/resultCap.js';
 import { DEFAULT_MAX_TOOL_CALLS_PER_GENERATION } from '../turn/duplicateCalls.js';
+import { TURN_GUARDS } from '../autotune.js';
 import type { LocalHarnessConfig, WebConfig } from './types.js';
 
 /** Default per-directory cap for locally persisted chat and run records. */
@@ -83,13 +84,13 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
     maxToolCallsPerGeneration: DEFAULT_MAX_TOOL_CALLS_PER_GENERATION,
     toolResultContextShare: DEFAULT_TOOL_RESULT_CONTEXT_SHARE,
     textLoopGuard: true,
-    degenerateOutputRetries: 1,
-    providerRetries: 1,
+    degenerateOutputRetries: TURN_GUARDS.degenerateOutputRetries,
+    providerRetries: TURN_GUARDS.providerRetries,
     selfCorrection: {
       enabled: true,
-      settleMs: 500,
-      maxAttempts: 2,
-      maxDiagnostics: 20,
+      settleMs: TURN_GUARDS.selfCorrection.settleMs,
+      maxAttempts: TURN_GUARDS.selfCorrection.maxAttempts,
+      maxDiagnostics: TURN_GUARDS.selfCorrection.maxDiagnostics,
     },
     turnCost: DEFAULT_TURN_COST,
   },
@@ -107,8 +108,8 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
     commandTimeouts: { defaultMs: 60_000, maxMs: 600_000, commands: {} },
   },
   editing: {
-    maxReadFileChars: 65_536,
-    malformedToolCallRetries: 1,
+    maxReadFileChars: TURN_GUARDS.maxReadFileChars,
+    malformedToolCallRetries: TURN_GUARDS.malformedToolCallRetries,
   },
   web: DEFAULT_WEB_CONFIG,
   transcripts: { maxTotalBytes: DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES },

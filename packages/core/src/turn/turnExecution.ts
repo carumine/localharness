@@ -323,7 +323,6 @@ export class TurnExecution {
     // started. A refusal in between is the fresh context itself not fitting,
     // which another handoff cannot change.
     let freshContextUntried = false;
-    let compactionFailure: string | undefined;
     // True until a generation of this turn completes: until then no model has
     // read the request that opened it.
     let requestUnread = true;
@@ -364,7 +363,6 @@ export class TurnExecution {
         return true;
       } catch (error) {
         if (signal?.aborted) return false;
-        if (error instanceof CompactionDeclined) { compactionFailure = error.message; return false; }
         throw error;
       }
     };
@@ -405,7 +403,7 @@ export class TurnExecution {
       // The request of this turn has not reached the model yet.
       handoff.carryNewestWhole();
       if (!(await handOff("turn_start", carried))) {
-        return stopTurn(compactionFailure ? "context_exhausted" : "cancelled", compactionFailure ?? "user cancelled during the context handoff");
+        return stopTurn("cancelled", "user cancelled during the context handoff");
       }
     }
 
@@ -501,7 +499,7 @@ export class TurnExecution {
             rejectedSinceRead += 1;
             resultsPending = false;
             if (!(await handOff("provider_rejected", refused.usage, refused.refusal))) {
-              return stopTurn(compactionFailure ? "context_exhausted" : "cancelled", compactionFailure ?? "user cancelled during the context handoff");
+              return stopTurn("cancelled", "user cancelled during the context handoff");
             }
             phase.move("recovery");
             continue;
@@ -662,7 +660,7 @@ export class TurnExecution {
         // turn goes on in a fresh context instead of stopping.
         if (pressureStop.reason === "context_exhausted" && handoff.due(usage)) {
           if (!(await handOff("context_exhausted", usage))) {
-            return stopTurn(compactionFailure ? "context_exhausted" : "cancelled", compactionFailure ?? "user cancelled during the context handoff");
+            return stopTurn("cancelled", "user cancelled during the context handoff");
           }
           phase.move("recovery");
           continue;
@@ -689,7 +687,7 @@ export class TurnExecution {
       // history can be replaced without leaving a call without its outcome.
       if (handoff.due(usage)) {
         if (!(await handOff("context_pressure", usage))) {
-          return stopTurn(compactionFailure ? "context_exhausted" : "cancelled", compactionFailure ?? "user cancelled during the context handoff");
+          return stopTurn("cancelled", "user cancelled during the context handoff");
         }
       }
       // Consecutive, not total: one productive iteration restores the full
@@ -801,7 +799,11 @@ export class TurnExecution {
       compact && refusal === undefined
         ? this.history.slice(offset, historyBeforeNote)
         : [];
-    const tailBudget = this.budgetChars(handoff.keepRecentRatio, usage, charsPerToken);
+    const keepRecentRatio = request.manual
+      ? handoff.keepRecentRatio
+      : handoff.automaticKeepRecentRatio;
+    const restoreRatio = request.manual ? handoff.restoreRatio : handoff.automaticRestoreRatio;
+    const tailBudget = this.budgetChars(keepRecentRatio, usage, charsPerToken);
     const fullTail = compact ? recentTail(tailMessages, tailBudget) : [];
     // Forgotten before the files are read again: the copies about to be
     // carried are the ones a later read may point back to. The files are read
@@ -811,7 +813,7 @@ export class TurnExecution {
       ? await this.restoreFiles(
           handoff.recentFiles(),
           pathsNamedIn(fullTail, transcript.all()),
-          this.budgetChars(handoff.restoreRatio, usage, charsPerToken),
+          this.budgetChars(restoreRatio, usage, charsPerToken),
         )
       : [];
     const dropped = this.history.slice(offset);
@@ -875,7 +877,7 @@ export class TurnExecution {
       ...(refusal?.requestTokens === undefined
         ? {}
         : { requestTokens: refusal.requestTokens }),
-      triggerRatio: handoff.triggerRatio,
+      triggerRatio: handoff.triggerRatioFor(usage.contextSize),
       noteSource: note ? "model" : "host",
       ...(noteRejected === undefined ? {} : { noteRejected }),
       removedMessages: dropped.length - keptMessages.length,
@@ -1261,7 +1263,9 @@ export class TurnExecution {
     // Nothing to measure against: half is a cut that can be tried once.
     if (!contextSize || contextSize <= 0) return Math.floor(unseenBytes / 2);
     const { handoff } = this.services;
-    const targetRatio = handoff.available ? Math.max(0.5, handoff.triggerRatio - 0.05) : 0.85;
+    const targetRatio = handoff.available
+      ? Math.max(0.5, handoff.triggerRatioFor(contextSize) - 0.05)
+      : 0.85;
     const target = Math.floor(contextSize * targetRatio);
     const used = handoff.previousUsage?.used;
     if (stated.promptTokens !== undefined) {

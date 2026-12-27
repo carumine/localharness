@@ -296,6 +296,7 @@ export function describeHostSurface(input: HostSurfaceInput): HostSurface {
     workspaceRoot: "/workspace",
     config: input.config,
     supportsImages: input.config.model.supportsImages === true,
+    getContextSize: () => input.config.model.contextSize,
   });
   return {
     host: input.host,

@@ -7,6 +7,7 @@ import {
 import {
   profileOrchestratorOptions,
 } from "../src/orchestration.js";
+import { TURN_GUARDS } from "../src/autotune.js";
 
 function config(overrides: Partial<LocalHarnessConfig> = {}): LocalHarnessConfig {
   return { ...structuredClone(DEFAULT_CONFIG), ...overrides };
@@ -18,15 +19,19 @@ describe("profileOrchestratorOptions", () => {
     const options = profileOrchestratorOptions(base, () => 65_536);
 
     expect(options).toEqual({
-      maxMalformedToolCallRetries: base.editing.malformedToolCallRetries,
-      maxDegenerateOutputRetries: 1,
-      maxProviderRetries: 1,
-      maxToolCallsPerGeneration: base.agent.maxToolCallsPerGeneration,
+      maxMalformedToolCallRetries: TURN_GUARDS.malformedToolCallRetries,
+      maxDegenerateOutputRetries: TURN_GUARDS.degenerateOutputRetries,
+      maxProviderRetries: TURN_GUARDS.providerRetries,
+      maxToolCallsPerGeneration: TURN_GUARDS.maxToolCallsPerGeneration,
       // On by default: no profile has to ask for one tool result not to take
       // more than a fifth of the window.
-      toolResultContextShare: 0.2,
+      toolResultContextShare: TURN_GUARDS.toolResultContextShare,
+      contextHandoff: { style: "compact" },
       getContextSize: expect.any(Function),
-      budget: base.agent,
+      budget: {
+        stopAfterRepeatedFailure: TURN_GUARDS.stopAfterRepeatedFailure,
+        maxIdenticalCalls: TURN_GUARDS.maxIdenticalCalls,
+      },
       turnCost: base.agent.turnCost,
     });
     expect(options.getContextSize?.()).toBe(65_536);
@@ -56,31 +61,28 @@ describe("profileOrchestratorOptions", () => {
     ).toBe(500_000);
   });
 
-  // The per-generation ceiling must reach CLI, web, editor and benchmark from
-  // a single place: if it stays in the config and not in the options, every
-  // host applies the default and the user's configuration has no effect.
-  it("carries a custom per-generation ceiling through to the orchestrator", () => {
+  // The old agent numbers remain valid configuration until part 3 removes the
+  // sections, but they no longer tune a host turn.
+  it("ignores a legacy per-generation ceiling", () => {
     const base = config();
     base.agent.maxToolCallsPerGeneration = 6;
 
     expect(
       profileOrchestratorOptions(base, () => undefined).maxToolCallsPerGeneration,
-    ).toBe(6);
+    ).toBe(TURN_GUARDS.maxToolCallsPerGeneration);
   });
 
-  // The option once existed in core and the bench armed it, but no host
-  // passed it: the guard aborted every loop and no turn ever retried.
-  it("carries the degenerate-output retry allowance, zero included", () => {
+  it("ignores legacy degenerate-output retry allowances, zero included", () => {
     const base = config();
     base.agent.degenerateOutputRetries = 0;
     expect(
       profileOrchestratorOptions(base, () => undefined).maxDegenerateOutputRetries,
-    ).toBe(0);
+    ).toBe(TURN_GUARDS.degenerateOutputRetries);
 
     base.agent.degenerateOutputRetries = 2;
     expect(
       profileOrchestratorOptions(base, () => undefined).maxDegenerateOutputRetries,
-    ).toBe(2);
+    ).toBe(TURN_GUARDS.degenerateOutputRetries);
   });
 
   // Retired profile keys are reported and ignored. Direct callers can still

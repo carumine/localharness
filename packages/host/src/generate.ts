@@ -11,6 +11,7 @@
 
 import {
   StreamLoopGuard,
+  maxOutputTokensFor,
   type GenerateFn,
   type LocalHarnessConfig,
 } from "@localharness/core";
@@ -54,6 +55,7 @@ export interface GenerateHooks {
  */
 export function samplingFrom(
   config: LocalHarnessConfig,
+  contextSize?: number,
 ): Pick<
   ChatRequest,
   | "temperature"
@@ -70,7 +72,9 @@ export function samplingFrom(
   const { model } = config;
   return {
     temperature: model.temperature,
-    maxTokens: model.maxOutputTokens,
+    // The server's window, not the legacy profile number, sets the output
+    // allowance. An unknown window uses the shared 8,192 default.
+    maxTokens: maxOutputTokensFor(contextSize),
     topK: model.topK,
     topP: model.topP,
     repeatPenalty: model.repeatPenalty,
@@ -106,10 +110,13 @@ export function createGenerateFn(
       throw error;
     }
     const guard = config.agent.textLoopGuard ? new StreamLoopGuard() : undefined;
+    // Read the window for every request: a probe or a profile switch may have
+    // changed it since the previous generation.
+    const contextSize = getContextSize === undefined ? config.model.contextSize : getContextSize();
     const stream = client.streamChat({
       messages,
       tools,
-      ...samplingFrom(config),
+      ...samplingFrom(config, contextSize),
       ...(seed === undefined ? {} : { seed }),
       signal: guard ? guard.extendSignal(signal) : signal,
     });

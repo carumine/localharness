@@ -1267,7 +1267,7 @@ describe("TurnOrchestrator", () => {
     expect(events.some((e) => e.type === "tool_calls_truncated")).toBe(false);
   });
 
-  it("applies a prudent ceiling even when the host does not configure one", async () => {
+  it("applies the shared ceiling even when the host does not configure one", async () => {
     let executions = 0;
     const adapter = fakeAdapter({});
     adapter.execute = async () => {
@@ -1277,7 +1277,7 @@ describe("TurnOrchestrator", () => {
     const { generate } = scriptedGenerate([
       multiCallMessage(
         "fake_tool",
-        Array.from({ length: 40 }, (_, index) => ({
+        Array.from({ length: 80 }, (_, index) => ({
           id: `c${index}`,
           args: { path: `f${index}.ts` },
         })),
@@ -1291,9 +1291,9 @@ describe("TurnOrchestrator", () => {
       transcript,
     }).runTurn("go");
 
-    expect(executions).toBe(16);
+    expect(executions).toBe(64);
     expect(transcript.all()).toContainEqual(
-      expect.objectContaining({ type: "tool_calls_truncated", limit: 16, kept: 16 }),
+      expect.objectContaining({ type: "tool_calls_truncated", limit: 64, kept: 64 }),
     );
   });
 

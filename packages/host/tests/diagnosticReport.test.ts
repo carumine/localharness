@@ -183,6 +183,6 @@ describe("the configuration a report may carry", () => {
     // A degenerate_output stop is explained by these two: whether the guard
     // was on, and how many fresh generations it was allowed before ending.
     expect(summary["agent.textLoopGuard"]).toBe(true);
-    expect(summary["agent.degenerateOutputRetries"]).toBe(1);
+    expect(summary["agent.degenerateOutputRetries"]).toBe(3);
   });
 });

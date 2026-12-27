@@ -496,6 +496,7 @@ export async function runHeadless(options: RunOptions): Promise<number> {
       workspaceRoot,
       config,
       supportsImages: () => supportsImages,
+      getContextSize: () => contextSize,
       autoCommitVerifiedMutations: true,
       ...(processManager ? { processManager } : {}),
     }),

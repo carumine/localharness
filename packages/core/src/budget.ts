@@ -42,6 +42,7 @@
  */
 
 import { canonicalJson } from "./turn/duplicateCalls.js";
+import { TURN_GUARDS } from "./autotune.js";
 
 /**
  * Render the arguments of a call the way the within-generation duplicate
@@ -76,11 +77,11 @@ export interface LoopBudgetConfig {
 }
 
 export const DEFAULT_BUDGET: LoopBudgetConfig = {
-  stopAfterRepeatedFailure: 6,
-  // Six ended real work: re-running the same test command after each fix is
-  // the ordinary rhythm of a coding turn, and the workspace revision in the
-  // signature already tells a repeat after a change from a repeat without one.
-  maxIdenticalCalls: 20,
+  stopAfterRepeatedFailure: TURN_GUARDS.stopAfterRepeatedFailure,
+  // Re-running the same test command after each fix is an ordinary rhythm of
+  // a coding turn; the workspace revision distinguishes a repeat after a
+  // change from a repeat without one.
+  maxIdenticalCalls: TURN_GUARDS.maxIdenticalCalls,
 };
 
 export interface BudgetViolation {

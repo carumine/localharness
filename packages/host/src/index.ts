@@ -43,6 +43,13 @@ export {
   profileOrchestratorOptions,
   type ProfileOrchestratorOptions,
 } from "./orchestration.js";
+export {
+  TURN_GUARDS,
+  handoffTriggerFor,
+  maxOutputTokensFor,
+  toolResultCapBytes,
+  selfCorrectionGuardConfig,
+} from "./autotune.js";
 export { retiredKeysNotice } from "./retiredKeysNotice.js";
 export {
   HostMemory,

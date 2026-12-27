@@ -87,6 +87,31 @@ describe("readFileTool", () => {
     expect(raw.observations[0]!.message.length).toBeLessThan(2_000);
   });
 
+  it("reevaluates a live content cap on every read", async () => {
+    const workspace = await makeWorkspace();
+    await writeFile(join(workspace, "first.txt"), "x".repeat(8_000), "utf8");
+    await writeFile(join(workspace, "second.txt"), "y".repeat(8_000), "utf8");
+    let cap = 100;
+    let evaluations = 0;
+    const tool = readFileTool(workspace, {
+      maxContentChars: () => {
+        evaluations += 1;
+        return cap;
+      },
+    });
+
+    const first = await tool.execute({ path: "first.txt" });
+    expect(first.observations[0]?.message).toContain(
+      "read_file truncated: first 100 of 8000",
+    );
+    cap = 200;
+    const second = await tool.execute({ path: "second.txt" });
+    expect(second.observations[0]?.message).toContain(
+      "read_file truncated: first 200 of 8000",
+    );
+    expect(evaluations).toBe(2);
+  });
+
   it("refuses oversized and binary files", async () => {
     const workspace = await makeWorkspace();
     await writeFile(

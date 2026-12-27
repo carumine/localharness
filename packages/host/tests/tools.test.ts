@@ -8,54 +8,52 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { validateConfig } from "@localharness/core";
+import { TURN_GUARDS, validateConfig } from "@localharness/core";
 import { BackgroundProcessManager } from "@localharness/tools-node";
 import { composeHostTools, readFileLimit } from "../src/tools.js";
 import { sessionPromptOptions } from "../src/memory.js";
 import { artifactLocation, artifactNoticeLine, localArtifactPath } from "../src/artifacts.js";
 
 describe("readFileLimit", () => {
-  it("holds editing.maxReadFileChars to the share of the declared window", () => {
+  it("uses the shared window ceiling and ignores legacy profile numbers", () => {
     // A real GLM profile once had 262,144 characters against a
     // 45,056-token window. One read could be larger than the window.
     const glm = validateConfig({
       model: { contextSize: 45_056 },
-      editing: { maxReadFileChars: 262_144 },
+      editing: { maxReadFileChars: 65_536 },
+      agent: { toolResultContextShare: 0 },
     });
     // 45,056 x 0.2 x 3.5 bytes = 31,539; nine tenths of it for the text.
     expect(readFileLimit(glm)).toBe(28_385);
 
     const qwen = validateConfig({
       model: { contextSize: 196_608 },
-      editing: { maxReadFileChars: 262_144 },
+      editing: { maxReadFileChars: 1_024 },
+      agent: { toolResultContextShare: 0.25 },
     });
     expect(readFileLimit(qwen)).toBe(123_862);
   });
 
-  it("leaves a limit already under the share, an undeclared window and a share of 0 alone", () => {
+  it("uses the shared cap when the window is undeclared", () => {
     expect(
-      readFileLimit(validateConfig({ model: { contextSize: 196_608 }, editing: { maxReadFileChars: 65_536 } })),
-    ).toBe(65_536);
-    expect(readFileLimit(validateConfig({ editing: { maxReadFileChars: 262_144 } }))).toBe(262_144);
-    expect(
-      readFileLimit(
-        validateConfig({
-          model: { contextSize: 45_056 },
-          agent: { toolResultContextShare: 0 },
-          editing: { maxReadFileChars: 262_144 },
-        }),
-      ),
-    ).toBe(262_144);
-    // A profile that wants a quarter of the window says so in one place.
-    expect(
-      readFileLimit(
-        validateConfig({
-          model: { contextSize: 45_056 },
-          agent: { toolResultContextShare: 0.25 },
-          editing: { maxReadFileChars: 262_144 },
-        }),
-      ),
-    ).toBe(35_481);
+      readFileLimit(validateConfig({ editing: { maxReadFileChars: 65_536 } })),
+    ).toBe(TURN_GUARDS.maxReadFileChars);
+  });
+
+  it("accepts a live window callback and reevaluates the limit", () => {
+    let contextSize: number | undefined;
+    const limit = readFileLimit(
+      validateConfig({ model: { apiBase: "http://127.0.0.1:8080/v1" } }),
+      () => contextSize,
+    );
+    expect(typeof limit).toBe("function");
+    if (typeof limit !== "function") throw new Error("expected a live limit");
+
+    expect(limit()).toBe(TURN_GUARDS.maxReadFileChars);
+    contextSize = 45_056;
+    expect(limit()).toBe(28_385);
+    contextSize = 196_608;
+    expect(limit()).toBe(123_862);
   });
 });
 

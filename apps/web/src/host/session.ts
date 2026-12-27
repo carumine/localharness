@@ -56,6 +56,7 @@ import {
   unreachableMessage,
   productVersion,
   profileOrchestratorOptions,
+  selfCorrectionGuardConfig,
   retiredKeysNotice,
   HostMemory,
   memoryOpenOptions,
@@ -1599,6 +1600,7 @@ export class WebSession {
       workspaceRoot: this.workspaceRoot,
       config: this.effectiveConfig(),
       supportsImages: () => this.supportsImages,
+      getContextSize: () => this.contextSize,
       commitNoticeMemory: this.commitNoticeMemory,
       processManager: this.processManager,
       ...(this.memory.memory ? { memory: this.memory.memory } : {}),
@@ -1632,7 +1634,7 @@ export class WebSession {
         ? {
             selfCorrection: new LspSelfCorrection(
               (file) => readErrorDiagnostics(this.lspRuntime.bridge!, file),
-              this.config.agent.selfCorrection,
+              selfCorrectionGuardConfig(this.config),
             ),
           }
         : {}),

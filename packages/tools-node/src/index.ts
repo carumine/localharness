@@ -312,8 +312,8 @@ import { searchTextTool, type SearchTextOptions } from "./filesystem/searchText.
 export interface DefaultToolOptions {
   /** Options for search_text. */
   search?: SearchTextOptions;
-  /** Per-profile cap for one read_file observation. */
-  maxReadFileChars?: number;
+  /** Cap for one read_file observation, or a live limit function. */
+  maxReadFileChars?: number | (() => number | undefined);
 }
 
 /**

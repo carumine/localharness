@@ -36,14 +36,11 @@
  */
 
 import type { ToolCall } from "@localharness/protocol";
+import { TURN_GUARDS } from "../autotune.js";
 
-/**
- * Ceiling on unique calls one generation may request. Sixteen is far above
- * every healthy trajectory measured on the bench (6-15 calls close a whole
- * agentic turn, and those are spread over many generations) and far below the
- * hundreds that only appear when a model has lost the thread.
- */
-export const DEFAULT_MAX_TOOL_CALLS_PER_GENERATION = 16;
+/** Ceiling on unique calls one generation may request. */
+export const DEFAULT_MAX_TOOL_CALLS_PER_GENERATION =
+  TURN_GUARDS.maxToolCallsPerGeneration;
 
 /** Aggregated evidence for one generation whose calls contained duplicates. */
 export interface DuplicateCallReport {

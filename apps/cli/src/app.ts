@@ -60,6 +60,7 @@ import {
   probeRuntime,
   type ModelReadiness,
   profileOrchestratorOptions,
+  selfCorrectionGuardConfig,
   retiredKeysNotice,
   renderDiagnosticReport,
   formatSessionCost,
@@ -670,6 +671,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       workspaceRoot,
       config,
       supportsImages: () => supportsImages,
+      getContextSize: () => contextSize,
       processManager,
       // MCP adapters are the CLI's alone: it is the host that runs the
       // servers, so nothing shared can build them.
@@ -694,7 +696,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
         ? {
             selfCorrection: new LspSelfCorrection(
               (file) => readErrorDiagnostics(lspRuntime.bridge!, file),
-              config.agent.selfCorrection,
+              selfCorrectionGuardConfig(config),
             ),
           }
         : {}),

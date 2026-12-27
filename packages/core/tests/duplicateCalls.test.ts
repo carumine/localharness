@@ -176,7 +176,7 @@ describe("limitToolCalls", () => {
   });
 
   it("defaults to a conservative ceiling", () => {
-    expect(DEFAULT_MAX_TOOL_CALLS_PER_GENERATION).toBe(16);
+    expect(DEFAULT_MAX_TOOL_CALLS_PER_GENERATION).toBe(64);
   });
 
   // The two guards answer different questions and stay separately measurable:
