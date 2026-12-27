@@ -56,9 +56,9 @@ describe("host surface matrix", () => {
     const config = structuredClone(DEFAULT_CONFIG);
     const web = describeHostSurface({ host: "web", config });
     // The measured catalog plus run_command. The web row is the one that
-    // proves the surface is computed and not typed: six common filesystem
-    // tools, one shell tool and two web tools.
-    expect(web.toolNames).toHaveLength(9);
+    // proves the surface is computed and not typed: six filesystem tools,
+    // four read-only git tools, one shell tool and two web tools.
+    expect(web.toolNames).toHaveLength(13);
     expect(web.toolNames).toEqual(
       expect.arrayContaining(["web_fetch", "web_search"]),
     );

@@ -18,7 +18,6 @@ import {
 import { nestedRepositories } from "./repositories.js";
 import { runGit, type GitOutput } from "./runGit.js";
 
-export { runGit, type GitOutput } from "./runGit.js";
 
 const MAX_DIFF_CHARS = 96 * 1024;
 const DIFF_SUMMARY_THRESHOLD_CHARS = 32 * 1024;

@@ -296,6 +296,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `code: vision_unavailable` when the model cannot see.
 
 ### Changed
+- **Large `git_diff` results become bounded file summaries.** Above 32 KiB, multi-file diffs list numstat totals and per-file counts, including renames and binaries, while single-file diffs keep the 96 KiB text cap.
 - **Turn guards are shared by every host.** `TURN_GUARDS` now supplies the
   repeated-call, generation, retry, self-correction, tool-result and read_file
   limits instead of numeric profile values. Old `agent` and `editing` sections
@@ -513,7 +514,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The integrated browser is removed.** The tool catalogue, host session lifecycle, configuration section and smoke tests are gone. A complete legacy `browser` section and `tools.browserPolicy` are ignored with a startup warning through `retiredKeys`; existing transcripts with retired browser calls still validate and replay as generic tool calls. `web_search`, `web_fetch`, artifacts and the web UI are unchanged.
 - **The desktop application is removed from the source tree and installers.** It is no longer built or installed. An application already installed on a machine is not uninstalled automatically; uninstall it through the operating system (for example, Windows Settings > Apps > Installed apps, or the application's uninstall command).
 - **Language-server model tools are removed.** The catalogue no longer offers LSP navigation, symbol or rename operations, and `tools.extendedCodeIntelligence` is retired. `LspBridge` now serves only automatic post-edit diagnostics; `lsp.servers`, server startup and `--lsp-doctor` remain. Old transcripts stay readable. No new rename execution or undo path is added: legacy rename undo is not available, and a change without saved snapshots is reported as not reversible.
-- **Removed the unused Git, dependency and change-impact tools.** The catalogue no longer offers `git_status`, `git_diff`, `git_log`, `git_blame`, `get_dependencies` or `analyze_change`. Existing transcripts with those calls still validate and replay as generic tool calls; internal Git support for automatic commits and changed-file reporting remains.
+- **Removed the dependency and change-impact tools.** The catalogue no longer offers `get_dependencies` or `analyze_change`. Existing transcripts with those calls still validate and replay as generic tool calls. The four read-only Git tools stay.
 - **Removed the `search_text` conceptual fallback and the unused `boundedParallel` helper.** Literal and regular-expression search keep their existing filters, limits and results.
 - **The experimental context and turn controls are removed.** Context epochs,
   catalogue routing, observation projection, stagnation ceilings, progress

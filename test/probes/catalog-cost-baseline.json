@@ -3,13 +3,13 @@
   "rows": [
     {
       "label": "shared catalogue (without run_command)",
-      "tools": 6,
-      "bytes": 5180
+      "tools": 10,
+      "bytes": 7474
     },
     {
       "label": "minimal host",
-      "tools": 7,
-      "bytes": 5969
+      "tools": 11,
+      "bytes": 8263
     }
   ]
 }

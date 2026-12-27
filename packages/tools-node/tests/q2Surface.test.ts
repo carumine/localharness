@@ -27,10 +27,6 @@ const RETIRED = [
   "list_directory",
   "get_syntax_symbols",
   "apply_patch",
-  "git_status",
-  "git_diff",
-  "git_log",
-  "git_blame",
   "get_dependencies",
   "analyze_change",
 ] as const;
@@ -39,8 +35,8 @@ describe("superficie predefinita ridotta", () => {
   it("non pubblicizza i tool rimossi", () => {
     const names = createDefaultTools("C:\\fake").map((t) => t.spec.name);
     for (const retired of RETIRED) expect(names).not.toContain(retired);
-    // Only the six filesystem primitives remain in the default catalogue.
-    expect(names).toHaveLength(6);
+    // Six filesystem primitives and four read-only git tools remain.
+    expect(names).toHaveLength(10);
     expect(names).toEqual(expect.arrayContaining(["edit_file", "write_file", "delete_file"]));
   });
 

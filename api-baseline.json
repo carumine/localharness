@@ -175,6 +175,10 @@
       "finalizeEditSnapshots",
       "finalizePatchReviewSnapshots",
       "findFilesTool",
+      "gitBlameTool",
+      "gitDiffTool",
+      "gitLogTool",
+      "gitStatusTool",
       "globalConfigPath",
       "importKey",
       "importMemoryDirectory",
@@ -361,6 +365,6 @@
     "markdown": []
   },
   "bundles": {
-    "apps/vscode-extension/dist/extension.js": 1422
+    "apps/vscode-extension/dist/extension.js": 1434
   }
 }

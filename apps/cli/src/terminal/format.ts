@@ -108,6 +108,11 @@ export function describeArguments(tool: string, args: Record<string, unknown>): 
       return value("pattern") ?? "?";
     case "run_command":
       return value("command") ?? "?";
+    case "git_diff":
+    case "git_log":
+    case "git_blame":
+    case "git_status":
+      return value("path") ?? value("ref") ?? "";
     case "update_plan": {
       const items = Array.isArray(args.items) ? args.items.length : 0;
       return items === 0 ? "plan cleared" : `${items} ${items === 1 ? "item" : "items"}`;

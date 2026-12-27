@@ -97,6 +97,7 @@ policies decide which are registered and which ask first.
 | Group | Tools | Notes |
 |---|---|---|
 | Files | `read_file`, `write_file`, `edit_file`, `delete_file`, `find_files`, `search_text` | Paths confined to the real workspace; output bounded; `read_file` answers with changed lines after a context handoff; multi-file edits are transactional and recoverable after a kill |
+| Git | `git_status`, `git_diff`, `git_log`, `git_blame` | Read-only; work in a folder of repositories too; a large multi-file diff becomes a per-file summary |
 | Vision | `view_image` | Only with profile/probe image support; workspace PNG, JPG/JPEG, GIF and BMP up to 4 MiB; returns text metadata and an image for drawings, screenshots and charts |
 | Terminal | `run_command` | One launch point for every process (`check-process-seam`); per-command timeouts from the profile; a timeout or Stop kills the whole process group (POSIX) or tree (Windows); output kept head and tail; ANSI colour stripped; sensitive-file readers caught by name |
 | Background processes | `start_process`, `read_process_output`, `await_process_output`, `stop_process` | Registered whenever the host supplies a long-running process manager |

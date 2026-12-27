@@ -235,6 +235,7 @@ export {
   type ExecToolProcessOptions,
   type ExecToolProcessResult,
 } from "./execution/process/execToolProcess.js";
+export { gitBlameTool, gitDiffTool, gitLogTool, gitStatusTool } from "./git/tools.js";
 export { runGit, type GitOutput } from "./git/runGit.js";
 export {
   createTranscriptWriter,
@@ -308,6 +309,7 @@ import { deleteFileTool, editFileTool, writeFileTool } from "./editing/fileEdits
 import { findFilesTool } from "./filesystem/findFiles.js";
 import { readFileTool } from "./filesystem/readFile.js";
 import { searchTextTool, type SearchTextOptions } from "./filesystem/searchText.js";
+import { gitBlameTool, gitDiffTool, gitLogTool, gitStatusTool } from "./git/tools.js";
 
 export interface DefaultToolOptions {
   /** Options for search_text. */
@@ -335,6 +337,12 @@ export function createDefaultTools(
     findFilesTool(workspaceRoot),
     searchTextTool(workspaceRoot, options.search),
     readFileTool(workspaceRoot, { maxContentChars: options.maxReadFileChars }),
+    // Bounded and read-only. Without them a model reads the history through
+    // run_command, and looks at its own changes about half as often.
+    gitStatusTool(workspaceRoot),
+    gitDiffTool(workspaceRoot),
+    gitLogTool(workspaceRoot),
+    gitBlameTool(workspaceRoot),
     // Three file tools, one transaction behind all of them
     // (editing/transaction.ts): edit_file for one replacement, write_file for
     // a new file or a full rewrite, delete_file to remove one.
