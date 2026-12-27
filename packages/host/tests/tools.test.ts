@@ -80,10 +80,27 @@ describe("composeHostTools", () => {
     expect(output).toContain("[... read_file truncated: first 28385 of 260000 chars");
   });
 
+  it("offers long-running process tools only when the host supplies a manager", () => {
+    const config = validateConfig({});
+    const withoutManager = composeHostTools({ workspaceRoot: workspace, config });
+    expect(withoutManager.map((tool) => tool.spec.name)).not.toContain(
+      "await_process_output",
+    );
+
+    const withManager = composeHostTools({
+      workspaceRoot: workspace,
+      config,
+      processManager: new BackgroundProcessManager(),
+    });
+    expect(withManager.map((tool) => tool.spec.name)).toContain(
+      "await_process_output",
+    );
+  });
+
   it("lets await_process_output wait as long as the profile lets a command run", () => {
     const manager = new BackgroundProcessManager();
     const config = validateConfig({
-      tools: { backgroundProcesses: true, commandTimeouts: { maxMs: 1_200_000 } },
+      tools: { commandTimeouts: { maxMs: 1_200_000 } },
     });
     const awaitTool = composeHostTools({ workspaceRoot: workspace, config, processManager: manager }).find(
       (tool) => tool.spec.name === "await_process_output",

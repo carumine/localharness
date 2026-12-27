@@ -248,34 +248,40 @@ describe("transcripts.reasoning in the profile", () => {
   const base = { model: { apiBase: "http://127.0.0.1:8080" } };
 
   it("is absent from a profile that does not mention it", () => {
-    expect(validateConfig(base).transcripts).toEqual({ maxTotalBytes: 268_435_456 });
-    expect(validateConfig({ ...base, transcripts: { maxTotalBytes: 67_108_864 } }).transcripts).toEqual({
-      maxTotalBytes: 67_108_864,
+    expect(validateConfig(base).transcripts).toBeUndefined();
+  });
+
+  it("loads and reports the retired retention cap without creating a section", () => {
+    const config = validateConfig({
+      ...base,
+      transcripts: { maxTotalBytes: 67_108_864 },
     });
+    expect(config.transcripts).toBeUndefined();
+    expect(config.retiredKeys).toEqual(["transcripts.maxTotalBytes"]);
   });
 
   it("accepts the switch and its bound", () => {
     expect(
       validateConfig({
         ...base,
-        transcripts: { maxTotalBytes: 67_108_864, reasoning: true, reasoningMaxBytes: 131_072 },
+        transcripts: { reasoning: true, reasoningMaxBytes: 131_072 },
       }).transcripts,
-    ).toEqual({ maxTotalBytes: 67_108_864, reasoning: true, reasoningMaxBytes: 131_072 });
+    ).toEqual({ reasoning: true, reasoningMaxBytes: 131_072 });
     expect(
-      validateConfig({ ...base, transcripts: { maxTotalBytes: 67_108_864, reasoning: false } }).transcripts,
-    ).toEqual({ maxTotalBytes: 67_108_864, reasoning: false });
+      validateConfig({ ...base, transcripts: { reasoning: false } }).transcripts,
+    ).toEqual({ reasoning: false });
   });
 
   it("rejects a bound without the switch, a tiny bound and a wrong type", () => {
     expect(() =>
-      validateConfig({ ...base, transcripts: { maxTotalBytes: 67_108_864, reasoningMaxBytes: 131_072 } }),
+      validateConfig({ ...base, transcripts: { reasoningMaxBytes: 131_072 } }),
     ).toThrow(/only meaningful/u);
     expect(() =>
-      validateConfig({ ...base, transcripts: { maxTotalBytes: 67_108_864, reasoning: true, reasoningMaxBytes: 10 } }),
+      validateConfig({ ...base, transcripts: { reasoning: true, reasoningMaxBytes: 10 } }),
     ).toThrow(/>= 1024/u);
     expect(() =>
-      validateConfig({ ...base, transcripts: { maxTotalBytes: 67_108_864, reasoning: "yes" } }),
+      validateConfig({ ...base, transcripts: { reasoning: "yes" } }),
     ).toThrow();
-    expect(() => validateConfig({ ...base, transcripts: { maxTotalBytes: 67_108_864, reasonin: true } })).toThrow();
+    expect(() => validateConfig({ ...base, transcripts: { reasonin: true } })).toThrow();
   });
 });

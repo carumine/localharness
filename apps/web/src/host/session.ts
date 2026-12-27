@@ -484,15 +484,10 @@ export class WebSession {
         }
       : catalog.active.config;
 
-    // Apply the shared transcript cap before this session creates its own
+    // Apply the fixed shared transcript cap before this session creates its own
     // file. A locked file or concurrent host may survive until the next
     // startup, but retention hygiene must never prevent a chat from opening.
-    if (initialConfig.transcripts) {
-      await Promise.all([
-        pruneTranscripts(initialConfig.transcripts.maxTotalBytes),
-        pruneRunEvents(initialConfig.transcripts.maxTotalBytes),
-      ]).catch(() => undefined);
-    }
+    await Promise.all([pruneTranscripts(), pruneRunEvents()]).catch(() => undefined);
 
     // Background processes, MCP and LSP are started once per session and shared
     // by every turn. Their lifecycle events are republished to the page as they
@@ -1525,7 +1520,6 @@ export class WebSession {
       tools: {
         ...configured.tools,
         mcpPolicy: "deny",
-        backgroundProcesses: false,
       },
     };
   }

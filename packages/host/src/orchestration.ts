@@ -27,7 +27,6 @@ export type ProfileOrchestratorOptions = Pick<
   | "transcriptReasoning"
   | "getContextSize"
   | "budget"
-  | "turnCost"
 >;
 
 /**
@@ -67,8 +66,6 @@ export function profileOrchestratorOptions(
       stopAfterRepeatedFailure: TURN_GUARDS.stopAfterRepeatedFailure,
       maxIdenticalCalls: TURN_GUARDS.maxIdenticalCalls,
     },
-    // Turn spending is a separate, profile-owned guard (compito 4, point 5).
-    turnCost: config.agent.turnCost,
   };
 }
 

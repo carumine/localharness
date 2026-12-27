@@ -50,7 +50,6 @@ async function scenario(name, options, check) {
       "      model: fake-model",
       "      maxOutputTokens: 128",
       "      reasoningEffort: none",
-      "      preserveThinking: true",
       ...(options.declaredImages === undefined
         ? []
         : [`      supportsImages: ${options.declaredImages}`]),

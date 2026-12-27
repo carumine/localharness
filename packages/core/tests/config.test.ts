@@ -89,27 +89,13 @@ describe("validateConfig", () => {
     ).toBe(4);
   });
 
-  it("leaves the cost stop disarmed unless the config arms it", () => {
-    // The default does not close a turn on spend; the warning stays on.
-    expect(validateConfig({}).agent.turnCost).toEqual({
-      warnTokens: 150_000,
-      stopTokens: 0,
+  it("loads the retired turn-cost settings and reports them", () => {
+    const config = validateConfig({
+      agent: { turnCost: { stopTokens: "old", warnTokens: "old" } },
     });
-    expect(
-      validateConfig({ agent: { turnCost: { stopTokens: 500_000 } } }).agent
-        .turnCost,
-    ).toEqual({ warnTokens: 150_000, stopTokens: 500_000 });
-    // Zero is a legal value, not an error: it is how "never" is written.
-    expect(
-      validateConfig({ agent: { turnCost: { stopTokens: 0 } } }).agent.turnCost
-        .stopTokens,
-    ).toBe(0);
-    expect(() =>
-      validateConfig({ agent: { turnCost: { stopTokens: -1 } } }),
-    ).toThrow(/stopTokens.*>= 0/);
-    expect(() =>
-      validateConfig({ agent: { turnCost: { warnTokens: 0 } } }),
-    ).toThrow(/warnTokens.*>= 1/);
+    expect(config.agent).toEqual(validateConfig({}).agent);
+    expect(config.agent).not.toHaveProperty("turnCost");
+    expect(config.retiredKeys).toEqual(["agent.turnCost"]);
   });
 
   it("loads retired depth ceilings and reports them", () => {
@@ -201,13 +187,9 @@ describe("validateConfig", () => {
     expect(() => validateConfig({ retrieval: {} })).toThrow(ConfigError);
   });
 
-  it("applies a finite transcript retention cap by default", () => {
-    expect(validateConfig(undefined).transcripts).toEqual({
-      maxTotalBytes: 268_435_456,
-    });
-    expect(validateConfig({ model: {} }).transcripts).toEqual({
-      maxTotalBytes: 268_435_456,
-    });
+  it("keeps transcript reasoning absent unless the profile opts in", () => {
+    expect(validateConfig(undefined).transcripts).toBeUndefined();
+    expect(validateConfig({ model: {} }).transcripts).toBeUndefined();
   });
 
   it("keeps MCP disabled unless the section is explicitly present", () => {
@@ -342,16 +324,12 @@ describe("validateConfig", () => {
     ).toThrow(ConfigError);
   });
 
-  it("validates an explicit transcripts section", () => {
-    expect(
-      validateConfig({ transcripts: { maxTotalBytes: 268_435_456 } }).transcripts,
-    ).toEqual({ maxTotalBytes: 268_435_456 });
+  it("retires the transcript cap but keeps empty-section typo protection", () => {
+    const old = validateConfig({ transcripts: { maxTotalBytes: 1024 } });
+    expect(old.transcripts).toBeUndefined();
+    expect(old.retiredKeys).toEqual(["transcripts.maxTotalBytes"]);
     // An empty section expresses intent the host cannot honor: fail closed.
     expect(() => validateConfig({ transcripts: {} })).toThrow(ConfigError);
-    // A cap below 1 MiB is a config accident, not a retention policy.
-    expect(() =>
-      validateConfig({ transcripts: { maxTotalBytes: 1024 } }),
-    ).toThrow(ConfigError);
     expect(() =>
       validateConfig({ transcripts: { maxTotalByte: 268_435_456 } }),
     ).toThrow(ConfigError);
@@ -425,34 +403,46 @@ describe("validateConfig", () => {
     }
   });
 
-  it("validates sampling passthrough fields and keeps them absent by default", () => {
+  it("keeps only the remaining sampling fields and their defaults", () => {
     const defaults = validateConfig({}).model;
-    expect(defaults.topK).toBeUndefined();
-    expect(defaults.repeatPenalty).toBeUndefined();
-    expect(defaults.dryMultiplier).toBeUndefined();
+    expect(defaults.temperature).toBeUndefined();
+    expect(defaults.reasoningEffort).toBeUndefined();
+    expect(defaults.chatTemplateKwargs).toBeUndefined();
 
     const model = validateConfig({
       model: {
-        topK: 64,
-        topP: 0.95,
-        repeatPenalty: 1.1,
-        repeatLastN: -1,
-        dryMultiplier: 0.8,
+        temperature: 0.2,
+        reasoningEffort: "high",
+        chatTemplateKwargs: { clear_thinking: false },
       },
     }).model;
     expect(model).toMatchObject({
-      topK: 64,
-      topP: 0.95,
-      repeatPenalty: 1.1,
-      repeatLastN: -1,
-      dryMultiplier: 0.8,
+      temperature: 0.2,
+      reasoningEffort: "high",
+      chatTemplateKwargs: { clear_thinking: false },
     });
+  });
 
-    expect(() => validateConfig({ model: { topK: 1.5 } })).toThrow(ConfigError);
-    expect(() => validateConfig({ model: { topP: 1.5 } })).toThrow(ConfigError);
-    expect(() => validateConfig({ model: { repeatLastN: -2 } })).toThrow(
-      ConfigError,
-    );
+  it("loads retired sampling values without validating or forwarding them", () => {
+    const config = validateConfig({
+      model: {
+        topK: "old",
+        topP: "old",
+        repeatPenalty: "old",
+        repeatLastN: "old",
+        dryMultiplier: "old",
+        preserveThinking: "old",
+      },
+    });
+    expect(config.model).toEqual(validateConfig({}).model);
+    expect(config.retiredKeys).toEqual([
+      "model.topK",
+      "model.topP",
+      "model.repeatPenalty",
+      "model.repeatLastN",
+      "model.dryMultiplier",
+      "model.preserveThinking",
+    ]);
   });
 
   it("accepts provider reasoning effort values and rejects malformed values", () => {
@@ -509,13 +499,11 @@ describe("validateConfig", () => {
     );
   });
 
-  it("keeps background processes opt-in", () => {
-    expect(validateConfig({}).tools).toMatchObject({
-      backgroundProcesses: false,
-    });
-    expect(
-      validateConfig({ tools: { backgroundProcesses: true } }).tools,
-    ).toMatchObject({ backgroundProcesses: true });
+  it("loads the retired background-process flag and reports it", () => {
+    const config = validateConfig({ tools: { backgroundProcesses: "old" } });
+    expect(config.tools).toEqual(validateConfig({}).tools);
+    expect(config.tools).not.toHaveProperty("backgroundProcesses");
+    expect(config.retiredKeys).toEqual(["tools.backgroundProcesses"]);
   });
 
   it("loads retired extended code intelligence settings and reports them", () => {

@@ -645,10 +645,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads again was being stopped at its 65th read despite steady progress.
   Mutations remain bounded by `maxToolDepth`, and the failure and
   identical-call breakers are unchanged.
-- Chat transcripts and RunEventV1 records now use a privacy-protective 256 MiB
-  default cap per directory at host startup. The oldest JSONL files are pruned
-  first and the newest three in each store always survive; profiles may set a
-  different cap of at least 1 MiB.
+- Chat transcripts and RunEventV1 records now use a privacy-protective fixed
+  256 MiB cap per directory at host startup. The oldest JSONL files are pruned
+  first and the newest three in each store always survive; the former
+  `transcripts.maxTotalBytes` profile setting is retired.
 - **Each app is laid out as a small program**: entry points stay at the top of
   `src/` — so `dist/main.js`, `dist/index.js`, `dist/client.js`,
   `dist/extension.js` and `dist/webview.js` keep their paths — and the rest
@@ -673,6 +673,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **Turn-cost and sampling controls are removed.** `agent.turnCost`,
+  `model.topK`, `model.topP`, `model.repeatPenalty`, `model.repeatLastN`,
+  `model.dryMultiplier` and `model.preserveThinking` are retired. Request
+  bodies keep only `temperature` when it is configured, plus `reasoningEffort`
+  and `chatTemplateKwargs`; a minimal profile sends no sampling parameters.
+  Old configurations still load and name these keys through `retiredKeys`, and
+  old transcripts containing `budget_cost` remain readable and renderable.
+- **Long-running process tools depend only on the host.**
+  `tools.backgroundProcesses` is retired: the process tools are offered when
+  the host supplies a process manager and omitted otherwise, with no profile
+  switch. `web.fetch` is retired too; fetch retention and transport limits are
+  fixed constants rather than profile settings.
 - **Memory code indexing and vector search are removed.** `codebase_search`,
   `localharness memory index`, `memory.codeIndex` and `memory.embeddings` are
   gone. The two settings are reported through `retiredKeys`; existing databases

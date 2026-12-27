@@ -69,11 +69,8 @@ async function* streamChatUnclassified(
   } else if (request.reasoningEffort !== undefined) {
     templateKwargs.reasoning_effort = request.reasoningEffort;
   }
-  if (request.preserveThinking !== undefined) {
-    templateKwargs.preserve_thinking = request.preserveThinking;
-  }
   // The profile's own template variables come last: they name what the
-  // template reads, where the two above only guess at a common convention.
+  // template reads, where the reasoning setting above only guesses at a common convention.
   Object.assign(templateKwargs, request.chatTemplateKwargs);
   const startMs = performance.now();
   // Node's fetch takes an undici dispatcher; the DOM RequestInit type does not name it.
@@ -89,13 +86,7 @@ async function* streamChatUnclassified(
       temperature: request.temperature,
       max_tokens: request.maxTokens,
       stop: request.stop,
-      top_k: request.topK,
-      top_p: request.topP,
-      repeat_penalty: request.repeatPenalty,
-      repeat_last_n: request.repeatLastN,
-      dry_multiplier: request.dryMultiplier,
       reasoning_effort: request.reasoningEffort,
-      preserve_thinking: request.preserveThinking,
       // Older ik servers only forward template kwargs, not reasoning_effort.
       // "none" is a transport setting, not a valid Qwen template effort.
       chat_template_kwargs:

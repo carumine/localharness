@@ -394,19 +394,14 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     return;
   }
   // Prune BEFORE this session's file exists, so the new chat can never be the
-  // one deleted to make room. Validated configs carry a privacy-safe default.
-  if (config.transcripts) {
-    const pruned = await Promise.all([
-      pruneTranscripts(config.transcripts.maxTotalBytes),
-      pruneRunEvents(config.transcripts.maxTotalBytes),
-    ]);
-    const deletedFiles = pruned.reduce((total, item) => total + item.deletedFiles, 0);
-    const freedBytes = pruned.reduce((total, item) => total + item.freedBytes, 0);
-    if (deletedFiles > 0) {
-      startupNotes.push(
-        `${deletedFiles} old history files removed · ${megabytes(freedBytes)} freed`,
-      );
-    }
+  // one deleted to make room. The retention cap is a fixed host constant.
+  const pruned = await Promise.all([pruneTranscripts(), pruneRunEvents()]);
+  const deletedFiles = pruned.reduce((total, item) => total + item.deletedFiles, 0);
+  const freedBytes = pruned.reduce((total, item) => total + item.freedBytes, 0);
+  if (deletedFiles > 0) {
+    startupNotes.push(
+      `${deletedFiles} old history files removed · ${megabytes(freedBytes)} freed`,
+    );
   }
   // MCP servers are session-scoped: launched before the orchestrator exists,
   // closed after the readline loop ends. One dead server degrades into a

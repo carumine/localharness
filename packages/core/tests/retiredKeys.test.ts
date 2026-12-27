@@ -37,7 +37,18 @@ function profileWithRetiredKeys() {
       maxToolDepth: { nested: true },
       maxReadOnlyDepth: [1, 2],
       maxIdenticalCalls: 7,
+      turnCost: { old: "value" },
     },
+    model: {
+      topK: "old",
+      topP: "old",
+      repeatPenalty: "old",
+      repeatLastN: "old",
+      dryMultiplier: "old",
+      preserveThinking: "old",
+    },
+    transcripts: { maxTotalBytes: "old" },
+    web: { fetch: { old: "value" } },
     browser: {
       enabled: true,
       executable: "/opt/chrome/chrome",
@@ -57,6 +68,7 @@ function profileWithRetiredKeys() {
       // Retired values are deliberately not valid current values: loading must
       // not validate or interpret them.
       browserPolicy: { old: "value" },
+      backgroundProcesses: { old: "value" },
       extendedCodeIntelligence: { old: "value" },
       delegationPolicy: { old: "value" },
     },

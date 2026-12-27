@@ -1,12 +1,13 @@
 /**
  * Retention for the shared transcripts directory. Every chat of every
  * workspace appends JSONL under ~/.localharness/transcripts; with inline base64
- * screenshots that can grow fast. Hosts apply the configured aggregate cap
- * at startup. The newest chats always survive even if they exceed that cap.
+ * screenshots that can grow fast. Hosts apply the fixed aggregate cap at
+ * startup. The newest chats always survive even if they exceed that cap.
  */
 
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES } from "@localharness/core";
 import { runsDirectory } from "./runEventSink.js";
 import { transcriptsDirectory } from "./transcriptWriter.js";
 
@@ -71,7 +72,7 @@ export async function transcriptUsage(
  * open in another process simply survives this round.
  */
 export async function pruneTranscripts(
-  maxTotalBytes: number,
+  maxTotalBytes: number = DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES,
   directory: string = transcriptsDirectory(),
 ): Promise<PruneResult> {
   const stored = await listStoredTranscripts(directory);
@@ -105,7 +106,7 @@ export async function pruneTranscripts(
 
 /** Apply the same retention rule to the independent RunEventV1 audit store. */
 export async function pruneRunEvents(
-  maxTotalBytes: number,
+  maxTotalBytes: number = DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES,
   directory: string = runsDirectory(),
 ): Promise<PruneResult> {
   return pruneTranscripts(maxTotalBytes, directory);

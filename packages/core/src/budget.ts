@@ -13,8 +13,8 @@
  * calls that can change something and one for reads, and neither measured
  * what this file exists to catch: a long turn of distinct, successful calls
  * is work, not a loop, and in recorded runs the count ended exactly such
- * turns. A turn that must be bounded whatever it does is bounded
- * by what it costs — `agent.turnCost.stopTokens`.
+ * turns. The loop guards bound repeated failure and repetition; they do not
+ * impose a spending ceiling on an otherwise productive turn.
  *
  * A call that already FAILED, sent again unchanged while the workspace has not
  * moved, is a third case and not a stop: it is refused — answered with the

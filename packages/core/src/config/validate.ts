@@ -17,7 +17,6 @@ import {
 } from "./defaults.js";
 import {
   ConfigError,
-  optionalBoolean,
   optionalLiteral,
   optionalString,
   rejectUnknownKeys,
@@ -40,7 +39,6 @@ import {
   CONTEXT_HANDOFF_KEYS,
   MODEL_KEYS,
   SELF_CORRECTION_KEYS,
-  TURN_COST_KEYS,
   buildAgent,
   buildModel,
   UnsupportedProviderError,
@@ -119,10 +117,22 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     SELF_CORRECTION_KEYS,
     "agent.selfCorrection",
   );
-  const turnCost = section(agent, "turnCost", TURN_COST_KEYS, "agent.turnCost");
   const editing = section(cleanedRoot, "editing", EDITING_KEYS);
+  const transcriptsSection = section(cleanedRoot, "transcripts", TRANSCRIPTS_KEYS);
+  const rawTranscripts = root.transcripts;
+  if (
+    rawTranscripts !== undefined &&
+    typeof rawTranscripts === "object" &&
+    rawTranscripts !== null &&
+    !Array.isArray(rawTranscripts) &&
+    Object.keys(rawTranscripts).length === 0
+  ) {
+    // An explicitly empty section is still a mistake. A section emptied by
+    // stripRetiredKeys is different: it came from an old, retired setting.
+    throw new ConfigError('"transcripts" must not be empty');
+  }
   const transcripts = buildTranscripts(
-    section(cleanedRoot, "transcripts", TRANSCRIPTS_KEYS),
+    transcriptsSection,
     cleanedRoot.transcripts !== undefined,
   );
   // Opened even when absent, so a typo inside it fails whether or not the
@@ -198,15 +208,11 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
       agent,
       contextHandoff,
       selfCorrection,
-      turnCost,
     }),
     editing: buildEditing(editing),
     tools: {
       ...policies,
       shell,
-      backgroundProcesses:
-        optionalBoolean(tools, "tools", "backgroundProcesses") ??
-        DEFAULT_CONFIG.tools.backgroundProcesses,
       commandTimeouts,
     },
     ...(mcpServers === undefined ? {} : { mcp: { servers: mcpServers } }),

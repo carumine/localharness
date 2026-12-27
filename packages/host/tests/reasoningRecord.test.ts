@@ -21,7 +21,7 @@ const stamp = { seq: 0, timestamp: "2026-11-20T12:00:00.000Z" };
 function withReasoning(extra: Partial<NonNullable<LocalHarnessConfig["transcripts"]>> = {}): LocalHarnessConfig {
   return {
     ...structuredClone(DEFAULT_CONFIG),
-    transcripts: { maxTotalBytes: 67_108_864, reasoning: true, ...extra },
+    transcripts: { reasoning: true, ...extra },
   };
 }
 

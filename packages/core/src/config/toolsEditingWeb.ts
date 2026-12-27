@@ -7,7 +7,6 @@
 
 import {
   DEFAULT_CONFIG,
-  DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES,
   DEFAULT_WEB_CONFIG,
 } from "./defaults.js";
 import { MIN_REASONING_MAX_BYTES } from "../reasoningRecord.js";
@@ -18,7 +17,6 @@ import {
   optionalLiteral,
   optionalNumber,
   rejectUnknownKeys,
-  section,
 } from "./primitives.js";
 import type {
   CommandTimeoutsConfig,
@@ -38,7 +36,6 @@ export const TOOLS_KEYS = [
   "destructiveCommands",
   "destructiveCommandPatterns",
   "shell",
-  "backgroundProcesses",
   "sshPolicy",
   "commandTimeouts",
 ] as const;
@@ -129,7 +126,7 @@ export function buildPolicies(
   tools: Record<string, unknown>,
 ): Omit<
   ToolsConfig,
-  "shell" | "backgroundProcesses" | "commandTimeouts"
+  "shell" | "commandTimeouts"
 > {
   const defaults = DEFAULT_CONFIG.tools;
   return {
@@ -208,9 +205,9 @@ export function buildEditing(editing: Record<string, unknown>): EditingConfig {
 }
 
 /**
- * The web section, validated fail-closed like every other. It only tunes
- * limits: an absent section, or an absent field, takes the default, and the
- * web tools themselves are always on.
+ * The web section, validated fail-closed like every other. It only controls
+ * private-network access: an absent section, or an absent field, takes the
+ * default. Fetch limits are fixed constants, and the web tools are always on.
  *
  * `web.search` named the search service of an earlier version. Search needs
  * no service now, so a profile that still carries the section is told to
@@ -223,70 +220,29 @@ export function buildWeb(root: Record<string, unknown>): WebConfig {
       `"web.search" was removed: web_search needs no backend, endpoint or key any more. Delete the section`,
     );
   }
-  rejectUnknownKeys(web, "web", ["fetch", "allowPrivateNetwork"]);
-  const fetchSection = section(
-    web,
-    "fetch",
-    ["maxBytes", "timeoutMs", "maxRedirects"],
-    "web.fetch",
-  );
+  rejectUnknownKeys(web, "web", ["allowPrivateNetwork"]);
   const defaults = DEFAULT_WEB_CONFIG;
   return {
-    fetch: {
-      maxBytes:
-        optionalNumber(fetchSection, "web.fetch", "maxBytes", {
-          integer: true,
-          min: 4_096,
-          max: 16_777_216,
-        }) ?? defaults.fetch.maxBytes,
-      timeoutMs:
-        optionalNumber(fetchSection, "web.fetch", "timeoutMs", {
-          integer: true,
-          min: 1_000,
-          max: 120_000,
-        }) ?? defaults.fetch.timeoutMs,
-      maxRedirects:
-        optionalNumber(fetchSection, "web.fetch", "maxRedirects", {
-          integer: true,
-          min: 0,
-          max: 5,
-        }) ?? defaults.fetch.maxRedirects,
-    },
     allowPrivateNetwork:
       optionalBoolean(web, "web", "allowPrivateNetwork") ??
       defaults.allowPrivateNetwork,
   };
 }
 
-export const TRANSCRIPTS_KEYS = ["maxTotalBytes", "reasoning", "reasoningMaxBytes"] as const;
+export const TRANSCRIPTS_KEYS = ["reasoning", "reasoningMaxBytes"] as const;
 
 /**
- * An explicit section requires a cap; an absent one uses the privacy default.
- *
  * `reasoning` is off unless the section says `true`: the reasoning is the
  * largest part of what a local model generates (more than half of its tokens
  * in the measured sessions) and it quotes what the model read, so a profile
  * opts in. The two reasoning keys appear in the validated config only when the
- * profile wrote them, so a profile without them validates as before.
+ * profile wrote them. An empty section left by retired keys has no effect.
  */
 export function buildTranscripts(
   transcripts: Record<string, unknown>,
   enabled: boolean,
 ): TranscriptsConfig | undefined {
-  const maxTotalBytes = optionalNumber(
-    transcripts,
-    "transcripts",
-    "maxTotalBytes",
-    { integer: true, min: 1_048_576 },
-  );
-  if (!enabled) {
-    return { maxTotalBytes: DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES };
-  }
-  if (maxTotalBytes === undefined) {
-    throw new ConfigError(
-      `"transcripts.maxTotalBytes" is required when the transcripts section is present`,
-    );
-  }
+  if (!enabled) return undefined;
   const reasoning = optionalBoolean(transcripts, "transcripts", "reasoning");
   const reasoningMaxBytes = optionalNumber(
     transcripts,
@@ -299,8 +255,8 @@ export function buildTranscripts(
       `"transcripts.reasoningMaxBytes" is only meaningful with "transcripts.reasoning: true"`,
     );
   }
+  if (reasoning === undefined && reasoningMaxBytes === undefined) return undefined;
   return {
-    maxTotalBytes,
     ...(reasoning === undefined ? {} : { reasoning }),
     ...(reasoningMaxBytes === undefined ? {} : { reasoningMaxBytes }),
   };

@@ -235,37 +235,6 @@ export class ToolCallPipeline {
     };
   }
 
-  /**
-   * Close a pressure-stopped batch without leaving unanswered provider calls.
-   * Cost pressure may finish readonly calls; context pressure executes none.
-   */
-  async settleUnderPressure(
-    calls: readonly ToolCall[],
-    reason: StopReason,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    if (reason !== "budget_cost") {
-      this.cancelRemaining(calls, reason);
-      return;
-    }
-    for (const call of calls) {
-      const adapter = this.toolsByName.get(call.function.name);
-      const readonly = toolIsAvailable(adapter) && adapter.spec.readonly === true;
-      if (!readonly) {
-        this.cancelRemaining([call], reason);
-        continue;
-      }
-      // The turn already ends for pressure, so a nested stop cannot replace
-      // that authoritative reason.
-      await this.handle(
-        call.id,
-        call.function.name,
-        call.function.arguments,
-        signal,
-      );
-    }
-  }
-
   /** Close provider siblings that the host will never dispatch. */
   cancelRemaining(calls: readonly ToolCall[], reason: StopReason): void {
     for (const call of calls) {

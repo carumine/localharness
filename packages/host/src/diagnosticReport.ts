@@ -259,7 +259,6 @@ export function nonSensitiveConfigSummary(
     "agent.providerRetries": config.agent.providerRetries,
     "agent.retiredKeys": config.retiredKeys?.join(", ") ?? "none",
     "editing.maxReadFileChars": config.editing.maxReadFileChars,
-    "tools.backgroundProcesses": config.tools.backgroundProcesses,
   };
 }
 
@@ -277,7 +276,6 @@ export function diagnosticCapabilities(
     ...(config.lsp ? ["lsp"] : []),
     ...(config.mcp ? ["mcp"] : []),
     "web",
-    ...(config.tools.backgroundProcesses ? ["background-processes"] : []),
   ];
 }
 

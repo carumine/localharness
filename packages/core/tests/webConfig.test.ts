@@ -1,7 +1,7 @@
 /**
- * The `web:` section only tunes limits — the web tools are always on — so its
- * validation is tested for what it REFUSES: a typo, a limit outside the sane
- * band, and the two settings an older profile may still carry.
+ * The `web:` section only controls private-network access. Fetch limits are
+ * fixed constants; an old `web.fetch` section is retired and reported instead
+ * of being validated or silently changing the transport behavior.
  */
 
 import { describe, expect, it } from "vitest";
@@ -12,20 +12,8 @@ const web = (body: Record<string, unknown>) =>
 
 describe("web section", () => {
   it("needs nothing written: an absent section takes the defaults", () => {
-    expect(validateConfig({}).web).toEqual({
-      allowPrivateNetwork: false,
-      fetch: { maxBytes: 2_097_152, timeoutMs: 15_000, maxRedirects: 3 },
-    });
+    expect(validateConfig({}).web).toEqual({ allowPrivateNetwork: false });
     expect(validateConfig({}).web).toEqual(DEFAULT_CONFIG.web);
-  });
-
-  it("defaults the limits an explicit section leaves out", () => {
-    expect(web({})).toEqual(DEFAULT_CONFIG.web);
-    expect(web({ fetch: { timeoutMs: 5_000 } })?.fetch).toEqual({
-      maxBytes: 2_097_152,
-      timeoutMs: 5_000,
-      maxRedirects: 3,
-    });
   });
 
   it("keeps private addresses blocked unless asked otherwise", () => {
@@ -33,9 +21,16 @@ describe("web section", () => {
     expect(web({ allowPrivateNetwork: true })?.allowPrivateNetwork).toBe(true);
   });
 
-  it("rejects an unknown key rather than ignoring a typo", () => {
+  it("loads old fetch limits without validating them and reports the key", () => {
+    const config = validateConfig({
+      web: { fetch: { maxBytes: 1, timeoutMs: "old", maxRedirects: 50 } },
+    });
+    expect(config.web).toEqual(DEFAULT_CONFIG.web);
+    expect(config.retiredKeys).toEqual(["web.fetch"]);
+  });
+
+  it("rejects an unknown current key rather than ignoring a typo", () => {
     expect(() => web({ allowPrivateNetworks: true })).toThrow(ConfigError);
-    expect(() => web({ fetch: { maxByte: 1_024 } })).toThrow(ConfigError);
     expect(() => validateConfig({ web: "on" })).toThrow(ConfigError);
   });
 
@@ -46,13 +41,6 @@ describe("web section", () => {
       web({ search: { backend: "searxng", endpoint: "http://127.0.0.1:8888" } }),
     ).toThrow(/"web.search" was removed: web_search needs no backend/);
     expect(() => web({ search: {} })).toThrow(ConfigError);
-  });
-
-  it("clamps the limits to a sane band instead of trusting the number", () => {
-    expect(() => web({ fetch: { maxBytes: 1 } })).toThrow(ConfigError);
-    expect(() => web({ fetch: { maxBytes: 999_999_999 } })).toThrow(ConfigError);
-    expect(() => web({ fetch: { timeoutMs: 10 } })).toThrow(ConfigError);
-    expect(() => web({ fetch: { maxRedirects: 50 } })).toThrow(ConfigError);
   });
 });
 

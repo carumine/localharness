@@ -29,22 +29,15 @@ const LOCAL = profile({
   apiBase: "http://127.0.0.1:8080/v1",
   model: "qwen",
   temperature: 0.2,
-  topK: 40,
-  repeatPenalty: 1.05,
-  repeatLastN: 256,
-  dryMultiplier: 0.8,
+  reasoningEffort: "medium",
+  chatTemplateKwargs: { clear_thinking: false },
 });
 
-/** A remote OpenAI-compatible endpoint: no /props, no llama.cpp extensions. */
+/** A remote OpenAI-compatible endpoint: no /props and no template overrides. */
 const REMOTE = profile({
   apiBase: "https://api.example.test/v1",
   model: "remote-model",
   temperature: 0.7,
-  topP: 0.95,
-  topK: undefined,
-  repeatPenalty: undefined,
-  repeatLastN: undefined,
-  dryMultiplier: undefined,
 });
 
 function json(body: unknown, status = 200): Response {
@@ -203,7 +196,7 @@ describe("local -> remote", () => {
     expect(result.metrics?.promptTokens).toBe(10);
   });
 
-  it("drops the llama.cpp sampling extensions the local profile had set", async () => {
+  it("does not carry sampling or template fields across the switch", async () => {
     const { bodies } = stubFetch({ models: { data: [] } });
     const client = new LlamaCppClient({
       apiBase: REMOTE.model.apiBase,
@@ -214,18 +207,26 @@ describe("local -> remote", () => {
 
     const body = bodies[0]!;
     expect(body.temperature).toBe(0.7);
-    expect(body.top_p).toBe(0.95);
     // Unset in this profile means absent on the wire: nothing of the previous
     // profile survives the switch, and the server's own defaults keep
     // authority over what the profile does not name.
-    for (const field of ["top_k", "repeat_penalty", "repeat_last_n", "dry_multiplier"]) {
+    for (const field of [
+      "reasoning_effort",
+      "chat_template_kwargs",
+      "top_k",
+      "top_p",
+      "repeat_penalty",
+      "repeat_last_n",
+      "dry_multiplier",
+      "preserve_thinking",
+    ]) {
       expect(body[field], field).toBeUndefined();
     }
   });
 });
 
 describe("remote -> local", () => {
-  it("sends the llama.cpp vocabulary again once the local profile is active", async () => {
+  it("sends only the local profile's remaining fields", async () => {
     const { bodies } = stubFetch({ models: { data: [] } });
 
     const client = new LlamaCppClient({
@@ -235,22 +236,29 @@ describe("remote -> local", () => {
     await createGenerateFn(client, LOCAL)([{ role: "user", content: "hi" }], []);
 
     const body = bodies[0]!;
-    expect(body.top_k).toBe(40);
-    expect(body.repeat_penalty).toBe(1.05);
-    expect(body.repeat_last_n).toBe(256);
-    expect(body.dry_multiplier).toBe(0.8);
     expect(body.temperature).toBe(0.2);
-    // ...and nothing of the remote profile leaks back the other way.
-    expect(body.top_p).toBeUndefined();
+    expect(body.reasoning_effort).toBe("medium");
+    expect(body.chat_template_kwargs).toEqual({
+      reasoning_effort: "medium",
+      clear_thinking: false,
+    });
+    // The removed llama.cpp vocabulary is absent in both directions.
+    for (const field of ["top_k", "top_p", "repeat_penalty", "repeat_last_n", "dry_multiplier", "preserve_thinking"]) {
+      expect(body[field]).toBeUndefined();
+    }
   });
 
-  it("keeps the two sampling surfaces disjoint where the profiles disagree", () => {
+  it("keeps the remaining sampling surfaces disjoint where the profiles disagree", () => {
     const local = samplingFrom(LOCAL);
     const remote = samplingFrom(REMOTE);
-    expect(local.topK).toBe(40);
-    expect(remote.topK).toBeUndefined();
-    expect(remote.topP).toBe(0.95);
-    expect(local.topP).toBeUndefined();
+    expect(local.temperature).toBe(0.2);
+    expect(remote.temperature).toBe(0.7);
+    expect(local.reasoningEffort).toBe("medium");
+    expect(remote.reasoningEffort).toBeUndefined();
+    for (const field of ["topK", "topP", "repeatPenalty", "repeatLastN", "dryMultiplier", "preserveThinking"]) {
+      expect(local).not.toHaveProperty(field);
+      expect(remote).not.toHaveProperty(field);
+    }
   });
 });
 
@@ -260,7 +268,7 @@ describe("a server that refuses a field", () => {
       models: { data: [] },
       chat: () =>
         new Response(
-          JSON.stringify({ error: { message: "Unrecognized request argument: dry_multiplier" } }),
+          JSON.stringify({ error: { message: "Unrecognized request argument: temperature" } }),
           { status: 400 },
         ),
     });
@@ -277,7 +285,7 @@ describe("a server that refuses a field", () => {
     expect(failure).toBeInstanceOf(ProviderError);
     expect((failure as ProviderError).status).toBe(400);
     expect((failure as ProviderError).code).toBe("PROVIDER_ERROR");
-    expect((failure as Error).message).toContain("dry_multiplier");
+    expect((failure as Error).message).toContain("temperature");
   });
 
   it("survives a /props that answers with something other than JSON", async () => {

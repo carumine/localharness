@@ -7,7 +7,6 @@
 import type { LoopBudgetConfig } from '../budget.js';
 import type { SelfCorrectionConfig } from '../selfCorrection.js';
 import type { ContextHandoffPolicy } from '../turn/options.js';
-import type { TurnCostLimits } from '../turn/cost.js';
 
 export interface ModelConfig {
   /**
@@ -57,17 +56,6 @@ export interface ModelConfig {
    */
   maxOutputTokens?: number;
   /**
-   * Sampling extensions forwarded verbatim to llama-server. Unset fields
-   * keep whatever the server was launched with. repeatPenalty/repeatLastN
-   * and dryMultiplier exist to counter verbatim repetition loops; DRY
-   * (~0.8) is gentler on code than a global repeat penalty.
-   */
-  topK?: number;
-  topP?: number;
-  repeatPenalty?: number;
-  repeatLastN?: number;
-  dryMultiplier?: number;
-  /**
    * Per-request reasoning setting (llama-server >= 2026-07-24, upstream 26045).
    * "none" sets enable_thinking=false for the request, so a thinking model can
    * be silenced without relaunching the server with --reasoning off. Any other
@@ -82,14 +70,12 @@ export interface ModelConfig {
    * makes the server read the whole conversation again.
    */
   reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh";
-  /** Preserve provider reasoning in the next request's assistant history. */
-  preserveThinking?: boolean;
   /**
    * Variables for the server's chat template, sent as `chat_template_kwargs`
    * with every request and nowhere else. For what a template reads under a
    * name of its own — GLM-5.x `clear_thinking`, an effort level outside
    * `reasoningEffort`'s list. A key set here wins over the one
-   * `reasoningEffort` and `preserveThinking` derive.
+   * `reasoningEffort` derives.
    *
    * A template variable is part of the rendered prompt: changing one between
    * two requests of a chat changes the prefix and the server reads the whole
@@ -316,8 +302,6 @@ export interface ToolsConfig {
   sensitiveFiles: AdmissionPolicy;
   /** Shell identity; "auto" resolves per platform (PowerShell on Windows). */
   shell: ShellChoice;
-  /** Register long-running process tools. Off by default to keep the model surface small. */
-  backgroundProcesses: boolean;
   /**
    * Whether terminal, MCP and CLI-LSP process launchers may use SSH/SCP/SFTP.
    * Default blocked: profiles must opt in explicitly.
@@ -389,23 +373,11 @@ export interface LspConfig {
   servers: Record<string, LspServerConfig>;
 }
 
-export interface WebFetchConfig {
-  /** Hard ceiling on the bytes read from one response. */
-  maxBytes: number;
-  /** Per-request budget, redirects included. */
-  timeoutMs: number;
-  /** Redirect hops followed before the fetch fails. */
-  maxRedirects: number;
-}
-
 /**
- * Limits for the web tools, not their switch: there is none. `web_search` and
- * `web_fetch` are always offered and need no approval — this is a personal
- * assistant, and looking something up when asked is what it is for. A profile
- * that leaves this section out gets the defaults.
+ * The web tools are always offered. Fetch byte, timeout and redirect limits
+ * are fixed constants; a profile can only change private-network access.
  */
 export interface WebConfig {
-  fetch: WebFetchConfig;
   /**
    * Allow requests to loopback, link-local and RFC1918 addresses. Default
    * false. Enabling it re-opens the SSRF surface deliberately, for users who
@@ -525,23 +497,9 @@ export interface AgentConfig extends LoopBudgetConfig {
   providerRetries: number;
   /** Host-driven LSP regression check after verified file mutations. */
   selfCorrection: SelfCorrectionConfig;
-  /**
-   * Cumulative prompt-token pressure for one turn. The warning is on by
-   * default; the stop is off (stopTokens: 0) because a threshold measured on
-   * one local engine is not a fact about another. Set stopTokens to a positive
-   * number — 500000 is the bench-backed value — to re-arm it. See turn/cost.ts.
-   */
-  turnCost: TurnCostLimits;
 }
 
 export interface TranscriptsConfig {
-  /**
-   * Per-directory byte cap for the shared transcript and RunEventV1 stores;
-   * the oldest files beyond it are deleted at host startup (the newest few
-   * always survive in each store).
-   * The built-in default is 256 MiB and a profile may choose another cap.
-   */
-  maxTotalBytes: number;
   /**
    * Record each generation's reasoning (`reasoning_content`) in the chat
    * transcript and the run contract. Off when absent: a profile opts in. The

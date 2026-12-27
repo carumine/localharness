@@ -46,35 +46,39 @@ const DONE: StreamEvent = {
 };
 
 describe("samplingFrom", () => {
-  it("forwards only the profile's sampling surface", () => {
+  it("forwards only temperature, reasoning effort and template kwargs", () => {
     const sampling = samplingFrom(
-      configWith({ temperature: 0.2, topK: 40, dryMultiplier: 0.8 }),
+      configWith({
+        temperature: 0.2,
+        reasoningEffort: "high",
+        chatTemplateKwargs: { clear_thinking: false },
+      }),
     );
 
     expect(sampling).toEqual({
       temperature: 0.2,
       maxTokens: 8192,
-      topK: 40,
-      topP: undefined,
-      repeatPenalty: undefined,
-      repeatLastN: undefined,
-      dryMultiplier: 0.8,
-      reasoningEffort: undefined,
+      reasoningEffort: "high",
+      chatTemplateKwargs: { clear_thinking: false },
+    });
+  });
+
+  it("uses a minimal body and omits temperature when it is not configured", () => {
+    expect(samplingFrom(configWith())).toEqual({ maxTokens: 8192 });
+    expect(samplingFrom(configWith({ temperature: 0.4 }))).toEqual({
+      temperature: 0.4,
+      maxTokens: 8192,
     });
   });
 });
 
 describe("createGenerateFn", () => {
-  it("sends every configured sampling parameter to the server", async () => {
+  it("sends only the remaining configured sampling parameters", async () => {
     const { client, requests } = fakeClient([DONE]);
     const config = configWith({
       temperature: 0.3,
-      topK: 64,
-      topP: 0.95,
-      repeatPenalty: 1.1,
-      repeatLastN: 256,
-      dryMultiplier: 0.8,
       reasoningEffort: "none",
+      chatTemplateKwargs: { clear_thinking: false },
     });
 
     await createGenerateFn(client, config)([], []);
@@ -82,13 +86,12 @@ describe("createGenerateFn", () => {
     expect(requests[0]).toMatchObject({
       temperature: 0.3,
       maxTokens: 8192,
-      topK: 64,
-      topP: 0.95,
-      repeatPenalty: 1.1,
-      repeatLastN: 256,
-      dryMultiplier: 0.8,
       reasoningEffort: "none",
+      chatTemplateKwargs: { clear_thinking: false },
     });
+    for (const field of ["topK", "topP", "repeatPenalty", "repeatLastN", "dryMultiplier", "preserveThinking"]) {
+      expect(requests[0]).not.toHaveProperty(field);
+    }
   });
 
   it("derives the output allowance from the window, not maxOutputTokens", () => {

@@ -35,16 +35,11 @@ try {
       "      model: fake-model",
       "      maxOutputTokens: 128",
       "      reasoningEffort: none",
-      "      preserveThinking: true",
       "    tools:",
       "      fileWritesPolicy: deny",
       "      terminalPolicy: deny",
       "    agent:",
       "      maxIdenticalCalls: 6",
-      "      contextEpoch:",
-      "        triggerRatio: 0.9",
-      "        minimumReclaimBytes: 4096",
-      "        minimumGeneration: 2",
       "",
     ].join("\n"),
     "utf8",
@@ -152,19 +147,9 @@ try {
   }
   if (
     manifest.provider?.request?.reasoningEffort !== "none" ||
-    manifest.provider?.request?.preserveThinking !== true
+    manifest.provider?.request?.preserveThinking !== undefined
   ) {
     throw new Error(`manifest omitted reasoning policy: ${JSON.stringify(manifest.provider)}`);
-  }
-  if (
-    manifest.context?.epochPolicy?.triggerRatio !== 0.9 ||
-    manifest.context.epochPolicy.minimumReclaimBytes !== 4096 ||
-    manifest.context.epochPolicy.minimumGeneration !== 2 ||
-    manifest.context.epochsApplied !== 0 ||
-    manifest.context.reasoningBytesRemoved !== 0 ||
-    manifest.context.reclaimedContextBytes !== 0
-  ) {
-    throw new Error(`manifest omitted context epoch policy: ${JSON.stringify(manifest.context)}`);
   }
   // Handoffs are opt-in: an unconfigured profile says so, and applied none.
   if (manifest.context.handoffPolicy !== "disabled" || manifest.context.handoffsApplied !== 0) {

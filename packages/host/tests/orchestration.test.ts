@@ -32,7 +32,6 @@ describe("profileOrchestratorOptions", () => {
         stopAfterRepeatedFailure: TURN_GUARDS.stopAfterRepeatedFailure,
         maxIdenticalCalls: TURN_GUARDS.maxIdenticalCalls,
       },
-      turnCost: base.agent.turnCost,
     });
     expect(options.getContextSize?.()).toBe(65_536);
   });
@@ -44,21 +43,6 @@ describe("profileOrchestratorOptions", () => {
 
     // The plan reminder is composed in core, not passed through these options.
     expect("tailReminder" in options).toBe(false);
-  });
-
-  // Same reason as the per-generation ceiling: if the spend thresholds stay in
-  // the config and not in the options, re-arming the stop has no effect and
-  // every host keeps running with the disarmed default.
-  it("carries the turn cost limits through, armed or not", () => {
-    const base = config();
-    expect(
-      profileOrchestratorOptions(base, () => undefined).turnCost,
-    ).toEqual({ warnTokens: 150_000, stopTokens: 0 });
-
-    base.agent.turnCost = { warnTokens: 150_000, stopTokens: 500_000 };
-    expect(
-      profileOrchestratorOptions(base, () => undefined).turnCost?.stopTokens,
-    ).toBe(500_000);
   });
 
   // The old agent numbers remain valid configuration until part 3 removes the

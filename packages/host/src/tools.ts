@@ -52,10 +52,7 @@ export interface HostToolComposition {
   supportsImages?: boolean | (() => boolean);
   /** Current server window, read when a tool executes rather than at composition. */
   getContextSize?: () => number | undefined;
-  /**
-   * Required before background processes can be offered at all: the opt-in is
-   * a configuration flag, but the lifecycle owner is the host.
-   */
+  /** Host-owned lifecycle for long-running process tools. */
   processManager?: BackgroundProcessManager;
   /**
    * Adapters no other host can build — the MCP runtime's, or tools that exist
@@ -152,7 +149,7 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
       allowSsh: config.tools.sshPolicy === "allow",
       timeouts: config.tools.commandTimeouts,
     }),
-    ...(config.tools.backgroundProcesses && input.processManager
+    ...(input.processManager
       ? createBackgroundProcessTools(workspaceRoot, shell, input.processManager, {
           allowSsh: config.tools.sshPolicy === "allow",
           maxAwaitMs: config.tools.commandTimeouts.maxMs,

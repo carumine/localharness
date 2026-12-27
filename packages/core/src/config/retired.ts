@@ -24,6 +24,16 @@ export const RETIRED_KEYS: readonly string[] = [
   "privacy.onFinding",
   "memory.codeIndex",
   "memory.embeddings",
+  "agent.turnCost",
+  "model.topK",
+  "model.topP",
+  "model.repeatPenalty",
+  "model.repeatLastN",
+  "model.dryMultiplier",
+  "model.preserveThinking",
+  "tools.backgroundProcesses",
+  "transcripts.maxTotalBytes",
+  "web.fetch",
 ];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

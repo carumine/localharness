@@ -484,12 +484,10 @@ export async function runHeadless(options: RunOptions): Promise<number> {
     // The declared window and vision capability, if any, stand.
   }
   const generate = createGenerateFn(client, config, { getContextSize: () => contextSize });
-  // A profile with tools.backgroundProcesses gets the same four tools here as
-  // in the chat surfaces. Without a manager they were silently left out of
-  // the catalogue. The processes are the run's: closeAll() below ends them with it.
-  const processManager = config.tools.backgroundProcesses
-    ? new BackgroundProcessManager()
-    : undefined;
+  // The run owns its process manager, so the same four long-running process
+  // tools are composed here as in the chat surfaces. closeAll() below ends
+  // them with the run.
+  const processManager = new BackgroundProcessManager();
   const orchestrator = new TurnOrchestrator({
     generate,
     tools: composeHostTools({
@@ -498,7 +496,7 @@ export async function runHeadless(options: RunOptions): Promise<number> {
       supportsImages: () => supportsImages,
       getContextSize: () => contextSize,
       autoCommitVerifiedMutations: true,
-      ...(processManager ? { processManager } : {}),
+      processManager,
     }),
     transcript,
     systemMessage: systemPrompt.message,
@@ -596,7 +594,6 @@ export async function runHeadless(options: RunOptions): Promise<number> {
           model: config.model.model ?? UNAVAILABLE,
           request: {
             reasoningEffort: config.model.reasoningEffort ?? UNAVAILABLE,
-            preserveThinking: config.model.preserveThinking ?? UNAVAILABLE,
           },
           runtime: await llamaRuntimeIdentity(client),
         },
@@ -681,7 +678,7 @@ export async function runHeadless(options: RunOptions): Promise<number> {
     process.removeListener("SIGTERM", onSignal);
     stopMemorySampler();
     // Nothing a headless run started may outlive it.
-    await processManager?.closeAll();
+    await processManager.closeAll();
     // Flush before validating: a validation error must not be the reason the
     // tail of the transcript never reached disk.
     await sink?.flush();

@@ -212,10 +212,11 @@ describe("LlamaCppClient live metrics", () => {
         return sseResponse([{ choices: [{ delta: { content: "OK" }, finish_reason: "stop" }] }]);
       }));
       const client = new LlamaCppClient({ apiBase: "http://127.0.0.1:8099/v1" });
-      await client.completeChat({ messages: [], reasoningEffort: effort, preserveThinking: false });
+      await client.completeChat({ messages: [], reasoningEffort: effort });
       expect(body).toMatchObject({ reasoning_effort: effort,
-        chat_template_kwargs: { preserve_thinking: false,
+        chat_template_kwargs: {
           ...(effort === "none" ? { enable_thinking: false } : { reasoning_effort: effort }) } });
+      expect(body).not.toHaveProperty("preserve_thinking");
       if (effort === "none") {
         expect(body?.chat_template_kwargs).not.toHaveProperty("reasoning_effort");
       }
@@ -345,7 +346,7 @@ describe("LlamaCppClient live metrics", () => {
     expect(requestBody).not.toHaveProperty("reasoning_effort");
   });
 
-  it("forwards Qwen reasoning options and preserves reasoning history", async () => {
+  it("forwards reasoning effort and explicit template kwargs", async () => {
     let requestBody: Record<string, unknown> | undefined;
     vi.stubGlobal(
       "fetch",
@@ -362,15 +363,18 @@ describe("LlamaCppClient live metrics", () => {
     for await (const event of client.streamChat({
       messages: [],
       reasoningEffort: "medium",
-      preserveThinking: true,
+      chatTemplateKwargs: { clear_thinking: false },
     })) {
       if (event.type === "done") finalMessage = event.turn.message;
     }
     expect(requestBody).toMatchObject({
       reasoning_effort: "medium",
-      preserve_thinking: true,
-      chat_template_kwargs: { preserve_thinking: true },
+      chat_template_kwargs: {
+        reasoning_effort: "medium",
+        clear_thinking: false,
+      },
     });
+    expect(requestBody).not.toHaveProperty("preserve_thinking");
     expect(finalMessage).toMatchObject({
       role: "assistant",
       content: "done",

@@ -58,31 +58,20 @@ export function samplingFrom(
   contextSize?: number,
 ): Pick<
   ChatRequest,
-  | "temperature"
-  | "maxTokens"
-  | "topK"
-  | "topP"
-  | "repeatPenalty"
-  | "repeatLastN"
-  | "dryMultiplier"
-  | "reasoningEffort"
-  | "preserveThinking"
-  | "chatTemplateKwargs"
+  "temperature" | "maxTokens" | "reasoningEffort" | "chatTemplateKwargs"
 > {
   const { model } = config;
   return {
-    temperature: model.temperature,
+    ...(model.temperature === undefined ? {} : { temperature: model.temperature }),
     // The server's window, not the legacy profile number, sets the output
     // allowance. An unknown window uses the shared 8,192 default.
     maxTokens: maxOutputTokensFor(contextSize),
-    topK: model.topK,
-    topP: model.topP,
-    repeatPenalty: model.repeatPenalty,
-    repeatLastN: model.repeatLastN,
-    dryMultiplier: model.dryMultiplier,
-    reasoningEffort: model.reasoningEffort,
-    preserveThinking: model.preserveThinking,
-    ...(model.chatTemplateKwargs ? { chatTemplateKwargs: model.chatTemplateKwargs } : {}),
+    ...(model.reasoningEffort === undefined
+      ? {}
+      : { reasoningEffort: model.reasoningEffort }),
+    ...(model.chatTemplateKwargs && Object.keys(model.chatTemplateKwargs).length > 0
+      ? { chatTemplateKwargs: model.chatTemplateKwargs }
+      : {}),
   };
 }
 

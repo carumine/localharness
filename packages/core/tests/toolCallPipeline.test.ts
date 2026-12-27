@@ -275,38 +275,37 @@ describe("ToolCallPipeline", () => {
     });
   });
 
-  it("settles cost pressure with readonly evidence but cancels mutations", async () => {
+  it("cancels every sibling when context pressure stops a batch", () => {
     const read = controlledAdapter({ name: "read", readonly: true });
     const write = controlledAdapter({ name: "write", readonly: false });
     const { pipeline, transcript } = pipelineFor([read.adapter, write.adapter]);
+    const calls = [
+      {
+        id: "r1",
+        type: "function" as const,
+        function: { name: "read", arguments: "{}" },
+      },
+      {
+        id: "w1",
+        type: "function" as const,
+        function: { name: "write", arguments: "{}" },
+      },
+    ];
 
-    await pipeline.settleUnderPressure(
-      [
-        {
-          id: "r1",
-          type: "function",
-          function: { name: "read", arguments: "{}" },
-        },
-        {
-          id: "w1",
-          type: "function",
-          function: { name: "write", arguments: "{}" },
-        },
-      ],
-      "budget_cost",
-    );
+    pipeline.cancelRemaining(calls, "context_exhausted");
 
-    expect(read.execute).toHaveBeenCalledOnce();
+    expect(read.execute).not.toHaveBeenCalled();
     expect(write.execute).not.toHaveBeenCalled();
     const outcomes = transcript
       .all()
       .filter((event) => event.type === "tool_call_finished")
       .map((event) => event.outcome);
     expect(outcomes).toHaveLength(2);
-    expect(outcomes[0]).toMatchObject({ status: "succeeded" });
-    expect(outcomes[1]).toMatchObject({
-      status: "cancelled",
-      error: { code: "TURN_STOPPED" },
-    });
+    for (const outcome of outcomes) {
+      expect(outcome).toMatchObject({
+        status: "cancelled",
+        error: { code: "TURN_STOPPED" },
+      });
+    }
   });
 });

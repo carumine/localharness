@@ -5,7 +5,6 @@
  */
 
 import { DEFAULT_BUDGET } from '../budget.js';
-import { DEFAULT_TURN_COST } from '../turn/cost.js';
 import { DEFAULT_TOOL_RESULT_CONTEXT_SHARE } from '../turn/resultCap.js';
 import { DEFAULT_MAX_TOOL_CALLS_PER_GENERATION } from '../turn/duplicateCalls.js';
 import { TURN_GUARDS } from '../autotune.js';
@@ -14,13 +13,16 @@ import type { LocalHarnessConfig, WebConfig } from './types.js';
 /** Default per-directory cap for locally persisted chat and run records. */
 export const DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 
-/**
- * Limits of the web tools when a profile says nothing about them: two
- * megabytes and fifteen seconds per page, three redirects, and no request to
- * a private address.
- */
+/** Fixed outbound-fetch limits: two megabytes and fifteen seconds per page,
+ * with three redirects. They are not profile settings. */
+export const DEFAULT_WEB_FETCH_LIMITS = {
+  maxBytes: 2_097_152,
+  timeoutMs: 15_000,
+  maxRedirects: 3,
+} as const;
+
+/** Web tools are always available; only private-network access is configurable. */
 export const DEFAULT_WEB_CONFIG: WebConfig = {
-  fetch: { maxBytes: 2_097_152, timeoutMs: 15_000, maxRedirects: 3 },
   allowPrivateNetwork: false,
 };
 
@@ -92,7 +94,6 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
       maxAttempts: TURN_GUARDS.selfCorrection.maxAttempts,
       maxDiagnostics: TURN_GUARDS.selfCorrection.maxDiagnostics,
     },
-    turnCost: DEFAULT_TURN_COST,
   },
   tools: {
     fileWritesPolicy: "ask",
@@ -103,7 +104,6 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
     destructiveCommands: "ask",
     destructiveCommandPatterns: [],
     shell: "auto",
-    backgroundProcesses: false,
     sshPolicy: "blocked",
     commandTimeouts: { defaultMs: 60_000, maxMs: 600_000, commands: {} },
   },
@@ -112,7 +112,6 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
     malformedToolCallRetries: TURN_GUARDS.malformedToolCallRetries,
   },
   web: DEFAULT_WEB_CONFIG,
-  transcripts: { maxTotalBytes: DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES },
   systemMessage: DEFAULT_SYSTEM_MESSAGE,
 };
 

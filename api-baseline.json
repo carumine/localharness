@@ -45,6 +45,7 @@
       "DEFAULT_TOOL_RESULT_CONTEXT_SHARE",
       "DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES",
       "DEFAULT_WEB_CONFIG",
+      "DEFAULT_WEB_FETCH_LIMITS",
       "DegenerateOutputError",
       "LEGACY_DEFAULT_PROFILE_NAME",
       "LocalHarnessError",

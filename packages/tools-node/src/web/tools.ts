@@ -27,7 +27,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { DEFAULT_WEB_CONFIG, type WebConfig } from "@localharness/core";
+import {
+  DEFAULT_WEB_CONFIG,
+  DEFAULT_WEB_FETCH_LIMITS,
+  type WebConfig,
+} from "@localharness/core";
 import type { RawExecution, ToolAdapter, Verification } from "@localharness/protocol";
 import {
   defaultSearchEngines,
@@ -133,13 +137,15 @@ function partEnd(text: string, offset: number, maxChars: number): number {
 }
 
 export interface WebFetchToolOptions {
-  limits: FetchLimits;
+  /** Test seam; production uses the fixed default limits. */
+  limits?: FetchLimits;
   allowPrivateNetwork: boolean;
   /** Injected in tests so no real DNS or socket is involved. */
   resolve?: (hostname: string) => Promise<string[]>;
 }
 
 export function webFetchTool(options: WebFetchToolOptions): ToolAdapter {
+  const limits = options.limits ?? DEFAULT_WEB_FETCH_LIMITS;
   // Insertion-ordered, so the first key is always the oldest document.
   const held = new Map<string, HeldDocument>();
 
@@ -155,7 +161,7 @@ export function webFetchTool(options: WebFetchToolOptions): ToolAdapter {
     signal: AbortSignal | undefined,
   ): Promise<HeldDocument> => {
     const { body, ...document } = await fetchDocument(url, {
-      limits: options.limits,
+      limits,
       allowPrivateNetwork: options.allowPrivateNetwork,
       ...(signal ? { signal } : {}),
       ...(options.resolve ? { resolve: options.resolve } : {}),
@@ -294,7 +300,7 @@ export function webFetchTool(options: WebFetchToolOptions): ToolAdapter {
               ]
             : []),
           ...(document.truncated
-            ? [`NOTE: body truncated at ${options.limits.maxBytes} bytes`]
+            ? [`NOTE: body truncated at ${limits.maxBytes} bytes`]
             : []),
           ...(extracted.looksClientRendered
             ? [
@@ -377,14 +383,13 @@ export function webFetchTool(options: WebFetchToolOptions): ToolAdapter {
  * cannot end up offering different network surfaces — the drift `packages/host`
  * exists to prevent, applied here at the point of construction.
  *
- * There is no switch: both tools are always built. The `web:` section only
- * tunes limits; a profile that says nothing about it gets the defaults.
+ * There is no switch: both tools are always built. Fetch limits are fixed
+ * constants; the `web:` section only controls private-network access.
  */
 export function createWebTools(web: WebConfig | undefined): ToolAdapter[] {
   const settings = web ?? DEFAULT_WEB_CONFIG;
   return [
     webFetchTool({
-      limits: settings.fetch,
       allowPrivateNetwork: settings.allowPrivateNetwork,
     }),
     webSearchTool({

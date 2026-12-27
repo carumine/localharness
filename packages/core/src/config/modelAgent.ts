@@ -35,13 +35,7 @@ export const MODEL_KEYS = [
   "contextSize",
   "temperature",
   "maxOutputTokens",
-  "topK",
-  "topP",
-  "repeatPenalty",
-  "repeatLastN",
-  "dryMultiplier",
   "reasoningEffort",
-  "preserveThinking",
   "chatTemplateKwargs",
 ] as const;
 
@@ -61,7 +55,6 @@ export const AGENT_KEYS = [
   "providerRetries",
   "contextHandoff",
   "selfCorrection",
-  "turnCost",
   "toolResultContextShare",
 ] as const;
 
@@ -71,8 +64,6 @@ export const SELF_CORRECTION_KEYS = [
   "maxAttempts",
   "maxDiagnostics",
 ] as const;
-
-export const TURN_COST_KEYS = ["warnTokens", "stopTokens"] as const;
 
 export const CONTEXT_HANDOFF_KEYS = [
   "enabled",
@@ -133,15 +124,6 @@ export function buildModel(
         integer: true,
         min: 1,
       }) ?? DEFAULT_CONFIG.model.maxOutputTokens,
-    topK: optionalNumber(model, "model", "topK", { integer: true, min: 0 }),
-    topP: optionalNumber(model, "model", "topP", { min: 0, max: 1 }),
-    repeatPenalty: optionalNumber(model, "model", "repeatPenalty", { min: 0 }),
-    // -1 keeps llama-server's "whole context" convention.
-    repeatLastN: optionalNumber(model, "model", "repeatLastN", {
-      integer: true,
-      min: -1,
-    }),
-    dryMultiplier: optionalNumber(model, "model", "dryMultiplier", { min: 0 }),
     // Rejected rather than forwarded when unknown: llama-server silently
     // ignores every value except "none", so a typo would otherwise read as
     // "reasoning disabled" while thinking stays on.
@@ -154,7 +136,6 @@ export function buildModel(
       "high",
       "xhigh",
     ] as const),
-    preserveThinking: optionalBoolean(model, "model", "preserveThinking"),
     chatTemplateKwargs: chatTemplateKwargs(model.chatTemplateKwargs),
   };
 }
@@ -199,11 +180,10 @@ export interface AgentSections {
   agent: Record<string, unknown>;
   contextHandoff: Record<string, unknown>;
   selfCorrection: Record<string, unknown>;
-  turnCost: Record<string, unknown>;
 }
 
 export function buildAgent(sections: AgentSections): AgentConfig {
-  const { agent, contextHandoff, selfCorrection, turnCost } = sections;
+  const { agent, contextHandoff, selfCorrection } = sections;
   const defaults = DEFAULT_CONFIG.agent;
   const path = "agent.selfCorrection";
   // Fresh-context handoff. Opt-in: absent or `enabled: false`
@@ -307,20 +287,6 @@ export function buildAgent(sections: AgentSections): AgentConfig {
           min: 1,
           max: 100,
         }) ?? defaults.selfCorrection.maxDiagnostics,
-    },
-    turnCost: {
-      warnTokens:
-        optionalNumber(turnCost, "agent.turnCost", "warnTokens", {
-          integer: true,
-          min: 1,
-        }) ?? defaults.turnCost.warnTokens,
-      // Zero is the documented way to say "never stop on spend", so unlike
-      // every other budget here it is a legal value, not a rejected one.
-      stopTokens:
-        optionalNumber(turnCost, "agent.turnCost", "stopTokens", {
-          integer: true,
-          min: 0,
-        }) ?? defaults.turnCost.stopTokens,
     },
   };
 }

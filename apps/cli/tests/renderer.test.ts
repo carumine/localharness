@@ -307,6 +307,19 @@ describe("renderEvent", () => {
     expect(out.lines[0]).toContain("turn stopped (cancelled) · user stop");
   });
 
+  it("still renders a legacy budget_cost stop", () => {
+    const out = sink();
+    const event: TranscriptEvent = {
+      type: "turn_stopped",
+      seq: 1,
+      timestamp: "2026-01-01T00:00:00.000Z",
+      reason: "budget_cost",
+      detail: "legacy transcript",
+    };
+    renderEvent(event, out);
+    expect(out.lines[0]).toContain("turn stopped (budget_cost) · legacy transcript");
+  });
+
   it("renders the result of a workspace undo", () => {
     const out = sink();
     renderEvent(

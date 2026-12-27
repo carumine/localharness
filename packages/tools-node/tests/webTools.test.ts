@@ -419,11 +419,8 @@ describe("createWebTools", () => {
     expect(names(createWebTools(undefined))).toEqual(["web_fetch", "web_search"]);
   });
 
-  it("applies the profile's limits when it states them", () => {
-    const [fetch] = createWebTools({
-      fetch: { maxBytes: 1_024, timeoutMs: 1_000, maxRedirects: 1 },
-      allowPrivateNetwork: true,
-    });
+  it("uses fixed fetch limits and only the private-network setting", () => {
+    const [fetch] = createWebTools({ allowPrivateNetwork: true });
     // The description is where the private-address rule shows from outside.
     expect(fetch!.spec.description).not.toMatch(/Private, loopback/);
     expect(createWebTools(undefined)[0]!.spec.description).toMatch(/Private, loopback/);

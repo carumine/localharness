@@ -9,6 +9,7 @@ import type {
   ChatMessage,
   RawExecution,
   ToolAdapter,
+  TranscriptEvent,
   Verification,
 } from "@localharness/protocol";
 import { Transcript } from "../src/transcript.js";
@@ -79,6 +80,20 @@ const sessionScript = (): ChatMessage[] => [
 ];
 
 describe("historyFromEvents", () => {
+  it("reads a legacy budget_cost transcript event", () => {
+    const events: TranscriptEvent[] = [
+      { seq: 1, timestamp: "2026-01-01T00:00:00.000Z", type: "user_message", text: "old" },
+      { seq: 2, timestamp: "2026-01-01T00:00:01.000Z", type: "assistant_text", text: "partial" },
+      { seq: 3, timestamp: "2026-01-01T00:00:02.000Z", type: "turn_stopped", reason: "budget_cost", detail: "legacy" },
+    ];
+
+    expect(historyFromEvents(events)).toEqual([
+      { role: "user", content: "old" },
+      { role: "assistant", content: "partial" },
+    ]);
+    expect(events.at(-1)).toMatchObject({ reason: "budget_cost" });
+  });
+
   it("rebuilds exactly the history a live session sent to the provider", async () => {
     const { generate, calls } = scriptedGenerate(sessionScript());
     const transcript = new Transcript();
@@ -409,5 +424,104 @@ describe("historyFromEvents", () => {
 
     expect(replayed.flatMap((message) => message.tool_calls ?? [])).toHaveLength(1);
     expect(replayed.filter((message) => message.role === "tool")).toHaveLength(1);
+  });
+
+  it("replays retired events and keeps complete tool observations", () => {
+    const transcript = new Transcript();
+    const output = "first line\nsecond line\nthird line";
+
+    transcript.append({
+      type: "tool_routing_resolved",
+      catalogToolCount: 2,
+      visibleToolCount: 1,
+      activatedGroups: [],
+    });
+    transcript.append({ type: "user_message", text: "inspect the result" });
+    transcript.append({
+      type: "tool_call_proposed",
+      request: {
+        callId: "c1",
+        name: "echo",
+        arguments: { path: "a" },
+      },
+    });
+    transcript.append({
+      type: "tool_call_finished",
+      callId: "c1",
+      outcome: {
+        status: "succeeded",
+        observations: [
+          { timestamp: "t", message: output, source: "stdout" },
+        ],
+        changedPaths: [],
+        verification: { status: "success", details: "postcondition met" },
+      },
+    });
+    transcript.append({
+      type: "observation_projected",
+      callId: "c1",
+      tool: "echo",
+      sources: ["stdout"],
+      budgetBytes: 16,
+      originalBytes: 100,
+      projectedBytes: 16,
+      reclaimedBytes: 84,
+      elidedLines: 1,
+    });
+    transcript.append({
+      type: "context_epoch",
+      epoch: 1,
+      generation: 1,
+      reason: "context_pressure",
+      reasoningCutoffMessageCount: 3,
+      reasoningMessagesRemoved: 1,
+      reasoningBytesRemoved: 10,
+      reclaimedContextBytes: 20,
+      minimumReclaimBytes: 1,
+      promptTokens: 100,
+      completionTokens: 10,
+      contextSize: 200,
+      usedTokens: 150,
+      triggerRatio: 0.9,
+    });
+    transcript.append({
+      type: "turn_continuation",
+      reason: "inspection_progress",
+      attempt: 1,
+      message: "continue the inspection",
+    });
+    transcript.append({ type: "assistant_text", text: "done" });
+
+    const replayed = historyFromEvents(transcript.all());
+
+    expect(replayed).toEqual([
+      { role: "user", content: "inspect the result" },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [
+          {
+            id: "c1",
+            type: "function",
+            function: {
+              name: "echo",
+              arguments: JSON.stringify({ path: "a" }),
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "c1",
+        content: JSON.stringify({
+          status: "succeeded",
+          output,
+          verification: "postcondition met",
+        }),
+      },
+      { role: "user", content: "continue the inspection" },
+      { role: "assistant", content: "done" },
+    ]);
+    expect(String(replayed[2]?.content)).not.toContain("elided");
   });
 });

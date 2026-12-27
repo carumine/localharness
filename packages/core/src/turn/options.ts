@@ -5,7 +5,6 @@
  * read in one place.
  */
 
-import type { TurnCostLimits } from "./cost.js";
 import type { SessionCost } from "./sessionCost.js";
 import type {
   ChatMessage,
@@ -239,13 +238,6 @@ export interface OrchestratorOptions {
    * informative than the first.
    */
   maxUnresolvedWarningRetries?: number;
-  /**
-   * Turn spending limits. Omitted, they are the ones measured over the bench:
-   * a warning at 150k cumulative prompt tokens, and a stop at 500k — above the
-   * most expensive turn ever observed to succeed. See turn/cost.ts for why the
-   * stop sits that high and what it is meant to catch.
-   */
-  turnCost?: TurnCostLimits;
   /**
    * Server context window (n_ctx) as currently known to the host, or
    * undefined when it was never probed. Read before acting on context

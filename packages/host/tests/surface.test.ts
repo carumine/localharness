@@ -54,7 +54,6 @@ describe("host surface matrix", () => {
 
   it("derives the tool catalog from the real composition", () => {
     const config = structuredClone(DEFAULT_CONFIG);
-    config.tools.backgroundProcesses = false;
     const web = describeHostSurface({ host: "web", config });
     // The measured catalog plus run_command. The web row is the one that
     // proves the surface is computed and not typed: six common filesystem

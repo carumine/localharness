@@ -1,9 +1,7 @@
 /**
  * Cumulative accounting for an entire chat session.
  *
- * TurnCost watches a single turn: how much prompt space it eats, whether it
- * has passed anything ever observed to end well. SessionCost sits one level
- * above and accumulates every generation's usage across all turns — prompt
+ * SessionCost accumulates every generation's usage across all turns — prompt
  * tokens, completion tokens, how many turns and generations happened.
  *
  * This is the only place that knows the session total. The three surfaces
@@ -59,9 +57,8 @@ export interface SessionCostSnapshot {
 /**
  * Running total of what the provider has charged the session so far.
  *
- * Only prompt tokens are tracked by TurnCost; this class adds completion
- * tokens, turn count and generation count — the numbers that matter for a
- * session-level view.
+ * Prompt and completion tokens are tracked together with turn count and
+ * generation count — the numbers that matter for a session-level view.
  */
 export class SessionCost {
   private promptTokens = 0;

@@ -33,7 +33,6 @@ import {
   TEXTUAL_TOOL_CALL_RECOVERY,
   MALFORMED_TOOL_CALL_RECOVERY,
 } from "./continuation.js";
-import { TurnCost } from "./cost.js";
 import {
   isTransientProviderError,
   messageText,
@@ -301,10 +300,6 @@ export class TurnExecution {
       // reset by completed generations (as degenerate_output is) would never run out.
       empty_answer: this.options.maxDegenerateOutputRetries ?? 1,
     });
-    // How much the turn has cost so far. A different question from how full
-    // the context is: a read-edit-reread loop keeps occupancy low precisely
-    // because it does not accumulate, while the spend runs on.
-    const cost = new TurnCost(this.options.turnCost);
     // Session-level accounting: accumulates across turns — prompt, completion,
     // turn count, generation count. The surfaces read this at turn end.
     const sessionCost = new SessionCost();
@@ -552,20 +547,13 @@ export class TurnExecution {
       // the full allowance for the next network failure.
       recovery.reset("provider_retry");
       if (result.assistantText) lastText = result.assistantText;
-      cost.add(result.metrics);
       const usage = this.usageOf(result.metrics);
       handoff.observe(usage);
-      // Two different pressures, two different reasons: a full window and
-      // runaway spending are not the same thing and must not be conflated
-      // into a single label.
       const contextDetail = this.handleContextPressure(result.metrics);
-      const costDetail = cost.exhausted();
       const pressureStop: { reason: StopReason; detail: string } | undefined =
         contextDetail !== undefined
           ? { reason: "context_exhausted", detail: contextDetail }
-          : costDetail !== undefined
-            ? { reason: "budget_cost", detail: costDetail }
-            : undefined;
+          : undefined;
 
       const toolCalls = result.toolCalls;
       if (toolCalls.length === 0) {
@@ -650,11 +638,7 @@ export class TurnExecution {
         return stopTurn("completed", `finish_reason=${result.finishReason}`);
       }
       if (pressureStop) {
-        await this.toolCalls.settleUnderPressure(
-          toolCalls,
-          pressureStop.reason,
-          signal,
-        );
+        this.toolCalls.cancelRemaining(toolCalls, pressureStop.reason);
         // A full window no longer has to end the work: with a handoff left,
         // the calls that could not run are answered as cancelled and the
         // turn goes on in a fresh context instead of stopping.

@@ -59,27 +59,15 @@ export interface ChatRequest {
   maxTokens?: number;
   stop?: string[];
   /**
-   * llama-server sampling extensions (unknown to strict OpenAI backends,
-   * accepted and merged into sampler params by llama-server). Unset fields
-   * are omitted from the request so server launch flags keep authority.
-   */
-  topK?: number;
-  topP?: number;
-  repeatPenalty?: number;
-  repeatLastN?: number;
-  dryMultiplier?: number;
-  /**
    * Forwarded both as a native setting and as chat template kwargs for older
    * ik_llama builds. "none" sets enable_thinking=false in the template;
    * other values set reasoning_effort. Unset leaves server defaults intact.
    */
   reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh";
-  /** Qwen-compatible preservation of reasoning_content in history. */
-  preserveThinking?: boolean;
   /**
    * Further variables for the server's chat template, merged last into
    * `chat_template_kwargs` and sent nowhere else: a key here wins over the
-   * one derived from `reasoningEffort` or `preserveThinking`.
+   * one derived from `reasoningEffort`.
    */
   chatTemplateKwargs?: Readonly<Record<string, string | boolean | number>>;
   /** Sampling RNG seed; equal seed + prompt + sampler settings reproduce a generation. */

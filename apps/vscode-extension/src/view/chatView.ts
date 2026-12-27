@@ -337,13 +337,8 @@ export class ChatViewProvider
 
     // Trim the shared store before this session appends its own transcript.
     // Failures are non-fatal — retention is hygiene, never a reason to refuse
-    // a chat. Validated configs carry a privacy-safe default.
-    if (config.transcripts) {
-      void Promise.all([
-        pruneTranscripts(config.transcripts.maxTotalBytes),
-        pruneRunEvents(config.transcripts.maxTotalBytes),
-      ]).catch(() => undefined);
-    }
+    // a chat. The retention cap is a fixed host constant.
+    void Promise.all([pruneTranscripts(), pruneRunEvents()]).catch(() => undefined);
 
     // Whether chats reach the disk: the profile's storage.recording (or
     // LOCALHARNESS_RECORDING), tightened by the workspace policy.
@@ -1198,32 +1193,26 @@ export class ChatViewProvider
     if (this.memory.problem) void vscode.window.showWarningMessage(`LocalHarness: ${this.memory.problem}`);
     // Web tools own no process or connection, so rebuilding is sufficient.
     this.webAdapters = createWebTools(config.web);
-    if (config.tools.backgroundProcesses) {
-      if (!this.processManager) {
-        this.processManager = new BackgroundProcessManager({
-          // Process ids are provider-global and output is presentation-only.
-          // With multiple chats there is no safe owner correlation, so never
-          // paint one chat's ticker over another chat's active tool chip.
-          onOutput: (event) => {
-            const entries = this.liveChats.entries();
-            if (entries.length === 1) entries[0]!.session.postProcessOutput(event);
-          },
-        });
-      }
-      this.processAdapters = createBackgroundProcessTools(
-        workspaceRoot,
-        resolveShell(config.tools.shell),
-        this.processManager,
-        {
-          allowSsh: config.tools.sshPolicy === "allow",
-          maxAwaitMs: config.tools.commandTimeouts.maxMs,
+    if (!this.processManager) {
+      this.processManager = new BackgroundProcessManager({
+        // Process ids are provider-global and output is presentation-only.
+        // With multiple chats there is no safe owner correlation, so never
+        // paint one chat's ticker over another chat's active tool chip.
+        onOutput: (event) => {
+          const entries = this.liveChats.entries();
+          if (entries.length === 1) entries[0]!.session.postProcessOutput(event);
         },
-      );
-    } else {
-      // Existing background chats retain their adapters and manager. Only the
-      // newly created session omits background-process tools.
-      this.processAdapters = [];
+      });
     }
+    this.processAdapters = createBackgroundProcessTools(
+      workspaceRoot,
+      resolveShell(config.tools.shell),
+      this.processManager,
+      {
+        allowSsh: config.tools.sshPolicy === "allow",
+        maxAwaitMs: config.tools.commandTimeouts.maxMs,
+      },
+    );
   }
 
   /** Provider-owned adapters survive new/open/delete chat operations. */

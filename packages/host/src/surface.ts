@@ -144,9 +144,9 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     id: "background_processes",
     meaning: "Long-lived watchers and servers, started and killed by the host.",
     byHost: {
-      vscode: { state: "conditional", note: "config opt-in; the extension owns the manager" },
-      cli: { state: "conditional", note: "config opt-in" },
-      web: { state: "conditional", note: "config opt-in; closed with the web session" },
+      vscode: { state: "yes", note: "the extension owns the manager; no profile flag" },
+      cli: { state: "yes", note: "the host owns the manager; no profile flag" },
+      web: { state: "yes", note: "the web session owns the manager; no profile flag" },
     },
     evidence: {
       vscode: { file: "apps/vscode-extension/src/view/chatView.ts", mustContain: ["BackgroundProcessManager"] },
