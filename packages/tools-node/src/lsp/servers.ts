@@ -1,7 +1,7 @@
 /**
  * Host helper for the CLI's stdio language servers: launch every configured
  * server, wrap the survivors in an extension router, and hand back one
- * LspBridge ready for the unchanged createLspTools. Mirrors
+ * LspBridge ready for automatic diagnostics. Mirrors
  * connectMcpServers: one dead server degrades into a visible failure line
  * and missing coverage for its extensions, never a broken chat.
  */
@@ -12,7 +12,7 @@ import type {
   LspBridge,
   LspOperation,
   LspOperationFailure,
-  LspOperationSuccess,
+  LspOperationResult,
   LspToolArguments,
 } from "@localharness/lsp-bridge";
 import {
@@ -73,11 +73,11 @@ class SupervisedLspBridge implements LspBridge {
     };
   }
 
-  async execute<O extends LspOperation>(
-    operation: O,
+  async execute(
+    operation: LspOperation,
     args: LspToolArguments,
     signal?: AbortSignal,
-  ): Promise<LspOperationSuccess<O> | LspOperationFailure<O>> {
+  ): Promise<LspOperationResult> {
     let bridge: LspStdioBridge;
     try {
       bridge = await this.ensureAlive();
@@ -160,10 +160,10 @@ class SupervisedLspBridge implements LspBridge {
     return this.relaunching;
   }
 
-  private failure<O extends LspOperation>(
-    operation: O,
+  private failure(
+    operation: LspOperation,
     error: unknown,
-  ): LspOperationFailure<O> {
+  ): LspOperationFailure {
     return {
       success: false,
       operation,

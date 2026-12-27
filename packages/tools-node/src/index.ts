@@ -110,7 +110,6 @@ export {
   WorkspacePolicyError,
   type WorkspacePolicy,
 } from "./config/workspacePolicy.js";
-export { createLspTools, type LspToolOptions } from "./lsp/tools.js";
 export { readErrorDiagnostics } from "@localharness/lsp-bridge";
 export {
   connectLspServers,
@@ -242,10 +241,6 @@ export {
   DEFAULT_RESTART_BACKOFF_MS,
   type ServerLifecycleEvent,
 } from "./restartGate.js";
-export {
-  renameSymbolTool,
-  type RenameSymbolToolOptions,
-} from "./lsp/renameSymbol.js";
 export { searchTextTool, type SearchTextOptions } from "./filesystem/searchText.js";
 export {
   AUTO_COMMIT_BRANCH,

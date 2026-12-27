@@ -103,8 +103,8 @@ Keep these boundaries in mind:
   not protect the workspace from exfiltration by prompt injection. For
   content or a workspace you do not trust, set `webPolicy: ask` or `deny`;
 - a `.git` directory is configuration that git executes. No tool that writes
-  files — `write_file`, `edit_file`, `delete_file`, `rename_symbol`, Undo, the
-  host's change journal — writes inside it (`.git` in any case or Windows
+  files — `write_file`, `edit_file`, `delete_file`, Undo, the host's change
+  journal — writes inside it (`.git` in any case or Windows
   spelling, or a link leading there), and LocalHarness's own git calls turn
   off the fsmonitor hook, external diff and textconv programs and do not
   discover a bare repository on their own; filters and hooks configured there

@@ -31,7 +31,6 @@ import {
   BrowserSessionManager,
   createBrowserTools,
   createDefaultTools,
-  createLspTools,
   resolveShell,
   runCommandTool,
 } from "../../packages/tools-node/dist/index.js";
@@ -41,18 +40,6 @@ import {
 const WORKSPACE = "/workspace";
 const SHELL = resolveShell("powershell");
 
-/**
- * A bridge that answers nothing: only its SHAPE is read here. `prepareRename`
- * is what makes an host expose `rename_symbol`, which is why VS Code and stdio
- * differ by one tool at equal configuration.
- */
-const bridge = (withRename) => ({
-  async execute() {
-    throw new Error("not executed by this probe");
-  },
-  ...(withRename ? { async prepareRename() { throw new Error("unused"); } } : {}),
-});
-
 const schemaBytes = (adapters) =>
   Buffer.byteLength(
     JSON.stringify(adapters.map((adapter) => toToolDefinition(adapter.spec))),
@@ -61,9 +48,6 @@ const schemaBytes = (adapters) =>
 
 const shared = createDefaultTools(WORKSPACE);
 const minimal = [...shared, runCommandTool(WORKSPACE, SHELL)];
-
-const lsp = (withRename, extended) =>
-  createLspTools(WORKSPACE, bridge(withRename), { extended });
 
 // The eleven browser tools with the default section: loopback only and no
 // secret names, so the descriptions do not depend on the machine.
@@ -89,16 +73,6 @@ const browser = createBrowserTools(
 const configurations = [
   { label: "shared catalogue (without run_command)", adapters: shared },
   { label: "minimal host", adapters: minimal },
-  { label: "with base stdio LSP", adapters: [...minimal, ...lsp(false, false)] },
-  {
-    label: "with base VS Code LSP and rename",
-    adapters: [...minimal, ...lsp(true, false)],
-  },
-  { label: "with extended stdio LSP", adapters: [...minimal, ...lsp(false, true)] },
-  {
-    label: "with extended VS Code LSP and rename",
-    adapters: [...minimal, ...lsp(true, true)],
-  },
   { label: "with browser tools", adapters: [...minimal, ...browser] },
 ];
 

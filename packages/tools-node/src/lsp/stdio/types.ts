@@ -1,11 +1,9 @@
 /**
  * Contracts for the LSP-over-stdio client. This package implements the
  * host-neutral LspBridge from @localharness/lsp-bridge by owning a real language
- * server child process (Content-Length framed JSON-RPC 2.0), which gives the
- * CLI the same eight semantic operations the VS Code extension gets from its
- * live providers. `prepareRename` is intentionally not implemented here:
- * rename stays a VS Code capability until the stdio path earns the same
- * clean-buffer guarantees.
+ * server child process (Content-Length framed JSON-RPC 2.0). It provides the
+ * diagnostics used by automatic correction; semantic navigation and rename
+ * are not part of this transport.
  */
 
 /** How to start one configured language server as a child process. */

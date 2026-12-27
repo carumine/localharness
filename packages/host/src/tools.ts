@@ -5,11 +5,11 @@
  * arrays had drifted: different order, different opt-in conditions, and a
  * change to the common surface had to be remembered three times. What is
  * genuinely host-specific stays an input — the editor's live buffers, the
- * bridge that can answer semantic questions, the process manager, the
- * adapters only that host can build — and the composition itself is here.
+ * process manager, the adapters only that host can build — and the composition
+ * itself is here.
  *
  * The order is deliberate and shared: observation first (the map is the
- * intended entry point), then semantics, then execution, then the opt-ins.
+ * intended entry point), then execution, then the opt-ins.
  * A single order is also what makes the surface matrix comparable across
  * hosts instead of being three lists in three shapes.
  */
@@ -23,7 +23,6 @@ import {
   type PrivacyConfig,
 } from "@localharness/core";
 import { createConsultTransport } from "@localharness/provider-anthropic";
-import type { LspBridge } from "@localharness/lsp-bridge";
 import type { ToolAdapter } from "@localharness/protocol";
 import { consultProfileTool, type ConsultProfileToolOptions } from "./consultProfile.js";
 import { delegateTaskTool, type DelegateToolOptions } from "./delegate.js";
@@ -38,7 +37,6 @@ import {
   createBackgroundProcessTools,
   createDefaultTools,
   createMemoryTools,
-  createLspTools,
   createWebTools,
   ensureArtifactServer,
   NOT_RECORDING_MESSAGE,
@@ -60,12 +58,6 @@ import { createArtifactHubTarget } from "./artifacts.js";
 export interface HostToolComposition {
   workspaceRoot: string;
   config: LocalHarnessConfig;
-  /**
-   * Present when the host can answer semantic questions: VS Code delegates to
-   * its installed providers, the CLI may own a stdio language server, and a
-   * host without one simply exposes no LSP tools rather than empty ones.
-   */
-  lspBridge?: LspBridge;
   /**
    * Required before background processes can be offered at all: the opt-in is
    * a configuration flag, but the lifecycle owner is the host.
@@ -183,11 +175,6 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
         ? {}
         : { search: { withholdFile: isSensitivePath } }),
     }),
-    ...(input.lspBridge
-      ? createLspTools(workspaceRoot, input.lspBridge, {
-          extended: config.tools.extendedCodeIntelligence,
-        })
-      : []),
     runCommandTool(workspaceRoot, shell, {
       allowSsh: config.tools.sshPolicy === "allow",
       timeouts: config.tools.commandTimeouts,

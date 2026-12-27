@@ -15,7 +15,6 @@
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { LspBridge } from "@localharness/lsp-bridge";
 import { CANCELLED_CODE } from "@localharness/protocol";
 import { describe, expect, it } from "vitest";
 import { writeFileTool } from "../src/editing/fileEdits.js";
@@ -24,7 +23,6 @@ import { resolveShell, runCommandTool } from "../src/execution/runCommand.js";
 import { findFilesTool } from "../src/filesystem/findFiles.js";
 import { searchTextTool } from "../src/filesystem/searchText.js";
 import { execToolProcess } from "../src/execution/process/execToolProcess.js";
-import { createLspTools } from "../src/lsp/tools.js";
 
 async function workspace(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "localharness-cancel-"));
@@ -104,36 +102,6 @@ describe("cancellation: commands", () => {
     );
     expect(raw.error?.code).toBe(CANCELLED_CODE);
     expect(raw.observations.every((o) => !o.message.includes("should-not-run"))).toBe(true);
-  });
-});
-
-describe("cancellation: language provider", () => {
-  /** A bridge that never answers: only the abort can end the wait. */
-  const hangingBridge: LspBridge = {
-    execute: () => new Promise(() => {}),
-  };
-
-  it("separates the user's Stop from an LSP timeout", async () => {
-    const root = await workspace();
-    const [definition] = createLspTools(root, hangingBridge, { timeoutMs: 30_000 });
-    const controller = new AbortController();
-    const pending = definition!.execute(
-      { file: "a.ts", line: 0, character: 13 },
-      { signal: controller.signal },
-    );
-    setTimeout(() => controller.abort(), 100);
-    const raw = await pending;
-    expect(raw.error?.code).toBe(CANCELLED_CODE);
-    // The whole point: the same abort used to be indistinguishable from the
-    // deadline, and a timeout tells the model the provider is unhealthy.
-    expect(raw.error?.code).not.toBe("LSP_TIMEOUT");
-  }, 20_000);
-
-  it("still reports a real timeout as LSP_TIMEOUT", async () => {
-    const root = await workspace();
-    const [definition] = createLspTools(root, hangingBridge, { timeoutMs: 50 });
-    const raw = await definition!.execute({ file: "a.ts", line: 0, character: 13 });
-    expect(raw.error?.code).toBe("LSP_TIMEOUT");
   });
 });
 

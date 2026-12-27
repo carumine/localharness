@@ -41,7 +41,6 @@ export const TOOLS_KEYS = [
   "destructiveCommandPatterns",
   "shell",
   "backgroundProcesses",
-  "extendedCodeIntelligence",
   "sshPolicy",
   "commandTimeouts",
 ] as const;
@@ -132,7 +131,7 @@ export function buildPolicies(
   tools: Record<string, unknown>,
 ): Omit<
   ToolsConfig,
-  "shell" | "backgroundProcesses" | "extendedCodeIntelligence" | "commandTimeouts"
+  "shell" | "backgroundProcesses" | "commandTimeouts"
 > {
   const defaults = DEFAULT_CONFIG.tools;
   return {

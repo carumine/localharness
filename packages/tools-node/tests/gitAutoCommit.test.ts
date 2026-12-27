@@ -179,7 +179,6 @@ describe("commitVerifiedMutation", () => {
 describe("autoCommitAppliesTo", () => {
   it("covers only the mutations whose paths are declared and hash-verified", () => {
     expect(autoCommitAppliesTo("edit_file")).toBe(true);
-    expect(autoCommitAppliesTo("rename_symbol")).toBe(true);
     // Shell effects cannot be attributed to paths: committing them would
     // certify content the host never inspected.
     expect(autoCommitAppliesTo("run_command")).toBe(false);

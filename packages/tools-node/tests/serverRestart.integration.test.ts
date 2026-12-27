@@ -110,7 +110,7 @@ describe("LSP supervisor", () => {
     runtime = undefined;
   });
 
-  it("transparently retries a readonly operation across a crash", async () => {
+  it("transparently retries diagnostics across a crash", async () => {
     await writeFile(join(workspace, "main.ts"), "const x = 1;\n", "utf8");
     const serverPath = await writeScriptedLspServer(workspace);
     runtime = await connectLspServers(
@@ -132,12 +132,10 @@ describe("LSP supervisor", () => {
     expect(runtime.failures).toEqual([]);
     if (!runtime.bridge) throw new Error("bridge missing");
 
-    // The server exits mid-definition on its first run; the supervisor
+    // The server exits mid-diagnostics on its first run; the supervisor
     // relaunches and retries once, so the caller sees a SUCCESS.
-    const result = await runtime.bridge.execute("get_definition", {
+    const result = await runtime.bridge.execute("get_diagnostics", {
       file: "main.ts",
-      line: 0,
-      character: 6,
     });
     expect(result.success).toBe(true);
     if (!result.success) throw new Error("unreachable");

@@ -1539,7 +1539,6 @@ export class WebSession {
         delegationPolicy: "deny",
         browserPolicy: "deny",
         backgroundProcesses: false,
-        extendedCodeIntelligence: false,
       },
     };
   }
@@ -1641,7 +1640,6 @@ export class WebSession {
       ...(this.mode === "workspace"
         ? {
             hostTools: this.mcpRuntime.adapters,
-            ...(this.lspRuntime.bridge ? { lspBridge: this.lspRuntime.bridge } : {}),
             // Project sessions retain the CLI-compatible undo seam. A private
             // artifact area need not be a Git repository, so its verified files
             // are left as ordinary persistent artifacts.

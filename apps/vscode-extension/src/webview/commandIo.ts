@@ -39,10 +39,7 @@ const VERBATIM_INPUT: Record<string, string> = {
   find_files: "pattern",
   web_fetch: "url",
   web_search: "query",
-  get_definition: "file",
-  get_references: "file",
   get_diagnostics: "file",
-  rename_symbol: "file",
 };
 
 /** The command string to display, or undefined when no detail disclosure is needed. */

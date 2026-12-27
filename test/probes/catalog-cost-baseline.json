@@ -12,26 +12,6 @@
       "bytes": 5969
     },
     {
-      "label": "with base stdio LSP",
-      "tools": 10,
-      "bytes": 8038
-    },
-    {
-      "label": "with base VS Code LSP and rename",
-      "tools": 11,
-      "bytes": 8944
-    },
-    {
-      "label": "with extended stdio LSP",
-      "tools": 15,
-      "bytes": 11712
-    },
-    {
-      "label": "with extended VS Code LSP and rename",
-      "tools": 16,
-      "bytes": 12618
-    },
-    {
       "label": "with browser tools",
       "tools": 18,
       "bytes": 13302

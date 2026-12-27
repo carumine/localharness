@@ -29,7 +29,7 @@ export interface SyntaxSymbol {
   bodyRange?: SyntaxRange;
   /**
    * Extent of the identifier alone. This is the position to feed into
-   * position-based LSP tools (get_definition, get_references).
+   * position-based analysis by callers that need declaration locations.
    */
   nameRange: SyntaxRange;
   signature: string;

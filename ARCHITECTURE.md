@@ -20,8 +20,8 @@ the model history.
 
 ## Hosts
 
-- `apps/vscode-extension`: main chat, native reviews, VS Code LSP providers,
-  profile switching that carries the conversation with it.
+- `apps/vscode-extension`: main chat, native reviews, VS Code LSP providers for
+  automatic diagnostics, profile switching that carries the conversation with it.
 - `apps/cli`: terminal session; minimal entry point, application lifecycle and
   chat controller kept separate. Slash commands change host state only.
 - `apps/web`: HTTP server bound to loopback by default — `--host` moves the
@@ -45,7 +45,7 @@ package it.
 | `protocol` | message, tool, outcome and event types | none at runtime |
 | `core` | orchestration, budget, replay | `protocol` |
 | `provider-llamacpp` | OpenAI-compatible streaming client | `protocol` |
-| `lsp-bridge` | transport-independent LSP contract | `protocol` |
+| `lsp-bridge` | transport-independent diagnostics contract | `protocol` |
 | `syntax-tree` | bounded syntactic analysis | Tree-sitter |
 | `tools-node` | filesystem, editing, execution and integrations | the boundaries above |
 | `host` | shared host composition and diagnostics | core/provider/tools |
@@ -123,7 +123,7 @@ README is its Marketplace page.
 | `src/` | extension host | `extension.ts` (activation), crash recovery run at activation, the diagnostics command |
 | `src/view/` | extension host | the sidebar view: its provider, chat navigation and the webview document |
 | `src/chat/` | extension host | the session: approvals, reviews, live chats, health, SSH tools, image capabilities |
-| `src/lsp/` | extension host | the bridge from VS Code's language providers to the LSP contract |
+| `src/lsp/` | extension host | the diagnostics-only bridge from VS Code's language providers to the LSP contract |
 | `src/remote/` | extension host | remote mode: the URL rule, the HTTP+SSE client of a `localharness-web` host and the adapter to webview messages |
 | `src/webview/` | webview | the chat UI, bundled to `dist/webview.js` and checked by `scripts/check-webview.cjs` |
 | `src/test/` | tests | the `vscode` module stub used by the unit, contract and parity suites |
@@ -194,8 +194,7 @@ not keep the "before" of the files a remote client would ask about.
 (`packages/host/src/changeJournal.ts`). The web session gives the orchestrator
 the same two hooks the editor uses, with the editor's own snapshot functions
 from `tools-node` (`capturePatchReviewSnapshots`, `finalizePatchReviewSnapshots`,
-`undoPatchReviewSnapshots`; `rename_symbol` reports its baselines through the
-raw evidence, as for the editor). `beforeExecute` captures the before-state of
+`undoPatchReviewSnapshots`). `beforeExecute` captures the before-state of
 the path `edit_file`, `write_file` or `delete_file` names; `reviewOutcome`
 records the verified after-state and returns the outcome unchanged. It never
 pauses and never fails a call: a snapshot that cannot be taken costs that
@@ -277,7 +276,7 @@ send a choice; the host keeps the policy, the hash and the final decision.
 | `execution/` | commands, tests and background processes |
 | `filesystem/` | reading, search, listing and scan confinement |
 | `git/` | repository helpers and automatic commits |
-| `lsp/` | tool adapters and internal stdio transport |
+| `lsp/` | server lifecycle and internal diagnostics-only stdio transport |
 | `mcp/` | stdio client and internal tool adapters |
 | `web/` | SSRF guard, bounded HTTP, page-to-Markdown extraction, built-in search engines and tool adapters |
 

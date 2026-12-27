@@ -1,35 +1,19 @@
 /**
- * Scripted LSP server for tests (the scripted-MCP precedent): a
- * self-contained CommonJS script speaking real Content-Length framing over
- * stdio, spawned with process.execPath so the client is exercised against
- * real pipes. argv[2] is the workspace root it builds file URIs from.
- *
- * Behavior highlights:
- *   - initialize: declares definition/references/hover/documentSymbol/
- *     workspaceSymbol; NO implementationProvider (capability-gap path) and
- *     NO diagnosticProvider (push path).
- *   - didOpen: publishes one warning diagnostic for the opened file.
- *   - definition: one in-workspace LocationLink plus one outside the root
- *     (omittedExternal path).
- *   - references on a file named "slow.ts": answers after 5 s (timeout path).
- *   - workspace/symbol with query "explode": JSON-RPC error (-32603).
- *   - after initialized: sends a workspace/configuration request to the
- *     client (server-initiated request path).
- *   - argv[3] mode "die-once": exits with code 9 on the first definition
- *     request, dropping a "die-once.flag" marker in the workspace; a
- *     relaunch that finds the marker behaves normally (supervisor tests).
+ * Scripted LSP server for diagnostics and doctor tests. It speaks real
+ * Content-Length framing over stdio and is spawned with process.execPath.
+ * It declares navigation capabilities for doctor compatibility, but only
+ * implements diagnostics. argv[2] is the workspace root; argv[3] selects
+ * normal, push, silent or die-once behavior.
  */
 
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export const SCRIPTED_LSP_SERVER_SOURCE = String.raw`"use strict";
-// Scripted LSP stdio server for LocalHarness tests. See scriptedServer.ts.
-const { pathToFileURL } = require("node:url");
 const path = require("node:path");
 const root = process.argv[2] || process.cwd();
 const mode = process.argv[3] || "normal";
-const uriOf = (p) => pathToFileURL(path.resolve(root, p)).toString();
+const pull = mode !== "push" && mode !== "silent";
 
 let buffer = Buffer.alloc(0);
 let expected = -1;
@@ -42,10 +26,17 @@ const range = (l1, c1, l2, c2) => ({
   start: { line: l1, character: c1 },
   end: { line: l2, character: c2 },
 });
+const warning = () => ({
+  message: "scripted warning",
+  severity: 2,
+  range: range(0, 0, 0, 5),
+  source: "scripted-lsp",
+  code: "W001",
+});
 
 function handle(msg) {
   const { id, method, params } = msg;
-  if (typeof method !== "string") return; // response to our own request
+  if (typeof method !== "string") return;
   if (method === "initialize") {
     send({
       jsonrpc: "2.0",
@@ -58,6 +49,7 @@ function handle(msg) {
           hoverProvider: true,
           documentSymbolProvider: true,
           workspaceSymbolProvider: true,
+          ...(pull ? { diagnosticProvider: {} } : {}),
         },
         serverInfo: { name: "scripted-lsp", version: "1.0.0" },
       },
@@ -74,25 +66,16 @@ function handle(msg) {
     return;
   }
   if (method === "textDocument/didOpen") {
-    send({
-      jsonrpc: "2.0",
-      method: "textDocument/publishDiagnostics",
-      params: {
-        uri: params.textDocument.uri,
-        diagnostics: [
-          {
-            message: "scripted warning",
-            severity: 2,
-            range: range(0, 0, 0, 5),
-            source: "scripted-lsp",
-            code: "W001",
-          },
-        ],
-      },
-    });
+    if (mode !== "silent") {
+      send({
+        jsonrpc: "2.0",
+        method: "textDocument/publishDiagnostics",
+        params: { uri: params.textDocument.uri, diagnostics: [warning()] },
+      });
+    }
     return;
   }
-  if (method === "textDocument/definition") {
+  if (method === "textDocument/diagnostic") {
     if (mode === "die-once") {
       const fs = require("node:fs");
       const flag = path.join(root, "die-once.flag");
@@ -101,91 +84,13 @@ function handle(msg) {
         process.exit(9);
       }
     }
-    send({
+    const respond = () => send({
       jsonrpc: "2.0",
       id,
-      result: [
-        {
-          targetUri: uriOf("lib/target.ts"),
-          targetRange: range(3, 0, 5, 1),
-          targetSelectionRange: range(3, 9, 3, 15),
-        },
-        { targetUri: uriOf("../outside/escape.ts"), targetRange: range(0, 0, 0, 1) },
-      ],
+      result: { kind: "full", items: [warning()] },
     });
-    return;
-  }
-  if (method === "textDocument/references") {
-    const uri = params.textDocument.uri;
-    const respond = () =>
-      send({
-        jsonrpc: "2.0",
-        id,
-        result: [
-          { uri: uriOf("main.ts"), range: range(1, 2, 1, 8) },
-          { uri: uriOf("lib/target.ts"), range: range(9, 0, 9, 6) },
-        ],
-      });
-    if (uri.endsWith("slow.ts")) setTimeout(respond, 5000);
+    if (params.textDocument.uri.endsWith("slow.ts")) setTimeout(respond, 5000);
     else respond();
-    return;
-  }
-  if (method === "textDocument/hover") {
-    send({
-      jsonrpc: "2.0",
-      id,
-      result: {
-        contents: { kind: "markdown", value: "**greet** — scripted docs" },
-        range: range(1, 2, 1, 8),
-      },
-    });
-    return;
-  }
-  if (method === "textDocument/documentSymbol") {
-    send({
-      jsonrpc: "2.0",
-      id,
-      result: [
-        {
-          name: "Greeter",
-          kind: 5,
-          range: range(0, 0, 10, 1),
-          selectionRange: range(0, 6, 0, 13),
-          children: [
-            {
-              name: "greet",
-              detail: "(name: string) => string",
-              kind: 6,
-              range: range(2, 2, 4, 3),
-              selectionRange: range(2, 2, 2, 7),
-            },
-          ],
-        },
-      ],
-    });
-    return;
-  }
-  if (method === "workspace/symbol") {
-    if (params.query === "explode") {
-      send({
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32603, message: "scripted internal error" },
-      });
-      return;
-    }
-    send({
-      jsonrpc: "2.0",
-      id,
-      result: [
-        {
-          name: "Greeter",
-          kind: 5,
-          containerName: "greeter",
-          location: { uri: uriOf("main.ts"), range: range(0, 6, 0, 13) },
-        },
-      ],
-    });
     return;
   }
   if (method === "shutdown") {

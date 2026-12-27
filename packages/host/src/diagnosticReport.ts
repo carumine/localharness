@@ -257,9 +257,9 @@ export function nonSensitiveConfigSummary(
     "agent.textLoopGuard": config.agent.textLoopGuard,
     "agent.degenerateOutputRetries": config.agent.degenerateOutputRetries,
     "agent.providerRetries": config.agent.providerRetries,
+    "agent.retiredKeys": config.retiredKeys?.join(", ") ?? "none",
     "editing.maxReadFileChars": config.editing.maxReadFileChars,
     "tools.backgroundProcesses": config.tools.backgroundProcesses,
-    "tools.extendedCodeIntelligence": config.tools.extendedCodeIntelligence,
   };
 }
 
@@ -278,9 +278,6 @@ export function diagnosticCapabilities(
     ...(config.mcp ? ["mcp"] : []),
     "web",
     ...(config.tools.backgroundProcesses ? ["background-processes"] : []),
-    ...(config.tools.extendedCodeIntelligence
-      ? ["extended-code-intelligence"]
-      : []),
   ];
 }
 

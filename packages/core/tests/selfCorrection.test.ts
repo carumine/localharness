@@ -145,8 +145,8 @@ describe("LspSelfCorrection", () => {
       config,
     );
     const result = await controller.inspect(
-      request("rename_symbol", { file: "origin.ts" }),
-      { ...mutating, name: "rename_symbol" },
+      request("write_file", { path: "origin.ts", content: "new" }),
+      { ...mutating, name: "write_file" },
       success("other.ts", "update"),
       { baselines: new Map(), candidateFiles: ["origin.ts"] },
     );

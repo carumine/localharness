@@ -13,7 +13,6 @@
  */
 
 import type { LocalHarnessConfig } from "@localharness/core";
-import type { LspBridge } from "@localharness/lsp-bridge";
 import { composeHostTools } from "./tools.js";
 
 export type HostId = "vscode" | "cli" | "web";
@@ -54,43 +53,6 @@ export const HOST_LABELS: Record<HostId, string> = {
 
 export const HOST_CAPABILITIES: readonly HostCapability[] = [
   {
-    id: "semantic_navigation",
-    meaning:
-      "Definitions, references and diagnostics from a real language provider.",
-    byHost: {
-      vscode: { state: "yes", note: "native: the editor's installed providers" },
-      cli: {
-        state: "conditional",
-        note: "stdio language servers declared in configuration",
-      },
-      web: {
-        state: "conditional",
-        note: "stdio language servers declared in configuration",
-      },
-    },
-    evidence: {
-      vscode: { file: "apps/vscode-extension/src/chat/session.ts", mustContain: ["lspBridge"] },
-      cli: { file: "apps/cli/src/app.ts", mustContain: ["connectLspServers"] },
-      web: { file: "apps/web/src/host/session.ts", mustContain: ["connectLspServers"] },
-    },
-  },
-  {
-    id: "rename_symbol",
-    meaning: "Provider-planned rename, applied as one verified transaction.",
-    byHost: {
-      vscode: { state: "yes", note: "the bridge implements prepareRename" },
-      cli: {
-        state: "conditional",
-        note: "only if the connected server supports the rename request",
-      },
-      web: {
-        state: "conditional",
-        note: "only if the connected server supports the rename request",
-      },
-    },
-    evidence: {},
-  },
-  {
     id: "review_accept_undo",
     meaning:
       "A mutation is shown before it is kept, and can be undone from the host.",
@@ -127,7 +89,7 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
       },
       cli: {
         state: "yes",
-        note: "composeHostTools wraps edit_file, write_file, delete_file and rename_symbol; /undo restores the parent state",
+        note: "composeHostTools wraps edit_file, write_file and delete_file; /undo restores the parent state",
       },
       web: {
         state: "yes",
@@ -345,8 +307,6 @@ export async function verifyTraitEvidence(
 export interface HostSurfaceInput {
   host: HostId;
   config: LocalHarnessConfig;
-  /** The bridge the host would really pass, when it has one. */
-  lspBridge?: LspBridge;
 }
 
 export interface HostSurface {
@@ -364,7 +324,6 @@ export function describeHostSurface(input: HostSurfaceInput): HostSurface {
   const tools = composeHostTools({
     workspaceRoot: "/workspace",
     config: input.config,
-    ...(input.lspBridge ? { lspBridge: input.lspBridge } : {}),
   });
   return {
     host: input.host,

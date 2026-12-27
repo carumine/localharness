@@ -68,7 +68,6 @@ const TRANSACTIONAL_TOOLS = new Set([
   "edit_file",
   "write_file",
   "delete_file",
-  "rename_symbol",
 ]);
 
 /**
@@ -600,12 +599,6 @@ export class TranscriptRenderer {
     if (request.name === "write_file") return `✎ Writing ${path || "?"}`;
     if (request.name === "edit_file") return `✎ Editing ${path || "?"}`;
     if (request.name === "delete_file") return `✎ Deleting ${path || "?"}`;
-    if (request.name === "rename_symbol") {
-      const newName = typeof request.arguments.new_name === "string"
-        ? request.arguments.new_name
-        : "?";
-      return `✎ Renaming symbol to ${newName}`;
-    }
     if (request.name === "read_file") return `◉ Reading ${path}`;
     if (request.name === "list_directory") return `◫ Listing ${path || "."}`;
     if (request.name === "run_command") return "▶ Running command";

@@ -251,7 +251,6 @@ describe("unstructured tool policy and precedence", () => {
       ["run_command", "terminal"],
       ["start_process", "terminal"],
       ["external_write", "mcp"],
-      ["rename_symbol", undefined],
       ["git_stage", undefined],
       ["git_commit", undefined],
     ] as const) {

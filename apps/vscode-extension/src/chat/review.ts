@@ -36,7 +36,6 @@ export const REVIEWED_FILE_TOOLS: ReadonlySet<string> = new Set([
   "edit_file",
   "write_file",
   "delete_file",
-  "rename_symbol",
 ]);
 
 /**
@@ -117,12 +116,9 @@ export class ReviewCoordinator {
       });
     }
 
-    // rename_symbol reports its own baselines through the private raw evidence.
-    const baselines =
-      prepared ??
-      (request.name === "rename_symbol"
-        ? raw.verificationHint?.reviewSnapshots
-        : undefined);
+    // Legacy edit snapshots, including old transcript entries, may be
+    // recovered from the private raw evidence.
+    const baselines = prepared ?? raw.verificationHint?.reviewSnapshots;
     if (!Array.isArray(baselines) || baselines.length === 0) {
       return missingSnapshots(
         outcome,

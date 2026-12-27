@@ -105,7 +105,6 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
     destructiveCommandPatterns: [],
     shell: "auto",
     backgroundProcesses: false,
-    extendedCodeIntelligence: false,
     sshPolicy: "blocked",
     commandTimeouts: { defaultMs: 60_000, maxMs: 600_000, commands: {} },
   },

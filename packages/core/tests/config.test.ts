@@ -74,9 +74,6 @@ describe("validateConfig", () => {
     expect(config.agent.stopAfterRepeatedFailure).toBe(
       DEFAULT_CONFIG.agent.stopAfterRepeatedFailure,
     );
-    // Off by default: the digest was born for Gemma's sliding window, and
-    // Gemma left the benchmark.
-    expect(config.agent.reanchorPolicy).toBe(false);
     expect(config.tools.fileWritesPolicy).toBe("ask");
     expect(config.agent.selfCorrection).toEqual(
       DEFAULT_CONFIG.agent.selfCorrection,
@@ -115,13 +112,16 @@ describe("validateConfig", () => {
     ).toThrow(/warnTokens.*>= 1/);
   });
 
-  it("tells a profile that still sets a depth ceiling to delete the line", () => {
-    for (const key of ["maxToolDepth", "maxReadOnlyDepth"]) {
-      expect(() => validateConfig({ agent: { [key]: 64 } })).toThrow(
-        new RegExp(`"agent.${key}" was removed`),
-      );
-    }
-    expect(validateConfig({}).agent).not.toHaveProperty("maxToolDepth");
+  it("loads retired depth ceilings and reports them", () => {
+    const config = validateConfig({
+      agent: { maxToolDepth: 64, maxReadOnlyDepth: 32 },
+    });
+    expect(config.retiredKeys).toEqual([
+      "agent.maxToolDepth",
+      "agent.maxReadOnlyDepth",
+    ]);
+    expect(config.agent).not.toHaveProperty("maxToolDepth");
+    expect(config.agent).not.toHaveProperty("maxReadOnlyDepth");
     expect(() => validateConfig({ agent: { maxToolDepht: 5 } })).toThrow(/unknown key/);
   });
 
@@ -369,9 +369,6 @@ describe("validateConfig", () => {
       ConfigError,
     );
     expect(() =>
-      validateConfig({ agent: { reanchorPolicy: "yes" } }),
-    ).toThrow(ConfigError);
-    expect(() =>
       validateConfig({ tools: { fileWritesPolicy: "yolo" } }),
     ).toThrow(ConfigError);
     expect(() =>
@@ -395,12 +392,6 @@ describe("validateConfig", () => {
     expect(() => validateConfig({ systemMessage: 42 })).toThrow(ConfigError);
     expect(() => validateConfig({ systemMessage: "" })).toThrow(ConfigError);
     expect(() => validateConfig({ systemMessage: "   " })).toThrow(ConfigError);
-  });
-
-  it("allows the transient policy re-anchor to be disabled for A/B tests", () => {
-    expect(
-      validateConfig({ agent: { reanchorPolicy: false } }).agent.reanchorPolicy,
-    ).toBe(false);
   });
 
   it("caps output tokens by default so a runaway generation stays bounded", () => {
@@ -521,25 +512,22 @@ describe("validateConfig", () => {
     );
   });
 
-  it("keeps advanced process and LSP tools opt-in", () => {
+  it("keeps background processes opt-in", () => {
     expect(validateConfig({}).tools).toMatchObject({
       backgroundProcesses: false,
-      extendedCodeIntelligence: false,
     });
     expect(
-      validateConfig({
-        tools: {
-          backgroundProcesses: true,
-          extendedCodeIntelligence: true,
-        },
-      }).tools,
-    ).toMatchObject({
-      backgroundProcesses: true,
-      extendedCodeIntelligence: true,
-    });
-    expect(() =>
-      validateConfig({ tools: { extendedCodeIntelligence: "yes" } }),
-    ).toThrow(ConfigError);
+      validateConfig({ tools: { backgroundProcesses: true } }).tools,
+    ).toMatchObject({ backgroundProcesses: true });
+  });
+
+  it("loads retired extended code intelligence settings and reports them", () => {
+    const raw = { tools: { extendedCodeIntelligence: "not a boolean" } };
+    const config = validateConfig(raw);
+
+    expect(config.tools).not.toHaveProperty("extendedCodeIntelligence");
+    expect(config.retiredKeys).toEqual(["tools.extendedCodeIntelligence"]);
+    expect(raw.tools.extendedCodeIntelligence).toBe("not a boolean");
   });
 
   // A recorded run: an Angular build that needs three to four minutes was killed
@@ -634,69 +622,6 @@ describe("validateConfig", () => {
     }
   });
 
-  it("keeps context epochs disabled by default and validates explicit policies", () => {
-    expect(validateConfig({}).agent.contextEpoch).toBeUndefined();
-    expect(
-      validateConfig({
-        agent: {
-          contextEpoch: {
-            triggerRatio: 0.9,
-            minimumReclaimBytes: 4096,
-            minimumGeneration: 3,
-            minimumGenerationGap: 6,
-          },
-        },
-      }).agent.contextEpoch,
-    ).toEqual({
-      triggerRatio: 0.9,
-      minimumReclaimBytes: 4096,
-      minimumGeneration: 3,
-      minimumGenerationGap: 6,
-    });
-    for (const contextEpoch of [
-      {},
-      { triggerRatio: 0 },
-      { triggerRatio: 0.8 },
-      { triggerRatio: 0.89, minimumReclaimBytes: 4096 },
-      { triggerRatio: 0.95, minimumReclaimBytes: 4096 },
-      { triggerRatio: 0.9, minimumReclaimBytes: 0 },
-      { triggerRatio: 0.9, minimumReclaimBytes: 4096, minimumGeneration: 0 },
-      { triggerRatio: 0.9, minimumReclaimBytes: 4096, minimumGenerationGap: 1.5 },
-      { triggerRatio: 0.9, minimumReclaimBytes: 4096, typo: 2 },
-      { triggerRatio: 0.9, minimumReclaimBytes: 4096, clearReasoning: false },
-      { triggerRatio: 0.9, minimumReclaimBytes: 4096, verifiedPatchReceipts: {} },
-    ]) {
-      expect(() => validateConfig({ agent: { contextEpoch } })).toThrow(
-        ConfigError,
-      );
-    }
-  });
-
-  it("keeps tool routing disabled by default and resolves an explicit allowlist", () => {
-    // Absent section: nothing resolved, the full catalog stays visible.
-    expect(validateConfig({}).agent.toolRouting).toBeUndefined();
-    // enabled:false is identical to the default (full catalog).
-    expect(
-      validateConfig({ agent: { toolRouting: { enabled: false } } }).agent
-        .toolRouting,
-    ).toBeUndefined();
-    // enabled:false ignores any include list and still resolves to the full
-    // catalog — there is no partial state.
-    expect(
-      validateConfig({
-        agent: { toolRouting: { enabled: false, include: ["read_file"] } },
-      }).agent.toolRouting,
-    ).toBeUndefined();
-    // enabled:true resolves to exactly the configured allowlist.
-    expect(
-      validateConfig({
-        agent: {
-          toolRouting: { enabled: true, include: ["read_file", "search_text"] },
-        },
-      }).agent.toolRouting,
-    ).toEqual({ include: ["read_file", "search_text"] });
-  });
-
   it("keeps SSH blocked by default and requires an explicit tools opt-in", () => {
     expect(validateConfig({}).tools.sshPolicy).toBe("blocked");
     expect(
@@ -708,214 +633,6 @@ describe("validateConfig", () => {
     expect(() => validateConfig({ tools: { allowSsh: true } })).toThrow(
       ConfigError,
     );
-  });
-
-  it("rejects malformed tool routing configurations explicitly", () => {
-    for (const toolRouting of [
-      {}, // enabled missing
-      { enabled: "yes" }, // enabled not a boolean
-      { enabled: true }, // include missing
-      { enabled: true, include: [] }, // include empty
-      { enabled: true, include: "read_file" }, // include not an array
-      { enabled: true, include: ["read_file", ""] }, // empty entry
-      { enabled: true, include: ["read_file", 42] }, // non-string entry
-      { enabled: true, include: ["read_file", "read_file"] }, // duplicate name
-      { enabled: true, include: ["read_file"], typo: 1 }, // unknown key
-      { enabled: true, include: ["read_file"], includes: ["x"] }, // unknown key
-    ]) {
-      expect(() => validateConfig({ agent: { toolRouting } })).toThrow(
-        ConfigError,
-      );
-    }
-  });
-
-  it("resolves conditional routing groups and keeps their order", () => {
-    expect(
-      validateConfig({
-        agent: {
-          toolRouting: {
-            enabled: true,
-            include: ["read_file"],
-            groups: [
-              { name: "git", include: ["git_status"], when: ["git", "commit"] },
-            ],
-          },
-        },
-      }).agent.toolRouting,
-    ).toEqual({
-      include: ["read_file"],
-      groups: [
-        { name: "git", include: ["git_status"], when: ["git", "commit"] },
-      ],
-    });
-  });
-
-  it("rejects malformed routing groups explicitly", () => {
-    const base = { enabled: true, include: ["read_file"] };
-    for (const groups of [
-      [], // present but empty: a section that can never do anything
-      "git", // not an array
-      [{ include: ["git_status"], when: ["git"] }], // name missing
-      [{ name: "", include: ["git_status"], when: ["git"] }], // empty name
-      [{ name: "git", when: ["git"] }], // include missing
-      [{ name: "git", include: [], when: ["git"] }], // include empty
-      [{ name: "git", include: ["git_status"] }], // when missing
-      [{ name: "git", include: ["git_status"], when: [] }], // never activates
-      [{ name: "git", include: ["git_status"], when: [""] }], // empty trigger
-      [{ name: "git", include: ["a", "a"], when: ["git"] }], // duplicate tool
-      [{ name: "git", include: ["a"], when: ["git", "git"] }], // duplicate word
-      [{ name: "git", include: ["a"], when: ["git"], typo: 1 }], // unknown key
-      [
-        { name: "git", include: ["a"], when: ["git"] },
-        { name: "git", include: ["b"], when: ["commit"] },
-      ], // duplicate group name
-    ]) {
-      expect(() =>
-        validateConfig({ agent: { toolRouting: { ...base, groups } } }),
-      ).toThrow(ConfigError);
-    }
-  });
-
-  it("keeps the observation projection disabled by default", () => {
-    expect(validateConfig({}).agent.observationProjection).toBeUndefined();
-    expect(
-      validateConfig({ agent: { observationProjection: { enabled: false } } })
-        .agent.observationProjection,
-    ).toBeUndefined();
-    expect(
-      validateConfig({
-        agent: {
-          observationProjection: {
-            enabled: true,
-            tools: { read_file: 8192, run_command: 4096 },
-          },
-        },
-      }).agent.observationProjection,
-    ).toEqual({ budgetsByTool: { read_file: 8192, run_command: 4096 } });
-  });
-
-  it("rejects malformed observation projection configurations", () => {
-    for (const observationProjection of [
-      {}, // enabled missing
-      { enabled: true }, // tools missing
-      { enabled: true, tools: {} }, // no budget at all
-      { enabled: true, tools: [] }, // array instead of a map
-      { enabled: true, tools: { read_file: "8192" } }, // not a number
-      { enabled: true, tools: { read_file: 8192.5 } }, // not an integer
-      { enabled: true, tools: { read_file: 0 } }, // below the floor
-      { enabled: true, tools: { read_file: 511 } }, // below the floor
-      { enabled: true, tools: { read_file: 8192 }, typo: 1 }, // unknown key
-    ]) {
-      expect(() =>
-        validateConfig({ agent: { observationProjection } }),
-      ).toThrow(ConfigError);
-    }
-  });
-
-  it("keeps the progress checkpoint disarmed unless the profile arms it", () => {
-    expect(validateConfig({}).agent.progressNudge).toBeUndefined();
-    expect(
-      validateConfig({ agent: { progressNudge: { afterReadOnlyCalls: 40 } } })
-        .agent.progressNudge,
-    ).toEqual({ afterReadOnlyCalls: 40, maxNudges: 1 });
-    expect(
-      validateConfig({
-        agent: { progressNudge: { afterReadOnlyCalls: 40, maxNudges: 2 } },
-      }).agent.progressNudge,
-    ).toEqual({ afterReadOnlyCalls: 40, maxNudges: 2 });
-  });
-
-  it("rejects a progress checkpoint that could never fire or is malformed", () => {
-    for (const progressNudge of [
-      {}, // armed with no threshold
-      { maxNudges: 2 }, // likewise
-      { afterReadOnlyCalls: 0 },
-      { afterReadOnlyCalls: 1.5 },
-      { afterReadOnlyCalls: "40" },
-      { afterReadOnlyCalls: 40, maxNudges: 0 },
-      { afterReadOnlyCalls: 40, maxNudges: 4 },
-      { afterReadOnlyCalls: 40, typo: 1 }, // unknown key
-    ]) {
-      expect(() => validateConfig({ agent: { progressNudge } })).toThrow(
-        ConfigError,
-      );
-    }
-  });
-
-  it("keeps the stagnation ceilings disabled by default", () => {
-    expect(validateConfig({}).agent.stagnation).toBeUndefined();
-    expect(
-      validateConfig({ agent: { stagnation: { maxFailedCalls: 20 } } }).agent
-        .stagnation,
-    ).toEqual({ maxFailedCalls: 20 });
-    expect(
-      validateConfig({
-        agent: { stagnation: { maxFailedCalls: 20, maxSterileGenerations: 4 } },
-      }).agent.stagnation,
-    ).toEqual({ maxFailedCalls: 20, maxSterileGenerations: 4 });
-  });
-
-  it("keeps the failure debt ceiling opt-in and independent", () => {
-    // Absent by default, like every other ceiling in this section: it is a
-    // candidate under measurement, not a shipped behavior.
-    expect(validateConfig({}).agent.stagnation).toBeUndefined();
-    expect(
-      validateConfig({
-        agent: { stagnation: { maxFailedCallsSinceMutation: 5 } },
-      }).agent.stagnation,
-    ).toEqual({ maxFailedCallsSinceMutation: 5 });
-    // Both ceilings may be armed at once; neither is derived from the other.
-    expect(
-      validateConfig({
-        agent: {
-          stagnation: { maxFailedCalls: 20, maxFailedCallsSinceMutation: 5 },
-        },
-      }).agent.stagnation,
-    ).toEqual({ maxFailedCalls: 20, maxFailedCallsSinceMutation: 5 });
-    expect(
-      validateConfig({
-        agent: {
-          stagnation: {
-            maxFailedCalls: 20,
-            maxFailedCallsSinceMutation: 5,
-            maxSterileGenerations: 4,
-          },
-        },
-      }).agent.stagnation,
-    ).toEqual({
-      maxFailedCalls: 20,
-      maxFailedCallsSinceMutation: 5,
-      maxSterileGenerations: 4,
-    });
-  });
-
-  it("rejects a failure debt ceiling that is not a positive integer", () => {
-    for (const value of [0, -1, 1.5, "5", true, null, Number.NaN]) {
-      expect(() =>
-        validateConfig({
-          agent: { stagnation: { maxFailedCallsSinceMutation: value } },
-        }),
-      ).toThrow(ConfigError);
-    }
-  });
-
-  it("rejects a stagnation section that arms nothing or arms zero", () => {
-    for (const stagnation of [
-      {}, // present but empty: reads as protection that is not there
-      { maxFailedCalls: 0 }, // omit to disable; zero can only be a mistake
-      { maxSterileGenerations: 0 },
-      { maxFailedCalls: 1.5 },
-      { maxFailedCalls: "20" },
-      { maxFailedCalls: 20, typo: 1 }, // unknown key
-      { maxFailedCallsSinceMutation: 0 },
-      { maxFailedCallsSinceMutation: 2.5 },
-      { maxFailedCallsSinceMutation: "5" },
-      { maxFailedCallsSinceMutation: 5, maxFailedCallsSinceMutations: 5 },
-    ]) {
-      expect(() => validateConfig({ agent: { stagnation } })).toThrow(
-        ConfigError,
-      );
-    }
   });
 
   it("accepts terminal settings and keeps their defaults otherwise", () => {

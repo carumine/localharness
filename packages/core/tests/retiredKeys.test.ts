@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import {
+  ConfigError,
+  RETIRED_KEYS,
+  stripRetiredKeys,
+  validateConfig,
+} from "../src/config.js";
+
+function profileWithRetiredKeys() {
+  return {
+    agent: {
+      contextEpoch: "old",
+      toolRouting: ["old"],
+      observationProjection: { nested: true },
+      stagnation: null,
+      progressNudge: 42,
+      reanchorPolicy: "old",
+      maxToolDepth: { nested: true },
+      maxReadOnlyDepth: [1, 2],
+      maxIdenticalCalls: 7,
+    },
+    tools: {
+      // A retired value is deliberately not a boolean: loading must not
+      // validate or interpret it.
+      extendedCodeIntelligence: { old: "value" },
+    },
+  };
+}
+
+describe("retired configuration keys", () => {
+  it("loads every retired key without validating its value", () => {
+    const config = validateConfig(profileWithRetiredKeys());
+
+    expect(config.retiredKeys).toEqual(RETIRED_KEYS);
+    expect(config).toEqual({
+      ...validateConfig({ agent: { maxIdenticalCalls: 7 } }),
+      retiredKeys: [...RETIRED_KEYS],
+    });
+  });
+
+  it("still rejects unknown keys beside retired keys", () => {
+    const profile = profileWithRetiredKeys();
+
+    expect(() =>
+      validateConfig({
+        ...profile,
+        agent: { ...profile.agent, nonEsiste: 1 },
+      }),
+    ).toThrow(ConfigError);
+  });
+
+  it("does not mutate the input and preserves untouched references", () => {
+    const retained = { value: 1 };
+    const raw = {
+      agent: {
+        contextEpoch: "old",
+        maxIdenticalCalls: 4,
+        retained,
+      },
+    };
+    const before = structuredClone(raw);
+
+    const result = stripRetiredKeys(raw);
+
+    expect(raw).toEqual(before);
+    expect(result.retiredKeys).toEqual(["agent.contextEpoch"]);
+    expect(result.config).not.toBe(raw);
+    const cleaned = result.config as typeof raw;
+    expect(cleaned.agent).not.toBe(raw.agent);
+    expect(cleaned.agent.retained).toBe(retained);
+  });
+
+  it("strips nested leaves at any depth without inspecting their values", () => {
+    const retained = { value: 1 };
+    const raw = {
+      tools: {
+        nested: { x: { not: "validated" } },
+        keep: retained,
+      },
+      memory: { deep: { y: ["not", "validated"] } },
+      web: { fetch: "not a fetch section", allowPrivateNetwork: true },
+    };
+    const before = structuredClone(raw);
+
+    const result = stripRetiredKeys(raw, [
+      "tools.nested.x",
+      "memory.deep.y",
+      "web.fetch",
+      "tools.nested.x",
+    ]);
+
+    expect(raw).toEqual(before);
+    expect(result.retiredKeys).toEqual([
+      "tools.nested.x",
+      "memory.deep.y",
+      "web.fetch",
+    ]);
+    expect(result.config).toEqual({
+      tools: { nested: {}, keep: retained },
+      memory: { deep: {} },
+      web: { allowPrivateNetwork: true },
+    });
+    const cleaned = result.config as typeof raw;
+    expect(cleaned.tools.keep).toBe(retained);
+  });
+
+  it("strips a whole section from a profile without validating it", () => {
+    const retained = { value: 1 };
+    const raw = {
+      browser: { invalid: "not a browser configuration" },
+      agent: { retained },
+    };
+    const before = structuredClone(raw);
+
+    const result = stripRetiredKeys(raw, ["browser", "browser"]);
+
+    expect(raw).toEqual(before);
+    expect(result.retiredKeys).toEqual(["browser"]);
+    expect(result.config).toEqual({ agent: { retained } });
+    const cleaned = result.config as typeof raw;
+    expect(cleaned.agent.retained).toBe(retained);
+  });
+
+  it("strips a root section beside profiles without validating it", () => {
+    const raw = {
+      profiles: {
+        default: { agent: { maxIdenticalCalls: 4 } },
+      },
+      mirror: { invalid: "not a mirror configuration" },
+    };
+    const before = structuredClone(raw);
+
+    const result = stripRetiredKeys(raw, ["mirror", "mirror"]);
+
+    expect(raw).toEqual(before);
+    expect(result.retiredKeys).toEqual(["mirror"]);
+    expect(result.config).toEqual({
+      profiles: { default: { agent: { maxIdenticalCalls: 4 } } },
+    });
+  });
+
+  it("does not add retiredKeys to the default config", () => {
+    expect(validateConfig(undefined)).not.toHaveProperty("retiredKeys");
+  });
+});

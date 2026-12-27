@@ -503,8 +503,8 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   });
   if (verbose) startupNotes.push(...mcpRuntime.summaries.map((line) => `MCP: ${line}`));
 
-  // Stdio language servers give the CLI the same eight LSP tools the
-  // extension gets from VS Code providers, over the same LspBridge contract.
+  // Stdio language servers provide the diagnostics used by automatic
+  // self-correction; they add no language-server tools to the catalogue.
   const lspRuntime = await connectLspServers(config.lsp, workspaceRoot, {
     allowSsh: config.tools.sshPolicy === "allow",
     onServerEvent: lifecycleBanner("lsp"),
@@ -753,7 +753,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       // MCP adapters are the CLI's alone: it is the host that runs the
       // servers, so nothing shared can build them.
       hostTools: mcpRuntime.adapters,
-      ...(lspRuntime.bridge ? { lspBridge: lspRuntime.bridge } : {}),
       // The CLI has no Accept/Undo review: one host commit per verified
       // mutation on localharness/auto is the safe state behind `/undo`.
       autoCommitVerifiedMutations: true,

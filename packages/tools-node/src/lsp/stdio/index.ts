@@ -1,8 +1,6 @@
 /**
- * Internal LSP-over-stdio implementation of the LspBridge
- * contract from @localharness/lsp-bridge. Gives non-VS-Code hosts (the CLI)
- * the same eight semantic operations; the ToolAdapter layer on top is the
- * unchanged createLspTools from @localharness/tools-node.
+ * Internal LSP-over-stdio implementation of the diagnostics-only LspBridge
+ * contract from @localharness/lsp-bridge.
  */
 
 export {

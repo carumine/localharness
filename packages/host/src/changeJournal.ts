@@ -57,7 +57,6 @@ export const JOURNALED_FILE_TOOLS: ReadonlySet<string> = new Set([
   "edit_file",
   "write_file",
   "delete_file",
-  "rename_symbol",
 ]);
 
 /** The tools that name one file in `path` and may create or remove it. */
@@ -398,7 +397,8 @@ export class ChangeJournal {
       if (ready.error || !ready.snapshots?.length) return `no before-state was captured: ${ready.error ?? "no path"}`;
       return { kind: "patch", snapshots: await finalizePatchReviewSnapshots(ready.snapshots) };
     }
-    // rename_symbol reports its own baselines through the private raw evidence.
+    // Legacy edit tools, including old transcripts, report their own baselines
+    // through private raw evidence.
     const baselines = raw.verificationHint?.reviewSnapshots;
     if (!Array.isArray(baselines) || baselines.length === 0) return "the tool reported no before-state";
     return { kind: "edit", snapshots: await finalizeEditSnapshots(baselines as EditSnapshotBefore[]) };

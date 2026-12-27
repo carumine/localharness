@@ -158,6 +158,9 @@ export class LspStdioClient {
             general: { positionEncodings: ["utf-16"] },
             textDocument: {
               synchronization: { didSave: false },
+              // Keep the complete capability negotiation: --lsp-doctor
+              // reports these server capabilities even though the bridge
+              // only executes diagnostics.
               definition: {},
               references: {},
               implementation: {},

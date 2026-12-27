@@ -30,7 +30,7 @@ afterAll(async () => {
 describe("probeLspServers", () => {
   it("reports a working server: found, started, capabilities, shutdown", async () => {
     const lsp: LspConfig = {
-      servers: { scripted: { command: process.execPath, args: [serverPath, workspace], extensions: [".ts"] } },
+      servers: { scripted: { command: process.execPath, args: [serverPath, workspace, "push"], extensions: [".ts"] } },
     };
     const [result] = await probeLspServers(lsp, workspace, { timeoutMs: 10_000 });
     expect(result).toMatchObject({

@@ -56,9 +56,9 @@ describe("host surface matrix", () => {
     const config = structuredClone(DEFAULT_CONFIG);
     config.tools.backgroundProcesses = false;
     const web = describeHostSurface({ host: "web", config });
-    // The measured catalog plus run_command, and no LSP tool without a bridge:
-    // the web row is the one that proves the surface is computed and not typed.
-    // Six common filesystem tools, one shell tool and two web tools.
+    // The measured catalog plus run_command. The web row is the one that
+    // proves the surface is computed and not typed: six common filesystem
+    // tools, one shell tool and two web tools.
     expect(web.toolNames).toHaveLength(9);
     expect(web.toolNames).toEqual(
       expect.arrayContaining(["web_fetch", "web_search"]),
@@ -69,6 +69,22 @@ describe("host surface matrix", () => {
     );
     expect(web.toolNames).not.toContain("apply_patch");
     expect(web.toolNames).not.toContain("get_project_map");
-    expect(web.toolNames.some((name) => name.startsWith("get_definition"))).toBe(false);
+  });
+
+  it("does not add catalog tools when language servers are configured", () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    const withoutServers = describeHostSurface({ host: "cli", config });
+    config.lsp = {
+      servers: {
+        typescript: {
+          command: "typescript-language-server",
+          args: ["--stdio"],
+          extensions: [".ts"],
+        },
+      },
+    };
+    const withServers = describeHostSurface({ host: "cli", config });
+
+    expect(withServers.toolNames).toEqual(withoutServers.toolNames);
   });
 });

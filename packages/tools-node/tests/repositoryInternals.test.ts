@@ -12,7 +12,6 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MockLspBridge } from "@localharness/lsp-bridge/testing";
 import { policyFromConfig } from "@localharness/core";
 import { TreeSitterAnalyzer } from "@localharness/syntax-tree";
 import { afterEach, describe, expect, it } from "vitest";
@@ -27,7 +26,6 @@ import { readState } from "../src/editing/patch/plan.js";
 import { commitPlan } from "../src/editing/transaction.js";
 import { runGit } from "../src/git/runGit.js";
 import { readFileTool } from "../src/filesystem/readFile.js";
-import { renameSymbolTool } from "../src/lsp/renameSymbol.js";
 
 const GIT_TIMEOUT_MS = 30_000;
 const workspaces = new Set<string>();
@@ -169,33 +167,6 @@ describe("file tools refuse repository internals", () => {
       ),
     ).rejects.toMatchObject({ code: "INVALID_PATH" });
     expect(await readState(absolute)).toEqual(before);
-  }, GIT_TIMEOUT_MS);
-
-  it("rename_symbol refuses a provider plan that edits a file inside .git", async () => {
-    const root = await repository();
-    await writeFile(join(root, "a.ts"), "const a = 1;\n", "utf8");
-    const config = await readFile(join(root, ".git", "config"), "utf8");
-    const edit = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, newText: "X" };
-    const bridge = new MockLspBridge(undefined, async () => ({
-      success: true,
-      operation: "rename_symbol",
-      data: {
-        totalEdits: 2,
-        files: [
-          { file: "a.ts", beforeSha256: sha256("const a = 1;\n"), documentVersion: 1, edits: [edit] },
-          { file: ".git/config", beforeSha256: sha256(config), documentVersion: 1, edits: [edit] },
-        ],
-      },
-    }));
-    const result = await renameSymbolTool(root, bridge).execute({
-      file: "a.ts",
-      line: 0,
-      character: 6,
-      new_name: "b",
-    });
-    expect(result.error?.code).toBe("INVALID_PATH");
-    expect(await readFile(join(root, ".git", "config"), "utf8")).toBe(config);
-    expect(await readFile(join(root, "a.ts"), "utf8")).toBe("const a = 1;\n");
   }, GIT_TIMEOUT_MS);
 
   it("Undo does not write inside .git, and leaves the whole set untouched", async () => {

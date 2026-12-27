@@ -846,7 +846,7 @@ link drops and redraws the chat from the host's snapshot. Limits:
   message waits behind it or, if it cannot be sent, goes back to the message
   box with the reason.
 - **Changes on the host, with diff and Undo.** Each tool call that changed
-  files (`edit_file`, `write_file`, `delete_file`, `rename_symbol`) gets a card
+  files (`edit_file`, `write_file`, `delete_file`) gets a card
   "Applied on <host>" with its files. **View diff** opens VS Code's diff editor
   on read-only copies of the before and after, fetched from the host. There is
   no Accept: the change is already written there. **Undo** on the newest change
@@ -1752,7 +1752,6 @@ A profile accepts the sections below.
 | `sshPolicy` | `blocked` | `blocked` · `allow` |
 | `shell` | `auto` | `auto` (PowerShell on Windows) · `powershell` · `cmd` · `sh` · `bash` |
 | `backgroundProcesses` | false | register the long-running process tools |
-| `extendedCodeIntelligence` | false | the full LSP tool suite instead of the core navigation and editing tools |
 | `commandTimeouts` | 60 s default, 600 s max | `defaultMs`, `maxMs`, `commands` (per-command overrides) |
 
 **`agent`**
@@ -1764,15 +1763,11 @@ A profile accepts the sections below.
 | `maxToolCallsPerGeneration` | 16 | Calls admitted from one generation |
 | `toolResultContextShare` | 0.2 | Share of the window one tool result may take (max 0.5) |
 | `textLoopGuard`, `degenerateOutputRetries`, `providerRetries` | true, 1, 1 | Guards against loops, degenerate output and dropped streams |
-| `reanchorPolicy` | false | Repeat the policy reminder for models with an aggressive sliding window |
 | `contextHandoff` | off | `enabled`, `triggerRatio` (0.8; 0.25 to <0.95), `style` (`handoff` · `compact`), `keepRecentRatio`, `restoreRatio`: a fresh context with a note whenever the window fills, with no limit on how many |
-| `contextEpoch` | off | Provider-only reasoning-history epochs: `triggerRatio` (0.9 to <0.95), `minimumReclaimBytes`, `minimumGeneration`, `minimumGenerationGap`; the transcript is never rewritten |
 | `selfCorrection` | on | `enabled`, `settleMs` (500), `maxAttempts` (2, max 10), `maxDiagnostics` (20, max 100): LSP check after each change |
 | `turnCost` | warn 150,000 | `warnTokens`, `stopTokens` (0 = no stop) |
-| `toolRouting` | off | `enabled`, `include`, `groups`: narrows the tool schema the provider sees; the host keeps the full catalogue |
-| `observationProjection` | off | `enabled`, `tools`: per-tool byte budgets for the first rendering of heavy results; the transcript keeps them whole |
-| `stagnation` | off | `maxFailedCalls`, `maxFailedCallsSinceMutation`, `maxSterileGenerations`: stop ceilings, no default |
-| `progressNudge` | off | `afterReadOnlyCalls`, `maxNudges` (max 3): a reminder to deliver after many read-only calls |
+
+When present, the nine retired settings listed in `CHANGELOG.md` are ignored with a startup warning and can be deleted.
 
 **Other sections**
 
@@ -1785,7 +1780,7 @@ A profile accepts the sections below.
 | `memory` | `enabled`, `path`, `maxIndexChars`, `codeIndex`, `embeddings.{apiBase,model,apiKeyEnv,timeoutMs}` | absent = off · 4000 · false · 15 s |
 | `history` | `enabled`, `share`, `endpoint`, `tokenEnv`/`tokenFile`, `category`, `inject`, `injectCount`, `injectMaxChars`, `cloud`, `timeoutMs`, `writeOnClose`, `writeOnCompact` | absent = off · false · — · — · — · false · 5 · 1500 · from the endpoint · 4 s (writes 20 s) · true · true |
 | `mcp.servers.<name>` | `command`, `args`, `env`, `shell`, `timeoutMs` | — |
-| `lsp.servers.<name>` | the same plus `extensions`; check them with `localharness --lsp-doctor` | — |
+| `lsp.servers.<name>` | the same plus `extensions`; used only for automatic diagnostics, with `localharness --lsp-doctor` for checks; configuring it adds no catalog tools | — |
 | `transcription` | `apiBase`, `language`, `timeoutMs`, `maxSeconds` | absent = no microphone · 60 s · 120 s |
 | `speech` | `apiBase`, `voice`, `timeoutMs`, `maxChars`, `autoplay` | absent = device voices · 20 s · 1500 · `voice` |
 | `images` | `apiBase`, `timeoutMs` | absent = no image mode · 180 s |

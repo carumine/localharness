@@ -352,7 +352,7 @@ export class ChatSession {
       // this exact copy while canonical chat state keeps the attachment.
       prepareProviderMessages: (messages) =>
         this.supportsImages ? messages : withoutImageInputs(messages),
-      tools: this.buildTools(config, lspBridge, extraTools),
+      tools: this.buildTools(config, extraTools),
       transcript,
       systemMessage: this.prompt.systemMessage ?? config.systemMessage,
       ...(this.prompt.systemPromptSourceBytes
@@ -369,11 +369,8 @@ export class ChatSession {
             },
           }
         : {}),
-      // The projection must be the SAME one the live loop used, or the rebuilt
-      // tool messages would differ from the bytes the provider already has
-      // cached and the resumed chat would pay a full re-prefill.
       initialHistory: resume
-        ? historyFromEvents(resume.events, config.agent.observationProjection)
+        ? historyFromEvents(resume.events)
         : undefined,
       initialPlan: resume ? latestPlanFromEvents(resume.events) : undefined,
       ...profileOrchestratorOptions(config, () => this.contextSize),
@@ -1078,16 +1075,14 @@ export class ChatSession {
    */
   private buildTools(
     config: LocalHarnessConfig,
-    lspBridge: VsCodeLspBridge,
     extraTools: readonly ToolAdapter[],
   ): ToolAdapter[] {
     const compose = (sshPolicy: "allow" | "blocked"): ToolAdapter[] =>
       composeHostTools({
         workspaceRoot: this.workspaceRoot,
         config: { ...config, tools: { ...config.tools, sshPolicy } },
-        lspBridge,
-        // The editor is the only host that can read an unsaved buffer, and both
-        // Tree-sitter and the bridge must analyze the same text.
+        // The editor is the only host that can read an unsaved buffer; the
+        // diagnostics bridge remains available to self-correction separately.
         hostTools: extraTools,
         ...(this.prompt.memory ? { memory: this.prompt.memory } : {}),
         recording: () => this.writer.recording,

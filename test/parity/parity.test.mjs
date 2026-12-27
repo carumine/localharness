@@ -172,7 +172,7 @@ const PROSE_PLACEHOLDER = "<host prose>";
  * write. A read-only admission says the same thing in both, and is left alone
  * so that a divergence there would still be caught.
  */
-const MUTATING_TOOLS = new Set(["rename_symbol", "write_file", "edit_file", "delete_file"]);
+const MUTATING_TOOLS = new Set(["write_file", "edit_file", "delete_file"]);
 
 /** Which tool each call proposed, so prose can be scoped to the ones that write. */
 function toolsByCall(events) {

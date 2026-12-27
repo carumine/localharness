@@ -102,7 +102,6 @@ policies decide which are registered and which ask first.
 | Files | `read_file`, `write_file`, `edit_file`, `delete_file`, `find_files`, `search_text` | Paths confined to the real workspace; output bounded; `read_file` answers with changed lines after a context handoff; multi-file edits are transactional and recoverable after a kill |
 | Terminal | `run_command` | One launch point for every process (`check-process-seam`); per-command timeouts from the profile; a timeout or Stop kills the whole process group (POSIX) or tree (Windows); output kept head and tail; ANSI colour stripped; sensitive-file readers caught by name |
 | Background processes | `start_process`, `read_process_output`, `await_process_output`, `stop_process` | Registered only with `tools.backgroundProcesses: true` |
-| Code intelligence | `rename_symbol` and the LSP suite | See [Code intelligence](#code-intelligence) |
 | Web | `web_search`, `web_fetch` | Always registered; `tools.webPolicy` decides; DuckDuckGo then Brave Search, the result names the engine; `web_fetch` returns Markdown in parts |
 | Memory | `memory_save`, `memory_search`, `memory_forget`, `codebase_search` | With `memory:`; `codebase_search` with `memory.codeIndex: true` |
 | Other hosts | `consult_expert`, `delegate_task` | See [Consultation and delegation](#consultation-and-delegation) |
@@ -388,9 +387,29 @@ over HTTPS.
 
 ## Code intelligence
 
+Code intelligence is automatic diagnostics, not a set of model tools. After a
+verified file edit, the host reads errors from the changed file and can ask for
+a bounded correction; the language-server operations are not added to the
+catalogue.
+
 - **LSP bridge**: VS Code uses the editor's providers; the CLI and the web host
-  connect stdio language servers declared in `lsp.servers`
-  (`localharness --lsp-doctor` checks each one).
+  connect stdio language servers declared in `lsp.servers` for the same
+  automatic diagnostics. `localharness --lsp-doctor` still checks each server.
+- **Server configuration**: each entry under `lsp.servers.<name>` keeps its
+  `command`, optional `args`, `env`, `shell`, `timeoutMs` and `extensions`.
+  For example:
+
+  ```yaml
+  lsp:
+    servers:
+      typescript:
+        command: typescript-language-server
+        args: ["--stdio"]
+        extensions: [".ts", ".tsx", ".js", ".jsx"]
+  ```
+
+  Configuring a server does not add catalog tools. A missing server is reported
+  without preventing the rest of the session from starting.
 - **Self-correction** (`agent.selfCorrection`): an LSP check after each change,
   with bounded attempts.
 - **Blocking warnings**: a relative import that resolves to nothing must be

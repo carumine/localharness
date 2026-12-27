@@ -97,15 +97,15 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new ConfigError("config root must be an object");
   }
-  const stripped = stripRetiredKeys(raw as Record<string, unknown>);
-  const root = stripped.profile;
-  const retiredKeys = stripped.retiredKeys;
-  rejectUnknownKeys(root, "config", ROOT_KEYS);
+  const root = raw as Record<string, unknown>;
+  const { config: strippedRoot, retiredKeys } = stripRetiredKeys(root);
+  const cleanedRoot = strippedRoot as Record<string, unknown>;
+  rejectUnknownKeys(cleanedRoot, "config", ROOT_KEYS);
 
   // Sections are opened (and typo-checked) in document order, so a file with
   // several mistakes always reports the same one first.
-  const model = section(root, "model", MODEL_KEYS);
-  const agent = agentSection(root);
+  const model = section(cleanedRoot, "model", MODEL_KEYS);
+  const agent = agentSection(cleanedRoot);
   const contextHandoff = section(
     agent,
     "contextHandoff",
@@ -119,75 +119,75 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     "agent.selfCorrection",
   );
   const turnCost = section(agent, "turnCost", TURN_COST_KEYS, "agent.turnCost");
-  const editing = section(root, "editing", EDITING_KEYS);
+  const editing = section(cleanedRoot, "editing", EDITING_KEYS);
   const transcripts = buildTranscripts(
-    section(root, "transcripts", TRANSCRIPTS_KEYS),
-    root.transcripts !== undefined,
+    section(cleanedRoot, "transcripts", TRANSCRIPTS_KEYS),
+    cleanedRoot.transcripts !== undefined,
   );
   // Opened even when absent, so a typo inside it fails whether or not the
   // profile means to offer a microphone.
   const transcription = buildTranscription(
-    section(root, "transcription", TRANSCRIPTION_KEYS),
-    root.transcription !== undefined,
+    section(cleanedRoot, "transcription", TRANSCRIPTION_KEYS),
+    cleanedRoot.transcription !== undefined,
   );
   // Opened even when absent, for the same reason and with the same effect: a
   // typo inside `speech:` fails whether or not the profile means to offer a
   // voice, and an empty section fails rather than silently muting the surface.
   const speech = buildSpeech(
-    section(root, "speech", SPEECH_KEYS),
-    root.speech !== undefined,
+    section(cleanedRoot, "speech", SPEECH_KEYS),
+    cleanedRoot.speech !== undefined,
   );
   // Opened even when absent, like the two above: a typo inside `images:` fails
   // whether or not the profile means to offer an image mode, and an empty
   // section fails rather than silently taking the mode away.
   const images = buildImages(
-    section(root, "images", IMAGES_KEYS),
-    root.images !== undefined,
+    section(cleanedRoot, "images", IMAGES_KEYS),
+    cleanedRoot.images !== undefined,
   );
   // Opened even when absent, like the services above.
   const memory = buildMemory(
-    section(root, "memory", MEMORY_KEYS),
-    root.memory !== undefined,
+    section(cleanedRoot, "memory", MEMORY_KEYS),
+    cleanedRoot.memory !== undefined,
   );
   // Opened even when absent, like the services above.
   const history = buildHistory(
-    section(root, "history", HISTORY_KEYS),
-    root.history !== undefined,
+    section(cleanedRoot, "history", HISTORY_KEYS),
+    cleanedRoot.history !== undefined,
   );
   // Opened even when absent, like the services above.
   const consult = buildConsult(
-    section(root, "consult", CONSULT_KEYS),
-    root.consult !== undefined,
+    section(cleanedRoot, "consult", CONSULT_KEYS),
+    cleanedRoot.consult !== undefined,
   );
   // Opened even when absent: absence is `internal`, and the consultant is
   // checked against it before the profile can load.
   const privacy = buildPrivacy(
-    section(root, "privacy", PRIVACY_KEYS),
-    root.privacy !== undefined,
+    section(cleanedRoot, "privacy", PRIVACY_KEYS),
+    cleanedRoot.privacy !== undefined,
   );
   checkConsultPrivacy(consult, privacyOf({ ...(privacy ? { privacy } : {}) }));
   const delegate = buildDelegate(
-    section(root, "delegate", DELEGATE_KEYS),
-    root.delegate !== undefined,
+    section(cleanedRoot, "delegate", DELEGATE_KEYS),
+    cleanedRoot.delegate !== undefined,
   );
   // Opened even when absent, for the same reason: a typo inside `artifacts:`
   // fails whether or not the profile means to publish pages.
   const artifacts = buildArtifacts(
-    section(root, "artifacts", ARTIFACTS_KEYS),
-    root.artifacts !== undefined,
+    section(cleanedRoot, "artifacts", ARTIFACTS_KEYS),
+    cleanedRoot.artifacts !== undefined,
   );
   // Opened even when absent, like artifacts: a typo inside `browser:` fails
   // whether or not the profile means to drive a browser.
   const browser = buildBrowser(
-    section(root, "browser", BROWSER_KEYS),
-    root.browser !== undefined,
+    section(cleanedRoot, "browser", BROWSER_KEYS),
+    cleanedRoot.browser !== undefined,
   );
   // Opened even when absent, like the services above.
   const storage = buildStorage(
-    section(root, "storage", STORAGE_KEYS),
-    root.storage !== undefined,
+    section(cleanedRoot, "storage", STORAGE_KEYS),
+    cleanedRoot.storage !== undefined,
   );
-  const tools = toolsSection(root);
+  const tools = toolsSection(cleanedRoot);
   const policies = buildPolicies(tools);
   checkClientWebPolicy(policies.webPolicy, privacyOf({ ...(privacy ? { privacy } : {}) }));
   const commandTimeouts = buildCommandTimeouts(
@@ -195,13 +195,13 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
   );
   // Both sections are opened even when absent, so a misspelled key or a
   // scalar in their place fails whether or not servers are configured.
-  const mcpSection = section(root, "mcp", ["servers"]);
+  const mcpSection = section(cleanedRoot, "mcp", ["servers"]);
   const mcpServers =
-    root.mcp === undefined ? undefined : validateMcpServers(mcpSection);
-  const lspSection = section(root, "lsp", ["servers"]);
+    cleanedRoot.mcp === undefined ? undefined : validateMcpServers(mcpSection);
+  const lspSection = section(cleanedRoot, "lsp", ["servers"]);
   const lspServers =
-    root.lsp === undefined ? undefined : validateLspServers(lspSection);
-  const web = buildWeb(root);
+    cleanedRoot.lsp === undefined ? undefined : validateLspServers(lspSection);
+  const web = buildWeb(cleanedRoot);
   const shell =
     optionalLiteral(tools, "tools", "shell", SHELL_CHOICES) ??
     DEFAULT_CONFIG.tools.shell;
@@ -209,7 +209,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     optionalString(model, "model", "apiBase") ?? DEFAULT_CONFIG.model.apiBase;
 
   return {
-    ...(retiredKeys.length > 0 ? { retiredKeys } : {}),
     model: buildModel(model, modelApiBase),
     agent: buildAgent({
       agent,
@@ -224,9 +223,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
       backgroundProcesses:
         optionalBoolean(tools, "tools", "backgroundProcesses") ??
         DEFAULT_CONFIG.tools.backgroundProcesses,
-      extendedCodeIntelligence:
-        optionalBoolean(tools, "tools", "extendedCodeIntelligence") ??
-        DEFAULT_CONFIG.tools.extendedCodeIntelligence,
       commandTimeouts,
     },
     ...(mcpServers === undefined ? {} : { mcp: { servers: mcpServers } }),
@@ -244,9 +240,10 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     ...(artifacts === undefined ? {} : { artifacts }),
     ...(browser === undefined ? {} : { browser }),
     systemMessage:
-      optionalString(root, "config", "systemMessage") ??
+      optionalString(cleanedRoot, "config", "systemMessage") ??
       DEFAULT_CONFIG.systemMessage,
     ...(storage === undefined ? {} : { storage }),
+    ...(retiredKeys.length > 0 ? { retiredKeys } : {}),
   };
 }
 
@@ -291,14 +288,16 @@ export function resolveProfile(
     throw new ConfigError("config root must be an object");
   }
   const root = raw as Record<string, unknown>;
-  rejectUnknownKeys(root, "config", ["defaultProfile", "profiles", ...HOST_SETTINGS_KEYS]);
+  const { config: strippedRoot, retiredKeys: rootRetiredKeys } = stripRetiredKeys(root);
+  const cleanedRoot = strippedRoot as Record<string, unknown>;
+  rejectUnknownKeys(cleanedRoot, "config", ["defaultProfile", "profiles", ...HOST_SETTINGS_KEYS]);
   // The machine settings are validated with every resolution, like the
   // inactive profiles: a typo in `mirror:` fails whichever profile is asked for.
-  const hostSettings = validateHostSettings(root);
+  const hostSettings = validateHostSettings(cleanedRoot);
   const withHost = <T extends ResolvedProfile>(resolved: T): T =>
     hostSettings === undefined ? resolved : { ...resolved, hostSettings };
 
-  const profiles = root.profiles;
+  const profiles = cleanedRoot.profiles;
   if (
     typeof profiles !== "object" ||
     profiles === null ||
@@ -324,6 +323,14 @@ export function resolveProfile(
       throw new ConfigError(`profile "${name}": ${reason}`);
     }
   }
+  if (rootRetiredKeys.length > 0) {
+    for (const [name, config] of validated) {
+      validated.set(name, {
+        ...config,
+        retiredKeys: [...new Set([...rootRetiredKeys, ...(config.retiredKeys ?? [])])],
+      });
+    }
+  }
 
   // Rules across profiles: a client profile delegates only to workers on its
   // own endpoint, and `privacy.clientRoots` declared anywhere hold for all.
@@ -345,7 +352,7 @@ export function resolveProfile(
 
   // Validate defaultProfile even when an explicit override wins, so a
   // malformed document never passes just because of how it was invoked.
-  const defaultProfile = optionalString(root, "config", "defaultProfile");
+  const defaultProfile = optionalString(cleanedRoot, "config", "defaultProfile");
   const selected = profileName ?? defaultProfile ?? DEFAULT_PROFILE_NAME;
   const config = validated.get(selected);
   if (config !== undefined) return withHost({ name: selected, config });

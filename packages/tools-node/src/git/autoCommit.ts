@@ -445,8 +445,8 @@ async function attemptCommit(
 
 /**
  * Tools whose verified mutations the host commits. Deliberately narrow:
- * edit_file, write_file, delete_file and rename_symbol declare their changed
- * paths and have them hash-verified. run_command's effects cannot be attributed to paths, and
+ * edit_file, write_file and delete_file declare their changed paths and have
+ * them hash-verified. run_command's effects cannot be attributed to paths, and
  * committing after a shell run would certify content the host never
  * inspected — the "constant that lies" this project removes on principle.
  */
@@ -454,7 +454,6 @@ const AUTO_COMMIT_TOOLS = new Set([
   "edit_file",
   "write_file",
   "delete_file",
-  "rename_symbol",
 ]);
 
 /** Whether a tool's verified mutations are eligible for a host commit. */

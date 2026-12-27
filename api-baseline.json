@@ -85,10 +85,7 @@
       "workerAllowedForClient"
     ],
     "lsp-bridge": [
-      "LSP_TOOLS",
-      "RENAME_SYMBOL_TOOL",
       "__esModule",
-      "allLspToolSpecs",
       "default",
       "readErrorDiagnostics"
     ],
@@ -179,7 +176,6 @@
       "createChatStorage",
       "createConsultAudit",
       "createDefaultTools",
-      "createLspTools",
       "createMemoryTools",
       "createMirrorGate",
       "createMirrorHandle",
@@ -262,7 +258,6 @@
       "readMirrorTokenFile",
       "recoverJournals",
       "redactSecrets",
-      "renameSymbolTool",
       "resolveChatPath",
       "resolveRealWithinWorkspace",
       "resolveRecording",

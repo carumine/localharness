@@ -447,8 +447,6 @@ export interface ToolsConfig {
   shell: ShellChoice;
   /** Register long-running process tools. Off by default to keep the model surface small. */
   backgroundProcesses: boolean;
-  /** Expose the full LSP suite instead of the core navigation/editing surface. */
-  extendedCodeIntelligence: boolean;
   /**
    * Whether terminal, MCP and CLI-LSP process launchers may use SSH/SCP/SFTP.
    * Default blocked: profiles must opt in explicitly.
@@ -746,7 +744,7 @@ export interface StorageConfig {
 export interface LocalHarnessConfig {
   model: ModelConfig;
   agent: AgentConfig;
-  /** Retired settings found in the raw profile; absent when none were present. */
+  /** Retired settings found in this profile; present only when non-empty. */
   retiredKeys?: string[];
   tools: ToolsConfig;
   editing: EditingConfig;

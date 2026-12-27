@@ -48,7 +48,6 @@ const MUTATING_FILE_TOOLS = new Set([
   "edit_file",
   "write_file",
   "delete_file",
-  "rename_symbol",
 ]);
 
 /**
@@ -126,8 +125,8 @@ export class LspSelfCorrection {
         (change) => change.path === file && change.operation === "create",
       );
       // A created file has an implicit empty baseline. Other paths introduced
-      // by a provider-wide rename cannot honestly be called regressions when
-      // they were not known before execution, so report them as unavailable.
+      // without a pre-change snapshot cannot honestly be called regressions
+      // when they were not known before execution, so report them as unavailable.
       if (!baseline && !created) {
         unavailable.push(`${file} (no pre-change baseline)`);
         continue;
