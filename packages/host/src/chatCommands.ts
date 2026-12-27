@@ -327,9 +327,9 @@ export const CHAT_COMMAND_REFERENCE: readonly ChatCommandReference[] = [
     group: "Tools and permissions",
     forms: [
       ["/permissions", "the session mode and the effective policies"],
-      ["/permissions ask", "file writes, terminal, MCP and delegation ask before each call"],
+      ["/permissions ask", "file writes, terminal and MCP ask before each call"],
       ["/permissions allow", "they run without asking"],
-      ["/permissions deny", "all four are refused"],
+      ["/permissions deny", "file writes, terminal and MCP are refused"],
       ["/permissions profile", "back to what the profile says"],
     ],
     details: [
@@ -357,7 +357,6 @@ export const CHAT_COMMAND_REFERENCE: readonly ChatCommandReference[] = [
     details: [
       "tools.sshPolicy is blocked or allow, and /ssh allow admits SSH even when the profile blocks it. The other policies still apply: a terminal the profile denies stays denied.",
       "The mode lasts for this chat on this profile: /new, /resume <id> and /profile <name> go back to the profile.",
-      "It never reaches a worker: delegate_task runs its worker with SSH blocked, whatever this mode or any profile says.",
     ],
     examples: ["/ssh allow", "/ssh block", "/ssh profile"],
     surfaces: ["cli"],

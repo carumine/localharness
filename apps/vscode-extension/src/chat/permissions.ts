@@ -31,7 +31,6 @@ interface AdmissionPolicies {
 interface SessionPolicies extends AdmissionPolicies {
   mcpPolicy?: Policy;
   mcpReadOnlyPolicy?: Policy;
-  delegationPolicy?: Policy;
 }
 
 /**
@@ -51,13 +50,13 @@ export function initialPermissionMode(tools: AdmissionPolicies): ChatPermissionM
  *
  * - Profile: as written.
  * - Ask and Allow: file writes and the terminal, as the editor's two
- *   positions always did; MCP and delegation stay as the profile says. This
- *   is narrower than the CLI and the web host, where they set all four.
+ *   positions always did; MCP stays as the profile says. This is narrower
+ *   than the CLI and the web host, where they set all three.
  * - Allow also admits the MCP tools a server declares read-only
  *   (`mcpReadOnlyPolicy`): a chat that runs any command line without asking
  *   waited fifteen minutes on a memory search. MCP tools that write still
  *   follow the profile. Ask leaves them as the profile says.
- * - Deny: all four refused, as everywhere.
+ * - Deny: file writes, terminal and MCP are refused, as everywhere.
  *
  * `destructiveCommands` is not a session mode either: under Allow, `rm -rf`
  * and the other destructive command lines are still confirmed.
@@ -67,7 +66,7 @@ export function toolsUnderMode<T extends SessionPolicies>(tools: T, mode: ChatPe
   if (mode === "profile") return tools;
   const keep = (policy: Policy | undefined): Policy => (policy === "deny" ? "deny" : mode);
   if (mode === "deny") {
-    return { ...tools, fileWritesPolicy: "deny", terminalPolicy: "deny", mcpPolicy: "deny", delegationPolicy: "deny" };
+    return { ...tools, fileWritesPolicy: "deny", terminalPolicy: "deny", mcpPolicy: "deny" };
   }
   const readOnlyMcp = mode === "allow" ? { mcpReadOnlyPolicy: keep(tools.mcpReadOnlyPolicy) } : {};
   return { ...tools, fileWritesPolicy: keep(tools.fileWritesPolicy), terminalPolicy: keep(tools.terminalPolicy), ...readOnlyMcp };

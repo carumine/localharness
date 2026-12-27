@@ -238,7 +238,7 @@ export const WEB_HTML = `<!doctype html>
             <option value="profile" data-i18n="permProfile">Profile: the profile's policy</option>
             <option value="ask" data-i18n="permAsk">Ask: before each write or command</option>
             <option value="allow" data-i18n="permAllow">Allow: approve for me in this chat</option>
-            <option value="deny" data-i18n="permDeny">Deny: no writes, terminal, MCP or delegation</option>
+            <option value="deny" data-i18n="permDeny">Deny: no writes, terminal or MCP</option>
           </select>
         </div>
         <div class="field-row"><label class="field-label" for="ssh" data-i18n="remoteTransports">Remote transports (SSH)</label>

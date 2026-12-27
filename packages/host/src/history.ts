@@ -88,7 +88,6 @@ export interface HistoryContext {
  */
 export function historyReadsAreCloud(config: LocalHarnessConfig): boolean {
   if (config.history?.cloud !== undefined) return config.history.cloud;
-  if (config.model.provider === "anthropic") return true;
   let hostname: string;
   try {
     hostname = new URL(config.model.apiBase).hostname.toLowerCase().replace(/^\[|\]$/gu, "");

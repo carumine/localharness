@@ -24,7 +24,6 @@ export function configWithSessionPermissions(
       fileWritesPolicy: sessionPolicy(tools.fileWritesPolicy, mode),
       terminalPolicy: sessionPolicy(tools.terminalPolicy, mode),
       mcpPolicy: sessionPolicy(tools.mcpPolicy, mode),
-      delegationPolicy: sessionPolicy(tools.delegationPolicy, mode),
       // Stated in the profile, it follows the mode like mcpPolicy; absent, it
       // already does. destructiveCommands is not a session mode.
       ...(tools.mcpReadOnlyPolicy === undefined

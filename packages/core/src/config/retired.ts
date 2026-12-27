@@ -15,6 +15,8 @@ export const RETIRED_KEYS: readonly string[] = [
   "tools.browserPolicy",
   "tools.extendedCodeIntelligence",
   "consult",
+  "delegate",
+  "tools.delegationPolicy",
   "privacy.blockedTerms",
   "privacy.allowedTerms",
   "privacy.onFinding",

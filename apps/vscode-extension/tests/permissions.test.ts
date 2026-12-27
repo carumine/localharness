@@ -36,13 +36,12 @@ describe("toolsUnderMode", () => {
     expect(toolsUnderMode(tools, "profile")).toBe(tools);
   });
 
-  it("sets writes and terminal under Ask and Allow, never lifting a deny, and leaves MCP and delegation", () => {
+  it("sets writes and terminal under Ask and Allow, never lifting a deny, and leaves MCP", () => {
     for (const mode of ["ask", "allow"] as const) {
       const under = toolsUnderMode(tools, mode);
       expect(under.fileWritesPolicy, mode).toBe(mode);
       expect(under.terminalPolicy, mode).toBe("deny");
       expect(under.mcpPolicy, mode).toBe(tools.mcpPolicy);
-      expect(under.delegationPolicy, mode).toBe(tools.delegationPolicy);
       expect(under.webPolicy, mode).toBe(tools.webPolicy);
     }
   });
@@ -59,9 +58,9 @@ describe("toolsUnderMode", () => {
     expect(toolsUnderMode(base, "allow").destructiveCommands).toBe("ask");
   });
 
-  it("refuses all four under Deny", () => {
+  it("refuses file writes, terminal and MCP under Deny", () => {
     const under = toolsUnderMode(tools, "deny");
-    expect([under.fileWritesPolicy, under.terminalPolicy, under.mcpPolicy, under.delegationPolicy]).toEqual(["deny", "deny", "deny", "deny"]);
+    expect([under.fileWritesPolicy, under.terminalPolicy, under.mcpPolicy]).toEqual(["deny", "deny", "deny"]);
     expect(under.webPolicy).toBe(tools.webPolicy);
   });
 

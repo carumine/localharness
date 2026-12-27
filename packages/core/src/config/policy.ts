@@ -48,12 +48,6 @@ export function policyFromConfig(tools: ToolsConfig, context: DestructiveContext
       }
       return ruling(tools.mcpPolicy, "mcpPolicy");
     }
-    // Delegation hands work and workspace content to another model. Its own
-    // policy, "ask" by default, is ruled before the network category: with
-    // every other policy at "deny" delegation used to be allowed.
-    if (request.name === "delegate_task") {
-      return ruling(tools.delegationPolicy, "delegationPolicy");
-    }
     // The web tools are admitted without asking by default: they change
     // nothing in the workspace, they refuse private addresses on their own,
     // and a prompt before every search made the assistant useless for looking

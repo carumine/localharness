@@ -1,22 +1,19 @@
 /**
  * What a profile for confidential code needs (found by a security review) in
  * the shared host wiring: no web tools under `webPolicy: deny`, a search that
- * does not print credential files, workers that never get more than their
- * parent, and an endpoint that must list the profile's model before anything
- * is sent to it.
+ * does not print credential files, and an endpoint that must list the profile's
+ * model before anything is sent to it.
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { policyFromConfig, validateConfig } from "@localharness/core";
-import type { ToolSpec } from "@localharness/protocol";
+import { validateConfig } from "@localharness/core";
 import { ProviderError, type ChatRequest, type LlamaCppClient, type StreamEvent } from "@localharness/provider-llamacpp";
 import { createGenerateFn } from "../src/generate.js";
 import { modelReadiness, unreachableMessage } from "../src/probe.js";
 import { composeHostTools } from "../src/tools.js";
-import { denySensitivePaths, stricterPolicy } from "../src/worker.js";
 
 const names = (raw: unknown) =>
   composeHostTools({ workspaceRoot: tmpdir(), config: validateConfig(raw) }).map((tool) => tool.spec.name);
@@ -88,43 +85,6 @@ describe("search_text and tools.sensitiveFiles", () => {
     const output = raw.observations.map((entry) => entry.message).join("\n");
     expect(output).not.toContain("token: sentinel");
     expect(output).toContain('"filesWithheld":1');
-  });
-});
-
-const spec = (name: string, category: ToolSpec["category"], readonly = true): ToolSpec => ({
-  name,
-  description: name,
-  parameters: { type: "object", properties: {} },
-  readonly,
-  category,
-});
-const call = (name: string, args: Record<string, unknown> = {}) => ({ id: "c1", name, arguments: args });
-
-describe("workers and the new policies", () => {
-  it("never get the web when the parent denies it", async () => {
-    const own = policyFromConfig(validateConfig({}).tools);
-    const parent = policyFromConfig(validateConfig({ tools: { webPolicy: "deny" } }).tools);
-    expect((await stricterPolicy(own, parent)(call("web_search"), spec("web_search", "network"))).ruling).toBe("denied");
-    const asking = policyFromConfig(validateConfig({ tools: { webPolicy: "ask" } }).tools);
-    expect((await stricterPolicy(own, asking)(call("web_fetch"), spec("web_fetch", "network"))).ruling).toBe(
-      "needs_confirmation",
-    );
-  });
-
-  it("inherit the parent's credential-file guard", async () => {
-    const own = policyFromConfig(validateConfig({ tools: { terminalPolicy: "allow" } }).tools);
-    const parent = policyFromConfig(validateConfig({ tools: { sensitiveFiles: "deny" } }).tools);
-    expect((await stricterPolicy(own, parent)(call("read_file", { path: ".env" }), spec("read_file", "filesystem"))).ruling).toBe(
-      "denied",
-    );
-  });
-
-  it("refuse credential files read through the terminal, settings.xml included, but not templates", async () => {
-    const guarded = denySensitivePaths(() => ({ ruling: "allowed", reason: "test" }));
-    const terminal = spec("run_command", "terminal", false);
-    expect((await guarded(call("run_command", { command: "cat .env" }), terminal)).ruling).toBe("denied");
-    expect((await guarded(call("read_file", { path: "settings.xml" }), spec("read_file", "filesystem"))).ruling).toBe("denied");
-    expect((await guarded(call("read_file", { path: ".env.example" }), spec("read_file", "filesystem"))).ruling).toBe("allowed");
   });
 });
 

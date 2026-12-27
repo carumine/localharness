@@ -31,9 +31,8 @@ export {
   defaultPrivacy,
   privacyForWorkspace,
   privacyOf,
-  workerAllowedForClient,
 } from "./config/privacy.js";
-// One list of credential files for the policy, the worker and the text search.
+// One list of credential files for the policy and the text search.
 export {
   isSensitivePath,
   sensitiveFileInCommand,

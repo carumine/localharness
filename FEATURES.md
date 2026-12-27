@@ -24,7 +24,6 @@ crash reporting.
 - [Session commands](#session-commands)
 - [Recording, encryption, memory, history](#recording-encryption-memory-history)
 - [Profiles for confidential code](#profiles-for-confidential-code)
-- [Delegation](#delegation)
 - [Artifacts](#artifacts)
 - [Artifacts hub](#artifacts-hub)
 - [Serving the web host to other devices](#serving-the-web-host-to-other-devices)
@@ -46,10 +45,9 @@ crash reporting.
 | Web UI | `apps/web` | `localharness-web`, a local HTTP host with SSE streaming and a phone-friendly page; also the hub that receives mirrored chats and published artifacts |
 | VS Code | `apps/vscode-extension` | A chat view in the editor with diff review, Accept/Undo, an artifacts panel and a remote mode that drives a web host |
 
-All three run against a local `llama-server` or any OpenAI-compatible endpoint;
-a profile with `model.provider: anthropic` runs against the Anthropic Messages
-API (used for workers). Every surface labels assistant
-replies as AI-generated. Where the hosts differ on purpose, the matrix in
+All three run against a local `llama-server` or any OpenAI-compatible endpoint.
+Every surface labels assistant replies as AI-generated. Where the hosts differ
+on purpose, the matrix in
 `packages/host/src/surface.ts` says so, and a test re-reads the source lines
 that prove each claim (`npm run check-surface`).
 
@@ -102,7 +100,6 @@ policies decide which are registered and which ask first.
 | Background processes | `start_process`, `read_process_output`, `await_process_output`, `stop_process` | Registered only with `tools.backgroundProcesses: true` |
 | Web | `web_search`, `web_fetch` | Always registered; `tools.webPolicy` decides; DuckDuckGo then Brave Search, the result names the engine; `web_fetch` returns Markdown in parts |
 | Memory | `memory_save`, `memory_search`, `memory_forget`, `codebase_search` | With `memory:`; `codebase_search` with `memory.codeIndex: true` |
-| Other hosts | `delegate_task` | See [Delegation](#delegation) |
 | Artifacts | `artifact_publish` | With `artifacts:`; see [Artifacts](#artifacts) |
 | MCP | servers from `mcp.servers.<name>` | stdio servers, `tools.mcpPolicy` |
 
@@ -115,7 +112,7 @@ a refusal is answered as a refusal, not as a malformed call.
 ## Policies and permissions
 
 - **Per-profile policies** (`tools:`): `fileWritesPolicy`, `terminalPolicy`,
-  `mcpPolicy`, `mcpReadOnlyPolicy`, `delegationPolicy`, `webPolicy`,
+  `mcpPolicy`, `mcpReadOnlyPolicy`, `webPolicy`,
   `sensitiveFiles`, `sshPolicy`, `destructiveCommands`, `destructiveCommandPatterns`,
   `backgroundProcesses`, `shell`, `commandTimeouts`.
 - **Destructive command lines are confirmed under an allowed terminal**
@@ -183,20 +180,13 @@ opens a menu; an unknown `/word` is refused and never sent to the model;
 ## Profiles for confidential code
 
 - `tools.sensitiveFiles` guards credential and key files by name across file
-  tools, terminal readers and `search_text`; workers refuse them whatever the
-  setting.
+  tools, terminal readers and `search_text`.
 - `model.requireListedModel` stops every host unless the endpoint lists the
   configured model; `model.unreachableHint` says where to start the server.
 - `privacy:` declares a **data class** (`public`, `internal`, `client`) and
   `clientRoots` names the folders that hold client code. In `client`, web tools
-  require `webPolicy: ask` or `deny`, and delegation stays on the profile's own
-  endpoint.
+  require `webPolicy: ask` or `deny`.
 - A workspace policy can forbid recording in a client repository.
-
-## Delegation
-
-- **`delegate_task`**: workers on other profiles (`delegate:`), with call,
-  generation and time ceilings, writes off unless `allowWrites`, and never SSH.
 
 ## Artifacts
 

@@ -150,12 +150,11 @@ Model
 
 Permissions
   No flag loosens them: the profile's tools: section decides (fileWritesPolicy,
-  terminalPolicy, mcpPolicy, delegationPolicy: ask, allow or deny; sshPolicy:
-  blocked or allow). In a session, /permissions and /ssh change them for one
-  chat: a deny in the profile holds under every mode, /ssh allow admits SSH
-  even where the profile blocks it, and /new, /resume <id> and /profile <name>
-  go back to the profile. Workers (delegate_task) never get SSH. A
-  localharness.policy.yaml in the workspace can only make them
+  terminalPolicy, mcpPolicy: ask, allow or deny; sshPolicy: blocked or allow).
+  In a session, /permissions and /ssh change them for one chat: a deny in the
+  profile holds under every mode, /ssh allow admits SSH even where the profile
+  blocks it, and /new, /resume <id> and /profile <name> go back to the
+  profile. A localharness.policy.yaml in the workspace can only make them
   stricter. In run, approvals fail closed.
 
 Memory and history

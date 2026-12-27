@@ -15,7 +15,6 @@
     "@localharness/core": "*",
     "@localharness/lsp-bridge": "*",
     "@localharness/protocol": "*",
-    "@localharness/provider-anthropic": "*",
     "@localharness/provider-llamacpp": "*",
     "@localharness/tools-node": "*"
   },

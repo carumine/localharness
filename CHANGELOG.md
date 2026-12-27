@@ -660,9 +660,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scanner and vocabulary are gone. `consult`, `privacy.blockedTerms`,
   `privacy.allowedTerms` and `privacy.onFinding` are reported through
   `retiredKeys`; `privacy.dataClass` and `privacy.clientRoots` remain.
-  `delegate_task`, `tools.delegationPolicy`, conversation encryption and
-  migration remain. Existing on-disk consultation records are not deleted or
-  migrated.
+  Conversation encryption and migration remain. Existing on-disk consultation
+  records are not deleted or migrated.
+- **Profile delegation and the Anthropic provider are removed.** `delegate_task`,
+  the `delegate:` section, `tools.delegationPolicy`, worker loops and
+  `packages/provider-anthropic` are gone. Old configuration keys are reported
+  through `retiredKeys`; an inactive `provider: anthropic` profile does not block
+  another profile, while selecting it reports `this profile uses a provider
+  LocalHarness no longer supports`. Existing transcripts with `delegate_task`
+  still validate and replay.
 - **The integrated browser is removed.** The tool catalogue, host session lifecycle, configuration section and smoke tests are gone. A complete legacy `browser` section and `tools.browserPolicy` are ignored with a startup warning through `retiredKeys`; existing transcripts with retired browser calls still validate and replay as generic tool calls. `web_search`, `web_fetch`, artifacts and the web UI are unchanged.
 - **The desktop application is removed from the source tree and installers.** It is no longer built or installed. An application already installed on a machine is not uninstalled automatically; uninstall it through the operating system (for example, Windows Settings > Apps > Installed apps, or the application's uninstall command).
 - **Language-server model tools are removed.** The catalogue no longer offers LSP navigation, symbol or rename operations, and `tools.extendedCodeIntelligence` is retired. `LspBridge` now serves only automatic post-edit diagnostics; `lsp.servers`, server startup and `--lsp-doctor` remain. Old transcripts stay readable. No new rename execution or undo path is added: legacy rename undo is not available, and a change without saved snapshots is reported as not reversible.

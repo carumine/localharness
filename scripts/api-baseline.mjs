@@ -31,7 +31,6 @@ const PACKAGES = [
   "core",
   "lsp-bridge",
   "provider-llamacpp",
-  "provider-anthropic",
   "syntax-tree",
   "tools-node",
   "host",
@@ -46,7 +45,7 @@ const PACKAGES = [
  * (the default 300 s abandoned every long prompt; see provider-llamacpp's
  * transport.ts). Anything else has to be argued for here first.
  */
-const ALLOWED_EXTERNAL = new Set(["yaml", "web-tree-sitter", "undici", "@anthropic-ai/sdk"]);
+const ALLOWED_EXTERNAL = new Set(["yaml", "web-tree-sitter", "undici"]);
 
 /**
  * Who may depend on whom. The graph is a layering, not a suggestion: protocol
@@ -63,9 +62,8 @@ const LAYERS = {
   core: ["protocol"],
   "lsp-bridge": ["protocol"],
   "provider-llamacpp": ["protocol"],
-  "provider-anthropic": ["protocol", "core"],
   "tools-node": ["protocol", "core", "lsp-bridge", "syntax-tree"],
-  host: ["protocol", "core", "lsp-bridge", "provider-llamacpp", "provider-anthropic", "tools-node"],
+  host: ["protocol", "core", "lsp-bridge", "provider-llamacpp", "tools-node"],
   // Browser-side and a leaf: the chat surfaces render answers with it, and it
   // must never learn about the agent, the transcript or the host.
   markdown: [],

@@ -33,8 +33,8 @@ Keep these boundaries in mind:
 - `ask` means user consent, not process isolation;
 - session permission modes (`/permissions` and `/ssh` in the CLI, the
   permission and SSH selectors of the web page and of VS Code remote mode)
-  never lift a `deny` written in the profile for file writes, terminal, MCP
-  or delegation: `allow` and `ask` loosen only what the profile asks about,
+  never lift a `deny` written in the profile for file writes, terminal or MCP:
+  `allow` and `ask` loosen only what the profile asks about,
   and `tools.webPolicy` and `tools.sensitiveFiles` never change. They last for
   one chat on one profile: a new or reopened chat and a profile switch go back
   to the profile, on every device of a web host, so an approval clicked on a
@@ -43,10 +43,6 @@ Keep these boundaries in mind:
   admit SSH for one chat even when the profile says `blocked`, by design.
   Undo of the host's changes and the CLI's `/undo` are refused where file
   writes are denied;
-- workers (`delegate_task`) never run SSH, SCP or SFTP: their `sshPolicy` is
-  always `blocked`,
-  whatever their own profile, the delegating profile or the chat's SSH mode
-  say. A worker runs unattended and its confirmations are always refused;
 - commands run with the permissions of the LocalHarness process and may execute
   code from the selected workspace;
 - with the terminal allowed — `terminalPolicy: allow`, or a session mode such
@@ -244,14 +240,12 @@ not configure.
 `privacy.dataClass` (`public`, `internal` by default, `client`) governs, and
 only governs:
 
-- **in `client` only, the web tools and delegation:** `tools.webPolicy` must be
-  `ask` or `deny`, and `delegate_task` may name only workers on the profile's
-  own endpoint (never `provider: anthropic`, never another host). A profile
-  that breaks a rule does not load.
+- **in `client` only, the web tools:** `tools.webPolicy` must be `ask` or
+  `deny`. A profile that breaks this rule does not load.
 - **`privacy.clientRoots`:** folders declared in any profile and applied to
   all of them. A workspace inside one is held to the `client` rules whatever
   profile opens it: no web tools admitted without asking (they are left out of
-  the catalogue), and workers only on the profile's endpoint.
+  the catalogue).
 
 It does **not** govern MCP servers, the profile's own model endpoint (a remote
 chat model receives the workspace by design, see 3), or what a command run in

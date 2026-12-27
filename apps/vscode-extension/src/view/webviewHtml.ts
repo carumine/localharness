@@ -586,7 +586,7 @@ export function webviewHtml(
           <option value="profile">Profile: the profile's policy</option>
           <option value="ask">Ask: before each write or command</option>
           <option value="allow">Allow: approve for me</option>
-          <option value="deny">Deny: no writes, terminal, MCP or delegation</option>
+          <option value="deny">Deny: no writes, terminal or MCP</option>
         </select>
         <select id="sshMode" title="SSH, SCP and SFTP are blocked unless the profile or this chat allows them">
           <option value="profile">SSH: profile</option>

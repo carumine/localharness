@@ -36,23 +36,6 @@ describe("the client class", () => {
     expect(validateConfig({ privacy: { dataClass: "internal" } }).tools.webPolicy).toBe("allow");
   });
 
-  const local = { apiBase: "http://127.0.0.1:8080/v1" };
-  const document = (worker: Record<string, unknown>) => ({
-    profiles: {
-      work: { model: local, privacy: { dataClass: "client" }, tools: clientTools, delegate: { profiles: ["helper"] } },
-      helper: { model: worker },
-    },
-  });
-
-  it("delegates client work only to workers on the same endpoint", () => {
-    expect(resolveProfile(document({ apiBase: "http://127.0.0.1:8080/v1", model: "other" }), "work").name).toBe("work");
-    expect(() => resolveProfile(document({ apiBase: "http://other.example:8080/v1" }), "work")).toThrow(/another endpoint/);
-    expect(() => resolveProfile(document({ provider: "anthropic", apiBase: "https://api.anthropic.com", apiKeyEnv: "ANTHROPIC_API_KEY" }), "work")).toThrow(
-      /Anthropic API/,
-    );
-    expect(() => resolveProfile(document({ apiBase: "https://cloud.example/v1" }), "helper")).toThrow(/profile "work"/);
-  });
-
   it("validates privacy.clientRoots and applies the union to every profile", () => {
     expect(() => validateConfig({ privacy: { clientRoots: ["clients"] } })).toThrow(/absolute/);
     expect(() => validateConfig({ privacy: { clientRoots: [] } })).toThrow(/non-empty/);

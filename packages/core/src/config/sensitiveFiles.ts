@@ -2,11 +2,10 @@
  * Files whose content is a credential: environment files, keys and keystores,
  * the configuration files that carry a repository or cluster password.
  *
- * One list for every caller. The worker refuses them unconditionally; the
- * main agent read them without asking until `tools.sensitiveFiles` (both
- * found by a security review): a Maven
+ * One list for every caller. The main agent read them without asking until
+ * `tools.sensitiveFiles` (found by a security review): a Maven
  * `settings.xml` with the Nexus password, a kubeconfig, a `.env`. Two lists
- * would drift, so the worker, the policy and the text search all ask here.
+ * would drift, so the policy and the text search all ask here.
  *
  * Matched on the path as written, by its last one or two segments: no file is
  * opened. A guard on names cannot stop a model determined to read a file some

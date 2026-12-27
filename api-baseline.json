@@ -74,8 +74,7 @@
       "toolResultCapBytes",
       "transcriptJsonlBytes",
       "validateConfig",
-      "validateHostSettings",
-      "workerAllowedForClient"
+      "validateHostSettings"
     ],
     "lsp-bridge": [
       "__esModule",
@@ -87,16 +86,6 @@
       "ProviderError",
       "__esModule",
       "default"
-    ],
-    "provider-anthropic": [
-      "CONTENT_STASH_MARKER",
-      "DEFAULT_ANTHROPIC_MODEL",
-      "__esModule",
-      "createAnthropicGenerate",
-      "default",
-      "fromAnthropicMessage",
-      "toAnthropicMessages",
-      "toAnthropicTools"
     ],
     "syntax-tree": [
       "SUPPORTED_GRAMMARS",
@@ -306,9 +295,7 @@
       "createRunProjectionState",
       "default",
       "defaultDiagnosticReportPath",
-      "delegateTaskTool",
       "describeHostSurface",
-      "describeWorker",
       "diagnosticCapabilities",
       "drainHistoryQueue",
       "formatSessionCost",
@@ -334,15 +321,13 @@
       "recordingStatus",
       "renderDiagnosticReport",
       "retiredKeysNotice",
-      "runWorker",
       "sessionPromptOptions",
       "statusCommandText",
       "undoRefusedByPolicy",
       "unknownChatCommandText",
       "unreachableMessage",
       "unsavedWarning",
-      "verifyTraitEvidence",
-      "workerGenerate"
+      "verifyTraitEvidence"
     ],
     "markdown": [
       "MAX_HIGHLIGHT_CHARS",
@@ -373,11 +358,6 @@
       "@localharness/protocol",
       "undici"
     ],
-    "provider-anthropic": [
-      "@anthropic-ai/sdk",
-      "@localharness/core",
-      "@localharness/protocol"
-    ],
     "syntax-tree": [
       "web-tree-sitter"
     ],
@@ -392,13 +372,12 @@
       "@localharness/core",
       "@localharness/lsp-bridge",
       "@localharness/protocol",
-      "@localharness/provider-anthropic",
       "@localharness/provider-llamacpp",
       "@localharness/tools-node"
     ],
     "markdown": []
   },
   "bundles": {
-    "apps/vscode-extension/dist/extension.js": 2185
+    "apps/vscode-extension/dist/extension.js": 1473
   }
 }

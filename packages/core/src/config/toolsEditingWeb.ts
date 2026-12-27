@@ -32,7 +32,6 @@ export const TOOLS_KEYS = [
   "fileWritesPolicy",
   "terminalPolicy",
   "mcpPolicy",
-  "delegationPolicy",
   "webPolicy",
   "sensitiveFiles",
   "mcpReadOnlyPolicy",
@@ -143,9 +142,6 @@ export function buildPolicies(
     mcpPolicy:
       optionalLiteral(tools, "tools", "mcpPolicy", ADMISSION_POLICIES) ??
       defaults.mcpPolicy,
-    delegationPolicy:
-      optionalLiteral(tools, "tools", "delegationPolicy", ADMISSION_POLICIES) ??
-      defaults.delegationPolicy,
     webPolicy:
       optionalLiteral(tools, "tools", "webPolicy", ADMISSION_POLICIES) ??
       defaults.webPolicy,

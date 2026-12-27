@@ -20,7 +20,6 @@
     { "path": "../core" },
     { "path": "../lsp-bridge" },
     { "path": "../provider-llamacpp" },
-    { "path": "../provider-anthropic" },
     { "path": "../tools-node" }
   ]
 }

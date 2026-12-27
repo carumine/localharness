@@ -140,6 +140,7 @@ describe("transcript validate", () => {
       { callId: "old-browser-open", tool: "browser_open", arguments: { url: "https://app.test.example" } },
       { callId: "old-browser-shot", tool: "browser_screenshot", arguments: { name: "dashboard" } },
       { callId: "old-consult", tool: "consult_expert", arguments: { question: "legacy question" } },
+      { callId: "old-delegate", tool: "delegate_task", arguments: { profile: "worker", task: "legacy task" } },
     ] as const;
     for (const call of calls) {
       stream.append("tool_proposed", { generationId: "generation-1", ...call });
@@ -190,7 +191,9 @@ describe("transcript validate", () => {
     expect(shown).toContain('"tool":"browser_open"');
     expect(shown).toContain('"tool":"browser_screenshot"');
     expect(shown).toContain('"tool":"consult_expert"');
+    expect(shown).toContain('"tool":"delegate_task"');
     expect(shown).toContain('"question":"legacy question"');
+    expect(shown).toContain('"task":"legacy task"');
     expect(shown).toContain('"path":"src"');
     expect(shown).toContain('"file":"src/a.ts"');
   });

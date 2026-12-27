@@ -29,9 +29,7 @@ import {
   buildPrivacy,
   checkClientWebPolicy,
   privacyOf,
-  workerAllowedForClient,
 } from "./privacy.js";
-import { DELEGATE_KEYS, buildDelegate } from "./delegate.js";
 import { ARTIFACTS_KEYS, buildArtifacts } from "./artifacts.js";
 import { MEMORY_KEYS, buildMemory } from "./memory.js";
 import { HISTORY_KEYS, buildHistory } from "./history.js";
@@ -45,6 +43,7 @@ import {
   TURN_COST_KEYS,
   buildAgent,
   buildModel,
+  UnsupportedProviderError,
 } from "./modelAgent.js";
 import {
   COMMAND_TIMEOUTS_KEYS,
@@ -82,7 +81,6 @@ const ROOT_KEYS = [
   "memory",
   "history",
   "privacy",
-  "delegate",
   "artifacts",
   "systemMessage",
   "storage",
@@ -154,10 +152,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     section(cleanedRoot, "privacy", PRIVACY_KEYS),
     cleanedRoot.privacy !== undefined,
   );
-  const delegate = buildDelegate(
-    section(cleanedRoot, "delegate", DELEGATE_KEYS),
-    cleanedRoot.delegate !== undefined,
-  );
   // Opened even when absent, for the same reason: a typo inside `artifacts:`
   // fails whether or not the profile means to publish pages.
   const artifacts = buildArtifacts(
@@ -217,7 +211,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     ...(memory === undefined ? {} : { memory }),
     ...(history === undefined ? {} : { history }),
     ...(privacy === undefined ? {} : { privacy }),
-    ...(delegate === undefined ? {} : { delegate }),
     ...(artifacts === undefined ? {} : { artifacts }),
     systemMessage:
       optionalString(cleanedRoot, "config", "systemMessage") ??
@@ -294,10 +287,18 @@ export function resolveProfile(
     throw new ConfigError(`"profiles" must define at least one profile`);
   }
   const validated = new Map<string, LocalHarnessConfig>();
+  const unsupportedProviders = new Map<string, string>();
   for (const name of names) {
     try {
       validated.set(name, validateConfig(table[name]));
     } catch (error) {
+      // An old Anthropic profile must not prevent another profile from
+      // loading. Remember only this specific failure; all other validation
+      // errors still fail the document, including in inactive profiles.
+      if (error instanceof UnsupportedProviderError) {
+        unsupportedProviders.set(name, error.message);
+        continue;
+      }
       const reason =
         error instanceof ConfigError ? error.message : String(error);
       throw new ConfigError(`profile "${name}": ${reason}`);
@@ -312,19 +313,7 @@ export function resolveProfile(
     }
   }
 
-  // Rules across profiles: a client profile delegates only to workers on its
-  // own endpoint, and `privacy.clientRoots` declared anywhere hold for all.
-  for (const [name, config] of validated) {
-    if (privacyOf(config).dataClass !== "client" || !config.delegate) continue;
-    for (const worker of config.delegate.profiles) {
-      const target = validated.get(worker);
-      if (target && !workerAllowedForClient(config.model, target.model)) {
-        throw new ConfigError(
-          `profile "${name}": "delegate.profiles" names "${worker}", which runs on another endpoint or on the Anthropic API: with "privacy.dataClass: client" the worker would send the client's code there`,
-        );
-      }
-    }
-  }
+  // `privacy.clientRoots` declared anywhere hold for every profile.
   const clientRoots = [...new Set([...validated.values()].flatMap((config) => config.privacy?.clientRoots ?? []))];
   if (clientRoots.length > 0) {
     for (const [name, config] of validated) validated.set(name, { ...config, clientRoots });
@@ -334,6 +323,13 @@ export function resolveProfile(
   // malformed document never passes just because of how it was invoked.
   const defaultProfile = optionalString(cleanedRoot, "config", "defaultProfile");
   const selected = profileName ?? defaultProfile ?? DEFAULT_PROFILE_NAME;
+  const refuseUnsupported = (name: string): void => {
+    const message = unsupportedProviders.get(name);
+    if (message !== undefined) {
+      throw new ConfigError(`profile "${name}": ${message}`);
+    }
+  };
+  refuseUnsupported(selected);
   const config = validated.get(selected);
   if (config !== undefined) return withHost({ name: selected, config });
 
@@ -342,6 +338,7 @@ export function resolveProfile(
   // selecting the profile it selected then. "default" itself wins whenever the
   // document defines both, and an explicit request is never substituted.
   if (profileName === undefined && defaultProfile === undefined) {
+    refuseUnsupported(LEGACY_DEFAULT_PROFILE_NAME);
     const legacy = validated.get(LEGACY_DEFAULT_PROFILE_NAME);
     if (legacy !== undefined) {
       return withHost({ name: LEGACY_DEFAULT_PROFILE_NAME, config: legacy });
@@ -362,6 +359,7 @@ export function resolveProfile(
     );
   }
   const first = names[0]!;
+  refuseUnsupported(first);
   return withHost({
     name: first,
     config: validated.get(first)!,

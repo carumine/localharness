@@ -271,8 +271,9 @@ type Publisher = (message: unknown) => void;
  * The config a turn actually runs under, given the session's permission mode.
  *
  * `profile` means "whatever the profile on disk says" and returns it untouched.
- * Any other mode overrides all four policy knobs together: a mode that tightened
- * writes but left the terminal alone would be a permission the user never chose.
+ * Any other mode overrides the file, terminal and MCP policies together: a mode
+ * that tightened writes but left the terminal alone would be a permission the
+ * user never chose.
  * The result is derived on demand and never written back to the catalogue, so
  * the override dies with the session rather than editing the user's config.
  */
@@ -298,7 +299,6 @@ function configWithPermissions(
       fileWritesPolicy: keep(tools.fileWritesPolicy),
       terminalPolicy: keep(tools.terminalPolicy),
       mcpPolicy: keep(tools.mcpPolicy),
-      delegationPolicy: keep(tools.delegationPolicy),
       // As in the CLI: stated, it follows the mode; destructiveCommands never does.
       ...(tools.mcpReadOnlyPolicy === undefined ? {} : { mcpReadOnlyPolicy: keep(tools.mcpReadOnlyPolicy) }),
     },
@@ -1524,7 +1524,6 @@ export class WebSession {
       tools: {
         ...configured.tools,
         mcpPolicy: "deny",
-        delegationPolicy: "deny",
         backgroundProcesses: false,
       },
     };

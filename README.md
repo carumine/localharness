@@ -13,7 +13,7 @@ a validator can reject.
 - **An auditable record.** Every run is a JSONL file (RunEventV1) you can validate and replay:
   `localharness transcript validate --input run.jsonl`. All surfaces emit the same contract, and
   tests compare what they actually wrote.
-- **Policies in one file.** File writes, terminal, web, MCP, SSH and delegation are `ask`, `allow`
+- **Policies in one file.** File writes, terminal, web, MCP and SSH are `ask`, `allow`
   or `deny` per profile in `~/.localharness/config.yaml`. A profile for confidential code can keep
   everything on the machine.
 - **Made for local models.** Guards against loops, repeated failed calls and context overflow;
@@ -218,8 +218,8 @@ Every surface has its own help: `localharness --help`,
 The quick start needs at most the minimal file above. This section explains
 the rest, profile by profile; every key is listed in the
 [configuration reference](#configuration-reference). A fuller example — a
-microphone, read-aloud answers, an image service and a worker, each optional
-and each pointing at a server you run yourself:
+microphone, read-aloud answers and an image service, each optional and each
+pointing at a server you run yourself:
 
 ```yaml
 defaultProfile: local
@@ -232,7 +232,6 @@ profiles:
     tools:
       fileWritesPolicy: ask
       terminalPolicy: ask
-      delegationPolicy: ask    # delegate_task
       webPolicy: allow         # web_search and web_fetch: ask | allow | deny
       sensitiveFiles: allow    # .env, settings.xml, keys: ask | allow | deny
     transcripts:
@@ -249,18 +248,12 @@ profiles:
       apiBase: http://127.0.0.1:8085
     privacy:
       dataClass: public        # personal workspace
-    delegate:
-      profiles: [worker]       # profiles of this file that delegate_task may use
     web:
       fetch:
         maxBytes: 2097152
         timeoutMs: 15000
         maxRedirects: 3
       allowPrivateNetwork: false
-  worker:
-    model:
-      apiBase: http://127.0.0.1:8080/v1
-      model: local-model
 ```
 
 `web_search` and `web_fetch` need nothing set up — no account, no key, no
@@ -286,7 +279,7 @@ or an employer's code needs closed:
   `head`, `tail`, `grep`, `Get-Content`, `cp`, ...) and by `< file`;
   `search_text` across a directory skips such files. A guard on names, not a
   sandbox: a script can still open a file, and `terminalPolicy: ask` is what
-  catches that. Workers refuse these files whatever the setting.
+  catches that.
 - `model.requireListedModel: true`: the endpoint's `/models` must list
   `model.model`. If it lists another model, or none, the CLI stops at startup,
   VS Code and the Web UI say so, and every host refuses to send a request — the
@@ -297,7 +290,7 @@ or an employer's code needs closed:
 Neither `/permissions` in the CLI nor the Web UI's permission mode changes
 `webPolicy` or `sensitiveFiles`: they are the profile's promise, shown in the
 access summary when not `allow`. The same holds for any `deny` the profile
-writes for files, terminal, MCP or delegation: `allow` and `ask` loosen what
+writes for files, terminal or MCP: `allow` and `ask` loosen what
 the profile asks about, never what it denies (a `deny` session still tightens
 everything). Session modes, SSH included, last for one chat on one profile: a
 new or reopened chat and a profile switch go back to the profile, on every
@@ -316,7 +309,6 @@ device connected to a web host.
       terminalPolicy: ask
       webPolicy: deny
       sensitiveFiles: deny
-      delegationPolicy: deny
       mcpPolicy: deny
       sshPolicy: blocked
       backgroundProcesses: false
@@ -384,14 +376,12 @@ it before any commercial use.
 #### Data classes
 
 `privacy.dataClass` (`public`, `internal` by default, `client`) controls the
-web tools and delegation. In `client`, `tools.webPolicy` must be `ask` or
-`deny`, and `delegate_task` may name only workers on the profile's own endpoint
-(never `provider: anthropic`); a profile that breaks either rule does not load.
+web tools. In `client`, `tools.webPolicy` must be `ask` or `deny`; a profile
+that breaks this rule does not load.
 `privacy.clientRoots` lists folders of client code: declared in any profile, it
 applies to every profile, and a workspace inside one of those folders is held to
-the `client` rules whatever profile opens it (no web tools without asking,
-workers only on the same endpoint). The class does not govern MCP servers or the
-profile's own model endpoint.
+the `client` rules whatever profile opens it (no web tools without asking). The
+class does not govern MCP servers or the profile's own model endpoint.
 
 ```yaml
 privacy:
@@ -404,29 +394,6 @@ tools:
 The `artifacts:` section lets the model **publish an artifact** — an HTML
 page, a Markdown document or an SVG diagram — that the user opens next to the
 chat, in a browser or on the phone; see [Artifacts](#artifacts).
-
-The `delegate:` section gives the model **workers**: with `delegate_task` it
-hands a self-contained sub-task to another profile of this file — a stronger
-remote model for a design question, a cheaper one for a mechanical search, the
-same local model in a fresh context for a long reading — and gets a report
-back. The worker runs its own agent loop with its profile's tools filtered to
-read-only (`allowWrites: true` lets the parent ask for the editing tools and the
-terminal), its own policy, `maxGenerations` (default 24) and `timeoutMs`
-(default 20 min); it cannot delegate in turn, and it never
-runs SSH, SCP or SFTP: a worker's `sshPolicy` is always `blocked`, whatever its
-own profile, the delegating one or `/ssh allow` say. `profiles` names
-the workers allowed and `maxCalls` (default 4) bounds delegations per session.
-The report is the worker's account, labelled as such: the parent's tools and
-tests decide whether it holds.
-
-A profile may speak the **Anthropic Messages API** instead of an
-OpenAI-compatible one: `model: { provider: anthropic, model: claude-opus-5-5,
-apiKeyEnv: ANTHROPIC_API_KEY }`. The official SDK is used; the system prompt
-and the tool list carry a cache breakpoint, `reasoningEffort` becomes the
-effort level, thinking stays adaptive, and the raw response blocks are replayed
-unchanged on the next request as preserved thinking requires. Today such a
-profile serves as a worker; the chat model of the hosts still
-goes through the OpenAI-compatible provider.
 
 The memory stays on the machine LocalHarness runs on: each device keeps its
 own store, shared by the CLI, the web chat and the editor of that machine. How to turn it on, seed it and write project instructions is in
@@ -478,9 +445,7 @@ the **SSH** selector in the VS Code composer, `POST /api/ssh` on the browser
 surface. `/ssh allow` admits SSH even when the profile says `blocked`: that is
 deliberate, and it holds for that chat only. A session switch never persists to
 the configuration, and admission is command filtering only, not a network
-boundary (see [SECURITY.md](SECURITY.md)). Workers run by `delegate_task` never
-get SSH, whatever their profile, the delegating profile or the chat's SSH mode
-say.
+boundary (see [SECURITY.md](SECURITY.md)).
 
 ### API keys and environment variables
 
@@ -1165,7 +1130,7 @@ works and examples. The answer is shown to you only.
 The CLI also accepts `/?`, `/profiles`, `/chats`, `/permission`,
 `/diagnostic` and `/quit`.
 
-- **Permission modes:** a `deny` written in the profile holds under every mode, `allow` and `ask` loosen only what the profile asks about, and `webPolicy` and `sensitiveFiles` never change. Modes, SSH included, last for one chat on one profile: `/new`, a reopened chat and a profile switch go back to the profile, on every device connected to a web host. `/ssh allow` admits SSH even when the profile's `sshPolicy` is `blocked`. Workers of `delegate_task` never run SSH, whatever any profile or mode says.
+- **Permission modes:** a `deny` written in the profile holds under every mode, `allow` and `ask` loosen only what the profile asks about, and `webPolicy` and `sensitiveFiles` never change. Modes, SSH included, last for one chat on one profile: `/new`, a reopened chat and a profile switch go back to the profile, on every device connected to a web host. `/ssh allow` admits SSH even when the profile's `sshPolicy` is `blocked`.
 - **`/` menu:** in VS Code, typing `/` in an empty box opens a menu of the accepted commands. ↑/↓ move, Tab completes, Enter sends a complete command, Escape closes.
 - **Unknown commands:** a box that starts with an unknown `/word` is refused with the list, never sent to the model; for a command of another surface it says `/help <name>`.
 - **Escape:** `//text` sends `/text` as an ordinary message. A path such as `/home/user/app.ts is broken` is a message already.
@@ -1531,7 +1496,7 @@ A profile accepts the sections below.
 |---|---|---|
 | `apiBase` | `http://127.0.0.1:8080/v1` | OpenAI-compatible endpoint |
 | `model` | — | Model name sent in requests |
-| `provider` | OpenAI-compatible | `anthropic` for the Messages API (workers) |
+| `provider` | OpenAI-compatible | `openai` (the only supported provider) |
 | `apiKeyEnv` | — | Variable holding the key; `apiKey` inline is accepted but discouraged |
 | `maxOutputTokens` | 8192 | Output cap per generation |
 | `contextSize` | from `/props` | Declared window; the smaller of declared and reported wins |
@@ -1551,7 +1516,6 @@ A profile accepts the sections below.
 | `destructiveCommandPatterns` | none | more command text treated as destructive (`kubectl delete`) |
 | `mcpPolicy` | `ask` | `ask` · `allow` · `deny` |
 | `mcpReadOnlyPolicy` | follows `mcpPolicy` | MCP tools whose server declares `readOnlyHint`; VS Code's Allow sets it to `allow` |
-| `delegationPolicy` | `ask` | `delegate_task` |
 | `webPolicy` | `allow` | `web_search` and `web_fetch` |
 | `sensitiveFiles` | `allow` | credential and key files |
 | `sshPolicy` | `blocked` | `blocked` · `allow` |
@@ -1590,7 +1554,6 @@ When present, the retired settings listed in `CHANGELOG.md` are ignored with a s
 | `speech` | `apiBase`, `voice`, `timeoutMs`, `maxChars`, `autoplay` | absent = device voices · 20 s · 1500 · `voice` |
 | `images` | `apiBase`, `timeoutMs` | absent = no image mode · 180 s |
 | `privacy` | `dataClass` (`public` \| `internal` \| `client`), `clientRoots` | absent = `internal` · no roots |
-| `delegate` | `profiles`, `maxCalls`, `maxGenerations`, `timeoutMs`, `allowWrites` | absent = no workers · 4 · 24 · 20 min · false |
 | `artifacts` | `enabled`, `directory`, `serverHost`, `serverPort`, `hub` (`url`, `tokenFile`, `publicBaseUrl`) | absent = off · `~/.localharness/artifacts` · 127.0.0.1 · 8087 · no hub |
 | `browser` | `enabled`, `executable`, `headless`, `allowedOrigins`, `secretsFile`, `allowLiteralPasswords`, `ignoreHttpsErrors`, `outputDir`, `snapshotMaxChars`, `settleMs`, `settleMaxMs`, `idleCloseMs`, `extraInteractive` | absent = off · found per platform · true · loopback · — · false · false · `artifacts/browser` · 6,000 · 300 ms · 3 s · 10 min · none |
 | `systemMessage` | text | the built-in prompt |

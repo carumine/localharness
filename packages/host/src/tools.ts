@@ -22,7 +22,6 @@ import {
   type LocalHarnessConfig,
 } from "@localharness/core";
 import type { ToolAdapter } from "@localharness/protocol";
-import { delegateTaskTool, type DelegateToolOptions } from "./delegate.js";
 import {
   artifactsDirectory,
   autoCommitAppliesTo,
@@ -82,8 +81,6 @@ export interface HostToolComposition {
    * be turned off.
    */
   recording?: () => boolean;
-  /** Test hooks for the worker-backed delegate_task tool. */
-  workers?: DelegateToolOptions;
 }
 
 /**
@@ -147,17 +144,6 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
     ...(config.tools.webPolicy === "deny" || (client && (config.tools.webPolicy ?? "allow") === "allow")
       ? []
       : createWebTools(config.web)),
-    // Only when the profile names workers: delegation to other profiles.
-    ...(config.delegate
-      ? [
-          delegateTaskTool(workspaceRoot, config.delegate, {
-            ...input.workers,
-            parentTools: config.tools,
-            // Client code goes only to workers on this profile's own endpoint.
-            ...(client ? { clientEndpoint: config.model } : {}),
-          }),
-        ]
-      : []),
     ...(input.memory ? createMemoryTools(input.memory, memoryToolOptions(input.recording)) : []),
     // Only when the profile enables artifacts: artifact_publish copies a page
     // into the host-owned folder; the read-only server starts on the first

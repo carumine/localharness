@@ -5,7 +5,6 @@
     { "path": "packages/protocol" },
     { "path": "packages/core" },
     { "path": "packages/provider-llamacpp" },
-    { "path": "packages/provider-anthropic" },
     { "path": "packages/lsp-bridge" },
     { "path": "packages/syntax-tree" },
     { "path": "packages/tools-node" },

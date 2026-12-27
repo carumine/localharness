@@ -99,16 +99,6 @@ export {
   recordingStatus,
   unsavedWarning,
 } from "./record.js";
-export { delegateTaskTool, type DelegateToolOptions } from "./delegate.js";
-export {
-  describeWorker,
-  runWorker,
-  workerGenerate,
-  type WorkerMode,
-  type WorkerProfile,
-  type WorkerReport,
-  type WorkerRun,
-} from "./worker.js";
 export {
   contextWindow,
   imageSupport,

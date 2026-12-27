@@ -97,7 +97,6 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
     fileWritesPolicy: "ask",
     terminalPolicy: "ask",
     mcpPolicy: "ask",
-    delegationPolicy: "ask",
     webPolicy: "allow",
     sensitiveFiles: "allow",
     destructiveCommands: "ask",

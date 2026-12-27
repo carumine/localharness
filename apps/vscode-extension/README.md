@@ -98,9 +98,9 @@ host prove what happened:
 - The **permission** selector has the four modes of every host: **Profile**
   (what the profile says), **Ask** (before file writes and commands),
   **Allow** (approve for me in this chat) and **Deny** (no file writes,
-  terminal, MCP or delegation). Ask and Allow leave MCP and delegation as the
-  profile says. A new chat starts on Allow when the profile allows file
-  writes and the terminal, on Ask otherwise, so edits keep their review. A deny written in the profile
+  terminal or MCP). Ask and Allow leave MCP as the profile says. A new chat
+  starts on Allow when the profile allows file writes and the terminal, on Ask
+  otherwise, so edits keep their review. A deny written in the profile
   holds under every mode; a profile switch never carries **Allow** onto a
   profile that asks.
 - The **SSH** selector admits `ssh`, `scp` and `sftp` for the current chat

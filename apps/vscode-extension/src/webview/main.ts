@@ -618,7 +618,7 @@ const PERMISSION_TITLES: Record<ChatPermissionMode, string> = {
   profile: "Permissions for this chat: what the profile says",
   ask: "Ask before commands and review verified edits; configured denies still win",
   allow: "Commands and verified edits are approved for this chat; configured denies still win",
-  deny: "No file writes, terminal, MCP or delegation in this chat; reading still works",
+  deny: "No file writes, terminal or MCP in this chat; reading still works",
 };
 
 function updateComposerInfo(): void {

@@ -1,9 +1,8 @@
 /**
  * Validation of the `privacy:` section — who may see the code of the
- * profile's workspace, and what that means for web tools and delegation.
+ * profile's workspace, and what that means for web tools.
  *
- * Absence is `internal`. A client workspace asks before offering web tools and
- * delegates only to workers on the same endpoint.
+ * Absence is `internal`. A client workspace asks before offering web tools.
  */
 
 import { ConfigError, optionalLiteral } from "./primitives.js";
@@ -102,28 +101,4 @@ export function privacyForWorkspace(
     return { ...own, dataClass: "client", forcedByRoot: true };
   }
   return { ...own, forcedByRoot: false };
-}
-
-/** The host of an endpoint URL, lower case; empty when it does not parse. */
-export function endpointHost(apiBase: string | undefined): string {
-  if (apiBase === undefined) return "";
-  try {
-    return new URL(apiBase).host.toLowerCase();
-  } catch {
-    return "";
-  }
-}
-
-/**
- * Whether a worker profile may receive a client task: same kind of endpoint
- * and same host as the delegating profile, never the Anthropic API.
- */
-export function workerAllowedForClient(
-  parent: Pick<LocalHarnessConfig["model"], "provider" | "apiBase">,
-  worker: Pick<LocalHarnessConfig["model"], "provider" | "apiBase">,
-): boolean {
-  if (worker.provider === "anthropic") return false;
-  if ((worker.provider ?? "openai") !== (parent.provider ?? "openai")) return false;
-  const host = endpointHost(worker.apiBase);
-  return host !== "" && host === endpointHost(parent.apiBase);
 }

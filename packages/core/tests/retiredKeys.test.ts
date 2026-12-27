@@ -10,6 +10,7 @@ import {
 function profileWithRetiredKeys() {
   return {
     consult: { old: "value" },
+    delegate: { profiles: ["old"], maxCalls: "old" },
     privacy: {
       dataClass: "public",
       clientRoots: ["~/clients"],
@@ -48,6 +49,7 @@ function profileWithRetiredKeys() {
       // not validate or interpret them.
       browserPolicy: { old: "value" },
       extendedCodeIntelligence: { old: "value" },
+      delegationPolicy: { old: "value" },
     },
   };
 }

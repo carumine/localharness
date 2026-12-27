@@ -20,6 +20,9 @@ import {
 import type { AgentConfig, ModelConfig } from "./types.js";
 import type { ContextHandoffPolicy } from "../turn/options.js";
 
+/** Deferred by resolveProfile until the unsupported profile is selected. */
+export class UnsupportedProviderError extends ConfigError {}
+
 export const MODEL_KEYS = [
   "provider",
   "apiBase",
@@ -88,15 +91,14 @@ export function buildModel(
   model: Record<string, unknown>,
   apiBase: string,
 ): ModelConfig {
-  const provider = optionalLiteral(model, "model", "provider", ["openai", "anthropic"] as const);
-  // A remote provider must name its own key variable: without it the key
-  // resolution falls back to LOCALHARNESS_API_KEY (meant for llama-server) or
-  // to the SDK's ambient credentials.
-  if (provider === "anthropic" && model.apiKeyEnv === undefined) {
-    throw new ConfigError(
-      '"model.apiKeyEnv" is required with provider "anthropic": name the environment variable that holds the key',
+  // Anthropic was a worker-only provider. Keep its old profiles readable,
+  // but never let an inactive one hide the error for the profile selected.
+  if (model.provider === "anthropic") {
+    throw new UnsupportedProviderError(
+      "this profile uses a provider LocalHarness no longer supports",
     );
   }
+  const provider = optionalLiteral(model, "model", "provider", ["openai"] as const);
   const requireListedModel = optionalBoolean(model, "model", "requireListedModel");
   if (requireListedModel === true && (typeof model.model !== "string" || model.model.trim() === "")) {
     throw new ConfigError(

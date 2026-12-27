@@ -34,22 +34,4 @@ describe("client privacy in the host tool composition", () => {
     const denied = validateConfig({ privacy: { dataClass: "client" }, tools: { webPolicy: "deny" } });
     expect(names(composeHostTools({ workspaceRoot: tmpdir(), config: denied }))).not.toContain("web_search");
   });
-
-  it("refuses at run time a worker on another endpoint for client code", async () => {
-    const root = await mkdtemp(join(tmpdir(), "lh-client-root-"));
-    const config: LocalHarnessConfig = {
-      ...validateConfig({ model: { apiBase: "http://127.0.0.1:8080/v1" }, delegate: { profiles: ["cloud"] } }),
-      clientRoots: [root],
-    };
-    const cloud = validateConfig({ model: { apiBase: "https://cloud.example/v1" } });
-    const loaded = { name: "cloud", config: cloud, path: "/config.yaml", source: "file" as const };
-    const tool = composeHostTools({
-      workspaceRoot: root,
-      config,
-      workers: { loadCatalog: async () => ({ active: loaded, profiles: [loaded] }) },
-    }).find((candidate) => candidate.spec.name === "delegate_task");
-
-    const raw = await tool!.execute({ profile: "cloud", task: "read the code" });
-    expect(raw.error?.code).toBe("DELEGATE_PRIVACY");
-  });
 });

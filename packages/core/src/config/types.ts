@@ -11,14 +11,11 @@ import type { TurnCostLimits } from '../turn/cost.js';
 
 export interface ModelConfig {
   /**
-   * Which API the endpoint speaks. "openai" (default): an OpenAI-compatible
-   * chat completions endpoint (llama-server, ik_llama, hosted catalogs).
-   * "anthropic": the Anthropic Messages API, through the official SDK; apiBase
-   * is then optional (a gateway) and the key comes from apiKeyEnv or the SDK's
-   * own resolution. Today the hosts' chat model is always "openai"; workers
-   * (delegate:) honour both.
+   * Which API the endpoint speaks. Only "openai" (default) remains supported:
+   * an OpenAI-compatible chat completions endpoint (llama-server, ik_llama,
+   * hosted catalogs). Old Anthropic profiles are rejected only when selected.
    */
-  provider?: "openai" | "anthropic";
+  provider?: "openai";
   /** OpenAI-compatible endpoint, e.g. "http://127.0.0.1:8080/v1". */
   apiBase: string;
   /** Environment variable containing the Bearer token; never the token itself. */
@@ -194,9 +191,8 @@ export type DataClass = "public" | "internal" | "client";
 
 /**
  * The privacy class of a profile (`privacy:`). Absent, the profile is
- * `internal`. In `client`, web tools must ask or deny and delegation is limited
- * to workers on the profile's own endpoint, never `provider: anthropic`. It
- * does not govern MCP servers, the model endpoint itself, or terminal commands.
+ * `internal`. In `client`, web tools must ask or deny. It does not govern MCP
+ * servers, the model endpoint itself, or terminal commands.
  */
 export interface PrivacyConfig {
   /**
@@ -208,28 +204,9 @@ export interface PrivacyConfig {
   /**
    * Folders whose workspaces are client code whatever profile opens them:
    * there every profile is held to the `client` rules (web tools admitted
-   * only after asking, workers on the same endpoint only). Declared in any
-   * profile, applied to all of them.
+   * only after asking). Declared in any profile, applied to all of them.
    */
   clientRoots?: string[];
-}
-
-/**
- * Delegation to other profiles (`delegate:`): the `delegate_task` tool runs a
- * bounded, fresh-context agent loop on a named profile of this file and hands
- * its report back. Absent, there is no tool.
- */
-export interface DelegateConfig {
-  /** Profiles of this file the model may delegate to. */
-  profiles: string[];
-  /** Delegations allowed per session. */
-  maxCalls: number;
-  /** Generations one delegation may spend. */
-  maxGenerations: number;
-  /** Budget for one delegation, milliseconds. */
-  timeoutMs: number;
-  /** Whether a worker may be given the editing tools and the terminal. */
-  allowWrites: boolean;
 }
 
 /**
@@ -338,13 +315,6 @@ export interface ToolsConfig {
    */
   destructiveCommandPatterns?: string[];
   /**
-   * How `delegate_task` is admitted. It hands work and workspace content to
-   * another model, so it is not admitted like a web search: by default the
-   * user is asked. Ruled before the network category (a security review
-   * found that with every other policy at "deny" it was still allowed).
-   */
-  delegationPolicy: AdmissionPolicy;
-  /**
    * How the web tools (`web_search`, `web_fetch`) are admitted. "allow"
    * (default) keeps them as they always were, admitted without asking.
    * "ask" puts a confirmation before each call; "deny" does not even offer
@@ -358,8 +328,7 @@ export interface ToolsConfig {
    * core/config/sensitiveFiles.ts): the file tools by their path argument, the
    * terminal by the obvious read-only commands (`cat .env`). "allow" (default)
    * leaves them to the other policies, "ask" confirms each, "deny" refuses
-   * them. `search_text` skips such files unless "allow". Workers refuse them
-   * whatever this says.
+   * them. `search_text` skips such files unless "allow".
    */
   sensitiveFiles: AdmissionPolicy;
   /** Shell identity; "auto" resolves per platform (PowerShell on Windows). */
@@ -656,8 +625,6 @@ export interface LocalHarnessConfig {
    * these folders is held to the `client` rules (see `privacyForWorkspace`).
    */
   clientRoots?: string[];
-  /** Absent means no workers and no delegate_task tool. */
-  delegate?: DelegateConfig;
   /** System prompt seeded as the first message of every chat. */
   systemMessage: string;
   /** Absent means every chat is recorded in plain JSONL, as before the section existed. */

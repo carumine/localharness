@@ -45,10 +45,6 @@ describe("tools.webPolicy", () => {
     });
   });
 
-  it("leaves delegation to its own policy", async () => {
-    expect((await rule({ webPolicy: "deny", delegationPolicy: "allow" }, "delegate_task")).ruling).toBe("allowed");
-  });
-
   it("rejects an unknown value, and points networkPolicy at it", () => {
     expect(() => validateConfig({ tools: { webPolicy: "blocked" } })).toThrow(ConfigError);
     expect(() => validateConfig({ tools: { networkPolicy: "deny" } })).toThrow(/tools\.webPolicy/);

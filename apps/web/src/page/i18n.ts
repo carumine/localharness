@@ -147,7 +147,7 @@ const EN = {
   permProfile: "Profile: the profile's policy",
   permAsk: "Ask: before each write or command",
   permAllow: "Allow: approve for me in this chat",
-  permDeny: "Deny: no writes, terminal, MCP or delegation",
+  permDeny: "Deny: no writes, terminal or MCP",
   remoteTransports: "Remote transports (SSH)",
   sshProfile: "Profile: the profile's policy",
   sshAllow: "Allow SSH",
