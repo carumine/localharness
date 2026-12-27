@@ -89,7 +89,12 @@ export class PersistentPlan {
   }
 
   reminder(): string | undefined {
-    if (this.current.items.length === 0) return undefined;
+    if (this.current.items.length === 0) {
+      // Earlier reminders stay in provider history, so explicitly retire them.
+      return this.current.revision > 0
+        ? `[Host plan revision ${this.current.revision} is empty; previous plan reminders no longer apply.]`
+        : undefined;
+    }
     return [
       `[Host plan revision ${this.current.revision}; update it with ${UPDATE_PLAN_TOOL_NAME} only after verified progress. Never resubmit unchanged items.]`,
       ...this.current.items.map(

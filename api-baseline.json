@@ -42,7 +42,6 @@
       "DEFAULT_PROFILE_NAME",
       "DEFAULT_REASONING_MAX_BYTES",
       "DEFAULT_SYSTEM_MESSAGE",
-      "DEFAULT_TAIL_REMINDER",
       "DEFAULT_TOOL_RESULT_CONTEXT_SHARE",
       "DEFAULT_TRANSCRIPT_MAX_TOTAL_BYTES",
       "DEFAULT_WEB_CONFIG",
@@ -52,6 +51,7 @@
       "LocalHarnessError",
       "LoopBudget",
       "LspSelfCorrection",
+      "RETIRED_KEYS",
       "SessionCost",
       "StreamLoopGuard",
       "Transcript",
@@ -77,6 +77,7 @@
       "scanForLeaks",
       "sensitiveFileInCommand",
       "sensitiveFileInRequest",
+      "stripRetiredKeys",
       "toolResultCapBytes",
       "transcriptJsonlBytes",
       "validateConfig",
@@ -365,6 +366,7 @@
       "projectTranscriptEvent",
       "recordingStatus",
       "renderDiagnosticReport",
+      "retiredKeysNotice",
       "runWorker",
       "sessionPromptOptions",
       "statusCommandText",
@@ -430,6 +432,6 @@
     "markdown": []
   },
   "bundles": {
-    "apps/vscode-extension/dist/extension.js": 2356
+    "apps/vscode-extension/dist/extension.js": 2416
   }
 }

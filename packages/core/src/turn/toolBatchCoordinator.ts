@@ -2,44 +2,47 @@
 
 import type {
   StopReason,
-  ToolAdapter,
   ToolCall,
+  ToolOutcome,
 } from "@localharness/protocol";
-import {
-  INSPECTION_PROGRESS_RECOVERY,
-  MALFORMED_TOOL_CALL_RECOVERY,
-  TOOL_FREE_FINAL_RECOVERY,
-} from "./continuation.js";
-import { toolCallIdentity } from "./duplicateCalls.js";
-import type { TurnProgressTracker } from "./progress.js";
+import { MALFORMED_TOOL_CALL_RECOVERY } from "./continuation.js";
 import type { RecoveryAllowance } from "./recovery.js";
-import type { StagnationBudget } from "./stagnation.js";
 import type { ToolCallPipeline } from "./toolCallPipeline.js";
 import type { WarningGate } from "./warningGate.js";
 
 export interface ToolBatchRecoveryDecision {
   kind: "recover";
-  reason: "malformed_tool_call" | "inspection_progress";
+  reason: "malformed_tool_call";
   attempt: number;
   message: string;
 }
 
 export type ToolBatchDecision =
-  | {
-      kind: "next_generation";
-      safeForContextEpoch: boolean;
-    }
+  | { kind: "next_generation" }
   | ToolBatchRecoveryDecision
   | { kind: "stop"; reason: StopReason; detail: string };
 
+/**
+ * A successful call advances the revision only when it changed at least one
+ * path. `run_command` build metadata is compiler output, not implementation
+ * work; a failed call can report paths without advancing the revision.
+ */
+function advancesRevision(
+  toolName: string,
+  outcome: ToolOutcome | undefined,
+): boolean {
+  const changedPaths = (outcome?.changedPaths ?? [])
+    .filter((entry) =>
+      toolName === "run_command" ? !entry.path.endsWith(".tsbuildinfo") : true,
+    )
+    .map((entry) => entry.path);
+  return outcome?.status === "succeeded" && changedPaths.length > 0;
+}
+
 export interface ToolBatchServices {
   pipeline: ToolCallPipeline;
-  toolsByName: ReadonlyMap<string, ToolAdapter>;
-  progress: TurnProgressTracker;
   warnings: WarningGate;
   recovery: RecoveryAllowance;
-  /** Turn-scoped anti-thrashing ceilings (P3); disabled unless configured. */
-  stagnation: StagnationBudget;
 }
 
 /**
@@ -54,10 +57,7 @@ export class ToolBatchCoordinator {
     toolCalls: readonly ToolCall[],
     signal?: AbortSignal,
   ): Promise<ToolBatchDecision> {
-    const { pipeline, progress, recovery, stagnation, toolsByName, warnings } =
-      this.services;
-    let allOutcomesSucceeded = true;
-
+    const { pipeline, recovery, warnings } = this.services;
     for (let index = 0; index < toolCalls.length; index++) {
       const call = toolCalls[index]!;
       if (signal?.aborted) {
@@ -101,46 +101,16 @@ export class ToolBatchCoordinator {
         }
       }
 
-      const spec = toolsByName.get(handled.request.name)?.spec;
-      if (handled.outcome?.status !== "succeeded") {
-        allOutcomesSucceeded = false;
-      }
-      const recordedProgress = progress.record(
+      const revisionAdvanced = advancesRevision(
         handled.request.name,
-        spec?.readonly === true,
         handled.outcome,
       );
-      const { mutated, changedPaths } = recordedProgress;
 
       // A revision belongs to the mutation that caused it. Every later
       // verified mutation re-runs detectors because it may repair the defect.
-      if (mutated) warnings.advanceRevision();
+      if (revisionAdvanced) warnings.advanceRevision();
       if (handled.warnings?.length) warnings.open(handled.warnings, call.id);
-      if (mutated) await warnings.recheck();
-
-      // Only calls that were answered are counted. A call the loop budget
-      // STOPPED the turn on has no outcome to observe, and charging it here
-      // would let a stagnation ceiling report itself in place of the breaker
-      // that really stopped the turn. A repetition of a failed call that the
-      // budget merely refused to run does have one — the failure it repeats —
-      // and is thrashing by definition, so it is charged.
-      //
-      // Checked before the recovery branches below: once a ceiling is crossed,
-      // injecting another continuation would spend more tokens on the loop the
-      // ceiling exists to end. Identity comes from the RAW provider arguments,
-      // the same rendering the duplicate collapse uses.
-      if (handled.outcome !== undefined && !handled.stop) {
-        const thrashing = stagnation.recordCall(
-          toolCallIdentity(call.function.name, call.function.arguments),
-          handled.outcome.status,
-          mutated,
-          changedPaths,
-        );
-        if (thrashing) {
-          pipeline.cancelRemaining(toolCalls.slice(index + 1), thrashing.reason);
-          return { kind: "stop", ...thrashing };
-        }
-      }
+      if (revisionAdvanced) await warnings.recheck();
 
       if (handled.stop) {
         // Identical-call recovery is intentionally absent: replay measurements
@@ -156,33 +126,6 @@ export class ToolBatchCoordinator {
       }
     }
 
-    // The whole batch ran: this is the only point where "did this generation
-    // advance anything?" can be answered. Recovery paths return earlier and
-    // are bounded by their own allowances instead.
-    const sterile = stagnation.endGeneration();
-    if (sterile) return { kind: "stop", ...sterile };
-
-    const checkpoint = progress.pendingCheckpoint();
-    if (checkpoint) {
-      const attempt = recovery.take("inspection_progress");
-      if (attempt !== undefined) {
-        const { forceToolFree } = progress.consumeCheckpoint(checkpoint);
-        return {
-          kind: "recover",
-          reason: "inspection_progress",
-          attempt,
-          message: forceToolFree
-            ? TOOL_FREE_FINAL_RECOVERY
-            : INSPECTION_PROGRESS_RECOVERY,
-        };
-      }
-    }
-
-    const safeForContextEpoch =
-      allOutcomesSucceeded && warnings.blocking().length === 0;
-    return {
-      kind: "next_generation",
-      safeForContextEpoch,
-    };
+    return { kind: "next_generation" };
   }
 }

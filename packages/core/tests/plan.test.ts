@@ -49,13 +49,20 @@ describe("PersistentPlan", () => {
     });
   });
 
+  it("has no reminder before the first plan is written", () => {
+    const plan = new PersistentPlan(new Transcript());
+    expect(plan.reminder()).toBeUndefined();
+  });
+
   it("clears an obsolete plan with an empty snapshot", async () => {
     const plan = new PersistentPlan(new Transcript());
     await execute(plan, firstPlan);
     const result = await execute(plan, { items: [] });
     expect(result.verification?.details).toContain("cleared");
     expect(plan.snapshot()).toEqual({ revision: 2, items: [] });
-    expect(plan.reminder()).toBeUndefined();
+    expect(plan.reminder()).toBe(
+      "[Host plan revision 2 is empty; previous plan reminders no longer apply.]",
+    );
   });
 
   it("renders a bounded host reminder with every current status", async () => {

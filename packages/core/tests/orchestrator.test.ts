@@ -254,86 +254,6 @@ describe("TurnOrchestrator", () => {
     ).toBe(false);
   });
 
-  it("uses a safe reasoning epoch to avoid the next context stop", async () => {
-    const run = async (withEpoch: boolean) => {
-      const calls: ChatMessage[][] = [];
-      const transcript = new Transcript();
-      const first = {
-        ...toolCallMessage("fake_tool", { path: "first" }, "c1"),
-        reasoning_content: "historical reasoning that the next request does not need",
-      };
-      let generation = 0;
-      const generate: GenerateFn = async (messages) => {
-        calls.push(messages);
-        generation += 1;
-        if (generation === 1) {
-          return {
-            message: first,
-            finishReason: "tool_calls",
-            metrics: { promptTokens: 89, completionTokens: 1 },
-          };
-        }
-        const historicalReasoningPresent = messages.some(
-          (message) => message.reasoning_content === first.reasoning_content,
-        );
-        if (generation === 2) {
-          return {
-            message: toolCallMessage("fake_tool", { path: "second" }, "c2"),
-            finishReason: "tool_calls",
-            // Without projection the next tool batch hits the 95% wall. The
-            // epoch makes exactly the same scripted work fit below it.
-            metrics: {
-              promptTokens: historicalReasoningPresent ? 95 : 93,
-            },
-          };
-        }
-        return {
-          message: { role: "assistant", content: "done" },
-          finishReason: "stop",
-          metrics: { promptTokens: 94 },
-        };
-      };
-      const result = await new TurnOrchestrator({
-        generate,
-        tools: [fakeAdapter({})],
-        transcript,
-        getContextSize: () => 100,
-        ...(withEpoch
-          ? {
-              contextEpoch: {
-                triggerRatio: 0.9,
-                minimumReclaimBytes: 1,
-                minimumGeneration: 1,
-              },
-            }
-          : {}),
-      }).runTurn("finish the two reads");
-      return { calls, first, result, transcript };
-    };
-
-    const baseline = await run(false);
-    const candidate = await run(true);
-
-    expect(baseline.result.stopReason).toBe("context_exhausted");
-    expect(candidate.result.stopReason).toBe("completed");
-    expect(candidate.calls).toHaveLength(3);
-    expect(candidate.calls[1]?.[1]?.reasoning_content).toBeUndefined();
-    // Projection is provider-only: the object adopted into canonical history
-    // and the audit trail are never rewritten to manufacture the extra room.
-    expect(candidate.first.reasoning_content).toContain("historical reasoning");
-    expect(candidate.transcript.all()).toContainEqual(
-      expect.objectContaining({
-        type: "context_epoch",
-        reasoningMessagesRemoved: 1,
-      }),
-    );
-    expect(
-      baseline.transcript
-        .all()
-        .some((event) => event.type === "context_epoch"),
-    ).toBe(false);
-  });
-
   it("maps a provider context rejection to context_exhausted", async () => {
     const error = Object.assign(new Error("request exceeds n_ctx"), {
       code: "PROVIDER_CONTEXT_EXCEEDED",
@@ -519,9 +439,22 @@ describe("TurnOrchestrator", () => {
     );
   });
 
-  it("keeps the reminder in place across generations without persisting it", async () => {
+  it("keeps the plan reminder in place across generations without persisting it", async () => {
     const { generate, calls } = scriptedGenerate([
-      toolCallMessage("fake_tool", {}),
+      toolCallMessage(
+        "update_plan",
+        {
+          items: [
+            {
+              id: "a",
+              title: "keep the plan reminder covered",
+              status: "pending",
+            },
+          ],
+        },
+        "plan-1",
+      ),
+      toolCallMessage("fake_tool", {}, "fake-1"),
       { role: "assistant", content: "done" },
     ]);
     const transcript = new Transcript();
@@ -529,26 +462,118 @@ describe("TurnOrchestrator", () => {
       generate,
       tools: [fakeAdapter({})],
       transcript,
-      tailReminder: "host policy",
     }).runTurn("go");
 
-    expect(calls).toHaveLength(2);
-    for (const messages of calls) {
-      expect(
-        messages.filter((message) =>
-          message.content.includes("<host-policy-reminder>"),
-        ),
-      ).toHaveLength(1);
-    }
-    expect(calls[0]?.at(-1)).toMatchObject({
+    expect(calls).toHaveLength(3);
+    expect(calls[0]?.some((message) =>
+      message.content.includes("<host-policy-reminder>"),
+    )).toBe(false);
+    expect(calls[1]?.at(-1)).toMatchObject({
       role: "user",
-      content: expect.stringContaining("host policy"),
+      content: expect.stringContaining("Host plan revision 1"),
     });
-    expect(calls[1]?.slice(0, calls[0]?.length)).toEqual(calls[0]);
-    expect(transcript.all()).not.toContainEqual(
-      expect.objectContaining({ text: expect.stringContaining("host policy") }),
+    expect(calls[1]?.at(-1)?.content).toContain(
+      "[pending] a: keep the plan reminder covered",
     );
-    expect(calls[1]?.some((message) => message.role === "tool")).toBe(true);
+    expect(calls[2]?.slice(0, calls[1]?.length)).toEqual(calls[1]);
+    expect(
+      historyFromEvents(transcript.all()).some((message) =>
+        message.content.includes("<host-policy-reminder>"),
+      ),
+    ).toBe(false);
+    expect(calls[2]?.some((message) => message.role === "tool")).toBe(true);
+  });
+
+  it("retires a cleared plan without moving the previous reminder", async () => {
+    const { generate, calls } = scriptedGenerate([
+      toolCallMessage(
+        "update_plan",
+        {
+          items: [
+            { id: "a", title: "keep the old reminder", status: "pending" },
+          ],
+        },
+        "plan-1",
+      ),
+      toolCallMessage("update_plan", { items: [] }, "plan-2"),
+      { role: "assistant", content: "done" },
+    ]);
+    const transcript = new Transcript();
+    await new TurnOrchestrator({
+      generate,
+      tools: [],
+      transcript,
+    }).runTurn("go");
+
+    expect(calls).toHaveLength(3);
+    expect(
+      calls[0]?.some((message) =>
+        message.content.includes("<host-policy-reminder>"),
+      ),
+    ).toBe(false);
+    expect(calls[1]?.at(-1)?.content).toContain("Host plan revision 1");
+    expect(calls[2]?.at(-1)?.content).toContain(
+      "Host plan revision 2 is empty; previous plan reminders no longer apply.",
+    );
+    expect(calls[2]?.slice(0, calls[1]!.length)).toEqual(calls[1]);
+    expect(
+      calls[2]?.filter((message) =>
+        message.content.includes("Host plan revision 1"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("does not nudge or hide tools during twenty consecutive read-only calls", async () => {
+    const script: ChatMessage[] = Array.from({ length: 20 }, (_, index) =>
+      toolCallMessage(
+        index % 2 === 0 ? "read_file" : "search_text",
+        {},
+        `read-${index + 1}`,
+      ),
+    );
+    script.push({ role: "assistant", content: "done" });
+    const requests: Array<{ messages: ChatMessage[]; tools: string[] }> = [];
+    const generate: GenerateFn = async (messages, tools) => {
+      requests.push({
+        messages: [...messages],
+        tools: tools.map((tool) => tool.function.name),
+      });
+      const message = script.shift();
+      if (!message) throw new Error("script exhausted");
+      return {
+        message,
+        finishReason: message.tool_calls ? "tool_calls" : "stop",
+      };
+    };
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [
+        fakeAdapter({ name: "read_file", readonly: true }),
+        fakeAdapter({ name: "search_text", readonly: true }),
+      ],
+      transcript,
+    }).runTurn("inspect");
+
+    expect(result.stopReason).toBe("completed");
+    expect(requests).toHaveLength(21);
+    const expectedTools = ["read_file", "search_text", "update_plan"];
+    for (const request of requests) {
+      expect(request.tools).toEqual(expectedTools);
+      expect(
+        request.messages
+          .filter((message) => message.role === "user")
+          .map((message) => message.content),
+      ).toEqual(["inspect"]);
+    }
+    expect(
+      transcript.all().some((event) => event.type === "turn_continuation"),
+    ).toBe(false);
+    expect(
+      historyFromEvents(transcript.all())
+        .filter((message) => message.role === "user")
+        .map((message) => message.content),
+    ).toEqual(["inspect"]);
   });
 
   it("pauses a verified mutation for host review and reports an undo to the model", async () => {
@@ -2186,6 +2211,32 @@ describe("TurnOrchestrator", () => {
     }).runTurn("continue");
     expect(calls[0]!.at(-1)?.content).toContain("Host plan revision 7");
     expect(calls[0]!.at(-1)?.content).toContain("finish: Finish the migration");
+  });
+
+  it("restores an empty plan reminder when a session resumes", async () => {
+    const initialHistory: ChatMessage[] = [
+      { role: "user", content: "previous request" },
+      { role: "assistant", content: "previous answer" },
+    ];
+    const { generate, calls } = scriptedGenerate([
+      { role: "assistant", content: "resumed" },
+    ]);
+    await new TurnOrchestrator({
+      generate,
+      tools: [],
+      transcript: new Transcript(),
+      initialHistory,
+      initialPlan: { revision: 7, items: [] },
+    }).runTurn("continue");
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.slice(0, -1)).toEqual([
+      ...initialHistory,
+      { role: "user", content: "continue" },
+    ]);
+    expect(calls[0]?.at(-1)?.content).toContain(
+      "Host plan revision 7 is empty; previous plan reminders no longer apply.",
+    );
   });
 
   // The spend warning measures THE TURN. Surviving it turns into a lie: the

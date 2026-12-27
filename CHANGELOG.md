@@ -721,6 +721,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are ignored with a startup warning and can be deleted.
 
 ### Fixed
+- **A cleared plan now retires earlier reminders in the provider context.** The empty-plan reminder names its revision and says previous plan reminders no longer apply, without moving the old reminder.
 - **Large `git_diff` results become bounded file summaries.** Above 32 KiB, multi-file diffs list numstat totals and per-file counts, including renames and binaries, while single-file diffs keep the 96 KiB text cap.
 - **Repeated host-commit failures and skips are reported once per session and workspace.** The notice resets after a successful commit and is shared by all four verified mutation tools.
 - **read_file alternates an unchanged repeat pointer with the full text.** The pointer no longer includes a request number and explains how to recover the content; changed and truncated copies follow the same cycle.

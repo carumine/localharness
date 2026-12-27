@@ -10,15 +10,10 @@ import { describe, expect, it, vi } from "vitest";
 import { LoopBudget } from "../src/budget.js";
 import { Transcript } from "../src/transcript.js";
 import type { RecheckWarningsFn } from "../src/turn/options.js";
-import { TurnProgressTracker } from "../src/turn/progress.js";
 import {
   RecoveryAllowance,
   type RecoveryLimits,
 } from "../src/turn/recovery.js";
-import {
-  StagnationBudget,
-  type StagnationLimits,
-} from "../src/turn/stagnation.js";
 import { ToolBatchCoordinator } from "../src/turn/toolBatchCoordinator.js";
 import { ToolCallPipeline } from "../src/turn/toolCallPipeline.js";
 import { WarningGate } from "../src/turn/warningGate.js";
@@ -67,14 +62,12 @@ function adapter(options: {
 function setup(options: {
   adapters?: readonly ToolAdapter[];
   recovery?: RecoveryLimits;
-  progress?: ConstructorParameters<typeof TurnProgressTracker>[0];
   recheckWarnings?: RecheckWarningsFn;
-  stagnation?: StagnationLimits;
 } = {}): {
   coordinator: ToolBatchCoordinator;
   transcript: Transcript;
   history: ChatMessage[];
-  progress: TurnProgressTracker;
+  warnings: WarningGate;
 } {
   const transcript = new Transcript();
   const history: ChatMessage[] = [];
@@ -92,7 +85,6 @@ function setup(options: {
     toolsByName,
     history,
   );
-  const progress = new TurnProgressTracker(options.progress ?? {});
   const warnings = new WarningGate({
     transcript,
     ...(options.recheckWarnings
@@ -102,18 +94,21 @@ function setup(options: {
   return {
     coordinator: new ToolBatchCoordinator({
       pipeline,
-      toolsByName,
-      progress,
       warnings,
       recovery: new RecoveryAllowance(options.recovery ?? {}),
-      // Unarmed unless a case says otherwise: with no limits every ceiling is
-      // disabled, so these cases measure the coordinator alone.
-      stagnation: new StagnationBudget(options.stagnation),
     }),
     transcript,
     history,
-    progress,
+    warnings,
   };
+}
+
+function setupWithOpenBlockingWarning(adapters: readonly ToolAdapter[]) {
+  const recheckWarnings = vi.fn(async () => [DANGLING.id]);
+  const context = setup({ adapters, recheckWarnings });
+  context.warnings.open([DANGLING], "before");
+  expect(context.warnings.blocking()).toHaveLength(1);
+  return { ...context, recheckWarnings };
 }
 
 describe("ToolBatchCoordinator", () => {
@@ -187,24 +182,6 @@ describe("ToolBatchCoordinator", () => {
     );
   });
 
-  it("turns an inspection checkpoint into a typed recovery decision", async () => {
-    const read = adapter({ name: "read_file", readonly: true });
-    const { coordinator, progress } = setup({
-      adapters: [read],
-      recovery: { inspection_progress: 1 },
-      progress: { maxReadOnlyCallsBeforeProgressNudge: 1 },
-    });
-
-    const decision = await coordinator.run([call("read", "read_file")]);
-
-    expect(decision).toMatchObject({
-      kind: "recover",
-      reason: "inspection_progress",
-      attempt: 1,
-    });
-    expect(progress.pendingCheckpoint()).toBeUndefined();
-  });
-
   it("opens and rechecks warnings after the mutation that raised them", async () => {
     const patch = adapter({
       name: "edit_file",
@@ -224,10 +201,7 @@ describe("ToolBatchCoordinator", () => {
 
     await expect(
       coordinator.run([call("patch", "edit_file")]),
-    ).resolves.toMatchObject({
-      kind: "next_generation",
-      safeForContextEpoch: true,
-    });
+    ).resolves.toMatchObject({ kind: "next_generation" });
     expect(recheckWarnings).toHaveBeenCalledWith([DANGLING]);
     const warningEvents = transcript
       .all()
@@ -241,86 +215,101 @@ describe("ToolBatchCoordinator", () => {
     ]);
   });
 
-  it("marks a batch with a failed outcome unsafe for context epochs", async () => {
-    const { coordinator } = setup();
+  it("does not recheck for run_command build metadata alone", async () => {
+    const command = adapter({
+      name: "run_command",
+      raw: {
+        observations: [],
+        changedPaths: [
+          {
+            path: "apps/web/tsconfig.tsbuildinfo",
+            expectedKind: "file",
+            operation: "update",
+          },
+        ],
+      },
+    });
+    const { coordinator, recheckWarnings } =
+      setupWithOpenBlockingWarning([command]);
 
     await expect(
-      coordinator.run([call("missing", "unknown_tool")]),
-    ).resolves.toEqual({
-      kind: "next_generation",
-      safeForContextEpoch: false,
-    });
+      coordinator.run([call("metadata", "run_command")]),
+    ).resolves.toMatchObject({ kind: "next_generation" });
+    expect(recheckWarnings).not.toHaveBeenCalled();
   });
 
-  it("withholds a verified patch when a later call of the same batch fails", async () => {
-    // The batch is the unit of trust: a patch that landed before an unrelated
-    // failure is real, but the workspace the batch left behind is not one the
-    // host may summarize away.
+  it("rechecks when run_command also reports a source path", async () => {
+    const command = adapter({
+      name: "run_command",
+      raw: {
+        observations: [],
+        changedPaths: [
+          {
+            path: "apps/web/tsconfig.tsbuildinfo",
+            expectedKind: "file",
+            operation: "update",
+          },
+          { path: "src/routes.ts", expectedKind: "file", operation: "update" },
+        ],
+      },
+    });
+    const { coordinator, recheckWarnings } =
+      setupWithOpenBlockingWarning([command]);
+
+    await expect(
+      coordinator.run([call("source", "run_command")]),
+    ).resolves.toMatchObject({ kind: "next_generation" });
+    expect(recheckWarnings).toHaveBeenCalledTimes(1);
+    expect(recheckWarnings).toHaveBeenCalledWith([DANGLING]);
+  });
+
+  it("rechecks for edit_file build metadata", async () => {
     const patch = adapter({
       name: "edit_file",
       raw: {
         observations: [],
         changedPaths: [
-          { path: "src/routes.ts", expectedKind: "file", operation: "update" },
+          {
+            path: "apps/web/tsconfig.tsbuildinfo",
+            expectedKind: "file",
+            operation: "update",
+          },
         ],
       },
     });
-    const { coordinator } = setup({ adapters: [patch] });
+    const { coordinator, recheckWarnings } =
+      setupWithOpenBlockingWarning([patch]);
 
     await expect(
-      coordinator.run([
-        call("patch", "edit_file"),
-        call("missing", "unknown_tool"),
-      ]),
-    ).resolves.toEqual({
-      kind: "next_generation",
-      safeForContextEpoch: false,
-    });
+      coordinator.run([call("metadata", "edit_file")]),
+    ).resolves.toMatchObject({ kind: "next_generation" });
+    expect(recheckWarnings).toHaveBeenCalledTimes(1);
+    expect(recheckWarnings).toHaveBeenCalledWith([DANGLING]);
   });
 
-  it("withholds a verified patch while a blocking warning stays open", async () => {
-    const patch = adapter({
-      name: "edit_file",
+  it("does not recheck after a failed call that reports paths", async () => {
+    const command = adapter({
+      name: "run_command",
       raw: {
         observations: [],
         changedPaths: [
           { path: "src/routes.ts", expectedKind: "file", operation: "update" },
         ],
-        warnings: [DANGLING],
+        error: { code: "COMMAND_FAILED", message: "command failed" },
       },
     });
-    const { coordinator } = setup({
-      adapters: [patch],
-      // The detector still reports the finding: nothing resolved it.
-      recheckWarnings: async () => [DANGLING.id],
-    });
+    const { coordinator, transcript, recheckWarnings } =
+      setupWithOpenBlockingWarning([command]);
 
     await expect(
-      coordinator.run([call("patch", "edit_file")]),
-    ).resolves.toEqual({
-      kind: "next_generation",
-      safeForContextEpoch: false,
-    });
-  });
-
-  it("withholds an edit_file whose changed paths were only observed", async () => {
-    const patch = adapter({
-      name: "edit_file",
-      raw: {
-        observations: [],
-        changedPaths: [
-          { path: "src/routes.ts", expectedKind: "file", operation: "update" },
-        ],
-        changedPathsOrigin: "observed",
-      },
-    });
-    const { coordinator } = setup({ adapters: [patch] });
-
-    await expect(
-      coordinator.run([call("patch", "edit_file")]),
-    ).resolves.toEqual({
-      kind: "next_generation",
-      safeForContextEpoch: true,
-    });
+      coordinator.run([call("failed", "run_command")]),
+    ).resolves.toMatchObject({ kind: "next_generation" });
+    expect(recheckWarnings).not.toHaveBeenCalled();
+    expect(transcript.all()).toContainEqual(
+      expect.objectContaining({
+        type: "tool_call_finished",
+        outcome: expect.objectContaining({ status: "failed" }),
+      }),
+    );
   });
 });
