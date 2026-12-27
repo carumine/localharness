@@ -161,7 +161,6 @@
       "autoCommitAppliesTo",
       "browserPromptBlock",
       "capturePatchReviewSnapshots",
-      "changeImpactTool",
       "changePassphrase",
       "codeIndexPath",
       "codebaseSearchTool",
@@ -199,7 +198,6 @@
       "defaultTranscriptPath",
       "deleteChat",
       "deleteFileTool",
-      "dependencyTool",
       "describeKeyring",
       "describeRecovery",
       "deserializeKeys",
@@ -219,10 +217,6 @@
       "finalizePatchReviewSnapshots",
       "findFilesTool",
       "formatConsultPreview",
-      "gitBlameTool",
-      "gitDiffTool",
-      "gitLogTool",
-      "gitStatusTool",
       "globalConfigPath",
       "hashFile",
       "httpEmbedder",
@@ -432,6 +426,6 @@
     "markdown": []
   },
   "bundles": {
-    "apps/vscode-extension/dist/extension.js": 2416
+    "apps/vscode-extension/dist/extension.js": 2383
   }
 }

@@ -465,7 +465,7 @@ export class TurnExecution {
           // is usually the newest tool results, which no model has read and
           // no cache holds. Cut to what the window has room for, the same
           // request is sent again and the conversation stays whole. Measured
-          // with GLM-5.3-Flash and a 48K window: a 107 KB git_status took the
+          // with GLM-5.3-Flash and a 48K window: a 107 KB repository status result took the
           // request to 60,590 tokens; the 88 KB of history behind it fitted,
           // and were replaced by a host-written note all the same.
           if (!resultsRecut && this.recutUnseenResults(error)) {

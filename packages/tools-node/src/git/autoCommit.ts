@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PathChange, ToolAdapter } from "@localharness/protocol";
 import { isRepositoryInternalsPath, resolveWithinWorkspace } from "../common.js";
-import { runGit, type GitOutput } from "./tools.js";
+import { runGit, type GitOutput } from "./runGit.js";
 
 /**
  * The dedicated branch carrying one commit per verified mutation. Chosen, not

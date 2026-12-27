@@ -102,8 +102,7 @@ policies decide which are registered and which ask first.
 | Files | `read_file`, `write_file`, `edit_file`, `delete_file`, `find_files`, `search_text` | Paths confined to the real workspace; output bounded; `read_file` answers with changed lines after a context handoff; multi-file edits are transactional and recoverable after a kill |
 | Terminal | `run_command` | One launch point for every process (`check-process-seam`); per-command timeouts from the profile; a timeout or Stop kills the whole process group (POSIX) or tree (Windows); output kept head and tail; ANSI colour stripped; sensitive-file readers caught by name |
 | Background processes | `start_process`, `read_process_output`, `await_process_output`, `stop_process` | Registered only with `tools.backgroundProcesses: true` |
-| Git | `git_status`, `git_diff`, `git_log`, `git_blame` | Work in a folder of repositories too |
-| Code intelligence | `analyze_change`, `get_dependencies`, `rename_symbol` and the LSP suite | See [Code intelligence](#code-intelligence) |
+| Code intelligence | `rename_symbol` and the LSP suite | See [Code intelligence](#code-intelligence) |
 | Web | `web_search`, `web_fetch` | Always registered; `tools.webPolicy` decides; DuckDuckGo then Brave Search, the result names the engine; `web_fetch` returns Markdown in parts |
 | Memory | `memory_save`, `memory_search`, `memory_forget`, `codebase_search` | With `memory:`; `codebase_search` with `memory.codeIndex: true` |
 | Other hosts | `consult_expert`, `delegate_task` | See [Consultation and delegation](#consultation-and-delegation) |
@@ -380,16 +379,12 @@ over HTTPS.
   re-summarised, the transcript is replayed to the new endpoint.
 - **`/compact [focus]`** summarises and continues; **context handoff**
   (`agent.contextHandoff`) opens a fresh context with a note near the window
-  limit; **context epochs** (`agent.contextEpoch`) reclaim provider-only
-  reasoning history without touching the transcript.
+  limit.
 - **Model options**: `contextSize`, `maxOutputTokens`, sampling, reasoning
   effort, `chatTemplateKwargs`, `supportsImages`, `requireListedModel`.
 - **Robustness**: a request the provider refuses for its size, a network blip,
   an answer cut at the output limit or a stalled stream are handled without
   ending the chat; a host reminder never breaks the provider's cached prefix.
-- **Tool routing and observation projection** narrow what the provider sees
-  per turn while the host keeps the full catalogue and the transcript keeps
-  results whole.
 
 ## Code intelligence
 
@@ -401,7 +396,7 @@ over HTTPS.
 - **Blocking warnings**: a relative import that resolves to nothing must be
   acknowledged before the turn ends.
 - **Syntax trees**: tree-sitter grammars (vendored WASM with sources and hashes)
-  behind `analyze_change` and `get_dependencies`.
+  behind file editing and syntax rechecks.
 
 ## Installation and packaging
 

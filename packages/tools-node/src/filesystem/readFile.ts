@@ -41,7 +41,7 @@ import { diffHunks } from "../editing/patch/lineDiff.js";
 
 /** Hard cap on bytes loaded into memory for one read. */
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
-/** Chars actually shown to the model; aligned with the git_diff bound. */
+/** Chars actually shown to the model; aligned with the tool result bound. */
 const MAX_CONTENT_CHARS = 96 * 1024;
 /** Window scanned for NUL bytes to detect binary content. */
 const BINARY_PROBE_BYTES = 8_192;

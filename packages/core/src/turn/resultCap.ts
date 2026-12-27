@@ -3,20 +3,18 @@
  *
  * ## Why a ceiling nobody configured
  *
- * The observation projection (observationProjection.ts) is opt-in and per
- * tool, so a tool the profile did not name has no bound of its own. Measured
- * with GLM-5.3-Flash and a 48K window: one `git_status` on a folder of
- * 24 repositories returned 107 KB — about 32K tokens on top of the 28K
+ * A single tool result can be large enough to exhaust the context window.
+ * Measured with GLM-5.3-Flash and a 48K window: one repository-wide status
+ * result on a folder of 24 repositories returned 107 KB — about 32K tokens on top of the 28K
  * already in the window. The provider refused the request, the context was
  * handed over with a host-written note, and ten minutes of reading were done
  * again. No single result is worth the whole conversation, so the host bounds
- * every one of them to a share of the window, whether or not a projection is
- * configured.
+ * every one of them to a share of the window.
  *
  * ## Where the cut happens
  *
- * At first emission, like the projection and for the same reason: text the
- * provider has already cached is never rewritten. The one exception is a
+ * At first emission, for the same reason: text the provider has already cached
+ * is never rewritten. The one exception is a
  * request the provider REFUSED for its size — its new results are in no cache,
  * so they can be cut further and the same request sent again (see
  * TurnExecution.recutUnseenResults).
@@ -29,7 +27,95 @@
  */
 
 import { utf8Bytes } from "../bytes.js";
-import { keepHeadAndTail } from "./observationProjection.js";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/**
+ * How the budget is split. The tail is the larger share on purpose: a build
+ * log, a test run and a stack trace all put the actionable line last, and the
+ * head is kept only so the model can still see what it started.
+ */
+const HEAD_SHARE = 0.3;
+
+/** Cut a UTF-8-safe prefix: never split a multi-byte sequence. */
+function utf8Prefix(text: string, maxBytes: number): string {
+  const bytes = encoder.encode(text);
+  if (bytes.length <= maxBytes) return text;
+  let end = maxBytes;
+  while (end > 0 && (bytes[end]! & 0b1100_0000) === 0b1000_0000) end -= 1;
+  return decoder.decode(bytes.subarray(0, end));
+}
+
+/** Cut a UTF-8-safe suffix: never start inside a multi-byte sequence. */
+function utf8Suffix(text: string, maxBytes: number): string {
+  const bytes = encoder.encode(text);
+  if (bytes.length <= maxBytes) return text;
+  let start = bytes.length - maxBytes;
+  while (start < bytes.length && (bytes[start]! & 0b1100_0000) === 0b1000_0000) {
+    start += 1;
+  }
+  return decoder.decode(bytes.subarray(start));
+}
+
+/**
+ * Prefer a line boundary, but only when one is close enough that snapping to
+ * it keeps most of the slice. Command output and file content are read by
+ * line, and half a first line reads as corruption; a single enormous line
+ * (minified bundle, one-line JSON) has no boundary to snap to and keeps its
+ * raw cut rather than losing the whole slice.
+ */
+function snapHead(text: string): string {
+  const cut = text.lastIndexOf("\n");
+  return cut >= 0 && cut >= text.length / 2 ? text.slice(0, cut) : text;
+}
+
+function snapTail(text: string): string {
+  const cut = text.indexOf("\n");
+  return cut >= 0 && cut <= text.length / 2 ? text.slice(cut + 1) : text;
+}
+
+function countLines(text: string): number {
+  if (text === "") return 0;
+  let lines = 1;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] === "\n") lines += 1;
+  }
+  return lines;
+}
+
+/** The two ends of a text kept verbatim, and what lies between them. */
+export interface KeptHeadAndTail {
+  head: string;
+  tail: string;
+  /** UTF-8 bytes left out between the two. */
+  elidedBytes: number;
+  /** Lines left out between the two. */
+  elidedLines: number;
+}
+
+/**
+ * Keep the start and the end of `text` within `retainedBytes` UTF-8 bytes,
+ * cut at line boundaries where one is near. Undefined when nothing would be
+ * left out. The head/tail cut is now only the shape of the cap on a tool
+ * result; it keeps both ends verbatim and reports what was left out.
+ */
+export function keepHeadAndTail(
+  text: string,
+  retainedBytes: number,
+): KeptHeadAndTail | undefined {
+  const headBudget = Math.floor(retainedBytes * HEAD_SHARE);
+  const head = snapHead(utf8Prefix(text, headBudget));
+  const tail = snapTail(utf8Suffix(text, retainedBytes - headBudget));
+  const elidedBytes = utf8Bytes(text) - utf8Bytes(head) - utf8Bytes(tail);
+  if (elidedBytes <= 0) return undefined;
+  return {
+    head,
+    tail,
+    elidedBytes,
+    elidedLines: Math.max(0, countLines(text) - countLines(head) - countLines(tail)),
+  };
+}
 
 /** The share of the window one result may take when the profile says nothing. */
 export const DEFAULT_TOOL_RESULT_CONTEXT_SHARE = 0.2;
@@ -55,9 +141,6 @@ const REST_HINTS: Readonly<Record<string, string>> = {
   run_command:
     "it is not stored: re-run the command with a filter (grep, head, tail), or redirect " +
     "its output to a file and read the part that is needed",
-  git_status: "ask again with a path inside one repository or directory",
-  git_diff: "ask for one path at a time",
-  git_log: "ask for fewer commits or one path",
   read_process_output:
     "it is not stored: the process output that is still buffered can be read again in smaller steps",
   await_process_output:
@@ -134,7 +217,7 @@ function cutMiddle(
   };
   // The marker's own length depends on the counts it states, so it cannot be
   // subtracted up front: search for the largest kept slice that fits with it.
-  // Deterministic and bounded, like the search projectObservationMessage does.
+  // Deterministic and bounded, even for very large results.
   let low = 0;
   let high = Math.max(0, budget);
   let best: string | undefined;

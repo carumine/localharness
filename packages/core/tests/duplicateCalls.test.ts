@@ -34,8 +34,8 @@ describe("toolCallIdentity", () => {
 
   it("treats absent arguments and an empty object as the same call", () => {
     // Both reach the adapters as {}: parseToolArguments maps "" to {}.
-    expect(toolCallIdentity("git_status", "")).toBe(
-      toolCallIdentity("git_status", "{}"),
+    expect(toolCallIdentity("search_text", "")).toBe(
+      toolCallIdentity("search_text", "{}"),
     );
   });
 
@@ -70,7 +70,7 @@ describe("dedupeToolCalls", () => {
     const calls = [
       call("c1", "read_file", '{"path":"a.ts"}'),
       call("c2", "read_file", '{"path":"b.ts"}'),
-      call("c3", "git_status", "{}"),
+      call("c3", "search_text", "{}"),
     ];
     const deduped = dedupeToolCalls(calls);
     expect(deduped.calls).toBe(calls);
@@ -79,7 +79,7 @@ describe("dedupeToolCalls", () => {
 
   it("collapses hundreds of exact copies into the first one", () => {
     const calls = Array.from({ length: 628 }, (_, index) =>
-      call(`c${index}`, "git_status", "{}"),
+      call(`c${index}`, "search_text", "{}"),
     );
     const deduped = dedupeToolCalls(calls);
 
@@ -88,17 +88,17 @@ describe("dedupeToolCalls", () => {
       received: 628,
       unique: 1,
       dropped: 627,
-      tools: ["git_status"],
+      tools: ["search_text"],
     });
   });
 
   it("keeps the first occurrence of each identity in order", () => {
     const calls = [
       call("c1", "read_file", '{"path":"a.ts"}'),
-      call("c2", "git_status", "{}"),
+      call("c2", "search_text", "{}"),
       call("c3", "read_file", '{"path":"a.ts"}'),
       call("c4", "read_file", '{"path":"b.ts"}'),
-      call("c5", "git_status", "{}"),
+      call("c5", "search_text", "{}"),
     ];
     const deduped = dedupeToolCalls(calls);
 
@@ -107,7 +107,7 @@ describe("dedupeToolCalls", () => {
       received: 5,
       unique: 3,
       dropped: 2,
-      tools: ["read_file", "git_status"],
+      tools: ["read_file", "search_text"],
     });
   });
 
@@ -183,7 +183,7 @@ describe("limitToolCalls", () => {
   // a flood of copies must never show up as a truncation.
   it("runs after deduplication, so a flood of copies spends one slot", () => {
     const flood = Array.from({ length: 628 }, (_, index) =>
-      call(`c${index}`, "git_status", "{}"),
+      call(`c${index}`, "search_text", "{}"),
     );
     const deduped = dedupeToolCalls(flood);
 

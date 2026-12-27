@@ -23,7 +23,7 @@ import { diffChange } from "./support/diffPlan.js";
 import { resolveShell, runCommandTool } from "../src/execution/runCommand.js";
 import { findFilesTool } from "../src/filesystem/findFiles.js";
 import { searchTextTool } from "../src/filesystem/searchText.js";
-import { gitStatusTool } from "../src/git/tools.js";
+import { execToolProcess } from "../src/execution/process/execToolProcess.js";
 import { createLspTools } from "../src/lsp/tools.js";
 
 async function workspace(): Promise<string> {
@@ -55,11 +55,16 @@ describe("cancellation: long read-only work", () => {
     }
   });
 
-  it("reports the git call as cancelled rather than as a broken repository", async () => {
+  it("kills a git process when Stop arrived first", async () => {
     const root = await workspace();
-    const raw = await gitStatusTool(root).execute({}, { signal: stopped() });
-    expect(raw.error?.code).toBe(CANCELLED_CODE);
-    expect(raw.error?.code).not.toBe("GIT_NO_REPOSITORY");
+    const result = await execToolProcess("git", ["status"], {
+      cwd: root,
+      timeoutMs: 30_000,
+      maxOutputChars: 1024,
+      signal: stopped(),
+    });
+    expect(result.cancelled).toBe(true);
+    expect(result.timedOut).toBe(false);
   });
 });
 

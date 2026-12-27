@@ -71,6 +71,13 @@ describe("readable arguments instead of the whole JSON", () => {
     expect(rendered).toContain("alpha");
   });
 
+  it("uses the generic argument shape for retired tool names", () => {
+    expect(describeArguments("git_status", { path: "src" })).toBe('{"path":"src"}');
+    expect(describeArguments("get_dependencies", { file: "src/a.ts" })).toBe(
+      '{"file":"src/a.ts"}',
+    );
+  });
+
   it("truncates long values instead of dumping them", () => {
     const rendered = describeArguments("run_command", {
       command: `echo ${"a".repeat(200)}`,

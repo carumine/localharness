@@ -5,26 +5,18 @@
  * bounded: files scanned, bytes read, matches returned, payload bytes.
  */
 
-import { readFile } from "node:fs/promises";
 import type { RawExecution, ToolAdapter, Verification } from "@localharness/protocol";
 import {
   observe,
   readScannableText,
   requireString,
   resolveRealWithinWorkspace,
-  sha256,
   statKind,
   throwIfCancelled,
   ToolArgumentError,
   toToolError,
 } from "../common.js";
 import { RegexLineScanner, RegexScanTimeoutError } from "./regexScan.js";
-import {
-  conceptualCodeSearch,
-  looksConceptual,
-  type ConceptualCandidate,
-  type ConceptualSearchLimits,
-} from "../analysis/retrieval/conceptualSearch.js";
 import { walkWorkspace } from "./workspaceWalk.js";
 
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -52,8 +44,6 @@ const DEFAULT_REGEX_BUDGET_MS = 2_000;
 export interface SearchTextOptions {
   /** Override the regex matching budget (tests use a small value). */
   regexBudgetMs?: number;
-  /** Bounded conceptual fallback overrides; omitted uses production caps. */
-  conceptual?: ConceptualSearchLimits | false;
   /**
    * Files never read, by workspace-relative path: the host passes the
    * credential-file guard (`tools.sensitiveFiles`) here, so a search across
@@ -79,7 +69,6 @@ interface ScanResult {
   filesMatched: number;
   totalMatches: number;
   matches: TextMatch[];
-  conceptualCandidates: ConceptualCandidate[];
 }
 
 export function searchTextTool(
@@ -91,7 +80,7 @@ export function searchTextTool(
     spec: {
       name: "search_text",
       description:
-        "Search file contents across the workspace (like grep). Case-insensitive literal match by default; set regex=true for a JavaScript regular expression (bounded by a matching time budget — an expensive backtracking pattern fails with REGEX_TIMEOUT). Returns file, 1-based line, 0-based character and the matching line text. Dependency/build directories and binary files are skipped. A natural-language-shaped literal miss also returns bounded conceptualFallback suggestions ranked locally from code, paths and bilingual engineering concepts; these are suggestions, never proof of absence. If scanTruncated is true the literal scan hit a resource bound.",
+        "Search file contents across the workspace (like grep). Case-insensitive literal match by default; set regex=true for a JavaScript regular expression (bounded by a matching time budget — an expensive backtracking pattern fails with REGEX_TIMEOUT). Returns file, 1-based line, 0-based character and the matching line text. Dependency/build directories and binary files are skipped. If scanTruncated is true the literal scan hit a resource bound.",
       parameters: {
         type: "object",
         required: ["query"],
@@ -231,7 +220,6 @@ export function searchTextTool(
           let filesMatched = 0;
           let totalMatches = 0;
           const matches: TextMatch[] = [];
-          const conceptualCandidates: ConceptualCandidate[] = [];
 
           for (const entry of entries) {
             // Per file, not per walk: the scan of a large tree is the second
@@ -265,7 +253,6 @@ export function searchTextTool(
                 ? `${relRoot.replaceAll("\\", "/")}/`
                 : "";
             const file = `${prefix}${entry.relative}`;
-            conceptualCandidates.push({ absolute: entry.absolute, file });
             let matchedThisFile = false;
             const lines = content
               .split(/\r?\n/)
@@ -299,7 +286,6 @@ export function searchTextTool(
             filesMatched,
             totalMatches,
             matches,
-            conceptualCandidates,
           };
         };
 
@@ -324,25 +310,6 @@ export function searchTextTool(
         const effectiveUseRegex = useRegex || regexFallback;
 
         const bounded = boundJsonBytes(scan.matches, MAX_RESULT_JSON_BYTES);
-        const conceptualReport =
-          scan.totalMatches === 0 &&
-          !useRegex &&
-          options.conceptual !== false &&
-          looksConceptual(query)
-            ? await conceptualCodeSearch(
-                scan.conceptualCandidates,
-                query,
-                Math.min(limit, 10),
-                options.conceptual,
-              )
-            : undefined;
-        const rankedConceptualResults = (conceptualReport?.results ?? []).slice(
-          0,
-          Math.min(limit, 10),
-        );
-        const conceptualResults = rankedConceptualResults.map(
-          ({ sha256: _sha256, ...result }) => result,
-        );
         const hints = explainEmptyResult({
           totalMatches: scan.totalMatches,
           filesScanned: scan.filesScanned,
@@ -351,8 +318,6 @@ export function searchTextTool(
           hasExtensionFilter: extensions !== undefined,
           filesExcluded: scan.filesExcluded,
           directoriesExcluded,
-          conceptualRan: conceptualReport !== undefined,
-          conceptualResultCount: conceptualResults.length,
         });
         if (regexFallback) {
           hints.unshift(
@@ -386,18 +351,6 @@ export function searchTextTool(
             : {}),
           truncated: scan.totalMatches > bounded.length,
           scanTruncated: scan.scanTruncated,
-          ...(conceptualReport
-            ? {
-                conceptualFallback: {
-                  engine: conceptualReport.engine,
-                  results: conceptualResults,
-                  filesScanned: conceptualReport.filesScanned,
-                  chunksScored: conceptualReport.chunksScored,
-                  bytesRead: conceptualReport.bytesRead,
-                  truncated: conceptualReport.truncated,
-                },
-              }
-            : {}),
           ...(hints.length > 0 ? { hints } : {}),
         };
         return {
@@ -407,16 +360,8 @@ export function searchTextTool(
             path: relRoot,
             resultCount: bounded.length,
             firstFiles: [
-              ...new Set([
-                ...bounded.slice(0, 3).map((match) => match.file),
-                ...rankedConceptualResults.slice(0, 3).map((match) => match.file),
-              ]),
+              ...new Set(bounded.slice(0, 3).map((match) => match.file)),
             ],
-            conceptualHashes:
-              rankedConceptualResults.slice(0, 3).map((match) => ({
-                file: match.file,
-                sha256: match.sha256,
-              })),
           },
         };
       } catch (error) {
@@ -457,30 +402,9 @@ export function searchTextTool(
             };
           }
         }
-        const conceptualHashes = raw.verificationHint?.conceptualHashes;
-        for (const hint of Array.isArray(conceptualHashes) ? conceptualHashes : []) {
-          if (
-            typeof hint !== "object" ||
-            hint === null ||
-            Array.isArray(hint) ||
-            typeof (hint as Record<string, unknown>).file !== "string" ||
-            typeof (hint as Record<string, unknown>).sha256 !== "string"
-          ) {
-            return { status: "failure", details: "malformed conceptual search evidence" };
-          }
-          const file = (hint as { file: string }).file;
-          const expected = (hint as { sha256: string }).sha256;
-          const absolute = await resolveRealWithinWorkspace(workspaceRoot, file);
-          if (sha256(await readFile(absolute)) !== expected) {
-            return {
-              status: "failure",
-              details: `conceptual search evidence became stale: ${file}`,
-            };
-          }
-        }
         return {
           status: "success",
-          details: "search path exists; sampled literal files and conceptual hashes are current",
+          details: "search path exists; sampled literal files are current",
         };
       } catch (error) {
         return { status: "failure", details: String(error) };
@@ -722,8 +646,6 @@ function explainEmptyResult(input: {
   hasExtensionFilter: boolean;
   filesExcluded: number;
   directoriesExcluded: number;
-  conceptualRan: boolean;
-  conceptualResultCount: number;
 }): string[] {
   if (input.totalMatches > 0) return [];
   const hints: string[] = [];
@@ -765,11 +687,7 @@ function explainEmptyResult(input: {
         (excludedAnything
           ? `${skippedByExclude} were skipped by "exclude" and say nothing either way. `
           : "") +
-        (input.conceptualRan
-          ? input.conceptualResultCount > 0
-            ? `The local conceptual fallback found ${input.conceptualResultCount} ranked code chunk(s); inspect them before concluding the behavior is absent.`
-            : "The local conceptual fallback found no sufficiently strong code chunk; this still does not prove the behavior is absent under unrelated terminology."
-          : "Repeating the same literal search cannot change the answer — use different terminology or a structural/LSP tool if you are looking for a behavior rather than text."),
+        "Repeating the same literal search cannot change the answer — use different terminology or a structural/LSP tool if you are looking for a behavior rather than text."
     );
   }
   return hints;

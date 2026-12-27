@@ -709,6 +709,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **Removed the unused Git, dependency and change-impact tools.** The catalogue no longer offers `git_status`, `git_diff`, `git_log`, `git_blame`, `get_dependencies` or `analyze_change`. Existing transcripts with those calls still validate and replay as generic tool calls; internal Git support for automatic commits and changed-file reporting remains.
+- **Removed the `search_text` conceptual fallback and the unused `boundedParallel` helper.** Literal and regular-expression search keep their existing filters, limits and results.
 - **The experimental context and turn controls are removed.** Context epochs,
   catalogue routing, observation projection, stagnation ceilings, progress
   nudges and the final tool-less generation, and the fixed tail reminder are

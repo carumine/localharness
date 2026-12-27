@@ -125,6 +125,69 @@ describe("transcript validate", () => {
     expect(console.out.join("")).toContain("outcome: succeeded (completed), exit code 0");
   });
 
+  it("validates and replays retired tool calls without executing them", async () => {
+    const directory = await workspace();
+    const stream = new RunEventBuffer("run-legacy", () => "2026-08-22T10:00:00.000Z");
+    stream.append("run_started", {
+      profile: "local",
+      provider: { id: "llama.cpp", location: "local", model: "fake" },
+      inputSource: "file",
+      approvalMode: "deny",
+    });
+    const calls = [
+      { callId: "old-git", tool: "git_status", arguments: { path: "src" } },
+      { callId: "old-deps", tool: "get_dependencies", arguments: { file: "src/a.ts" } },
+    ] as const;
+    for (const call of calls) {
+      stream.append("tool_proposed", { generationId: "generation-1", ...call });
+      stream.append("tool_policy", {
+        callId: call.callId,
+        ruling: "allowed",
+        reason: "historical call",
+      });
+      stream.append("tool_started", { callId: call.callId });
+      stream.append("tool_finished", {
+        callId: call.callId,
+        outcome: {
+          status: "failed",
+          observations: [],
+          changedPaths: [],
+          error: { code: "TOOL_REMOVED", message: "retired tool" },
+        },
+      });
+    }
+    stream.append("run_finished", { outcome: "succeeded", reason: "completed", exitCode: 0 });
+    const path = join(directory, "legacy-tools.jsonl");
+    await writeFile(path, stream.toJsonl(), "utf8");
+
+    const validationConsole = capture();
+    const validationCode = await runTranscriptCommand({
+      command: "transcript",
+      subcommand: "validate",
+      input: path,
+      format: "jsonl",
+      requireFinished: false,
+    });
+    validationConsole.restore();
+    expect(validationCode).toBe(TRANSCRIPT_EXIT.valid);
+
+    const replayConsole = capture();
+    const replayCode = await runTranscriptCommand({
+      command: "transcript",
+      subcommand: "replay",
+      input: path,
+      format: "jsonl",
+      requireFinished: false,
+    });
+    replayConsole.restore();
+    expect(replayCode).toBe(TRANSCRIPT_EXIT.valid);
+    const shown = replayConsole.out.join("");
+    expect(shown).toContain('"tool":"git_status"');
+    expect(shown).toContain('"tool":"get_dependencies"');
+    expect(shown).toContain('"path":"src"');
+    expect(shown).toContain('"file":"src/a.ts"');
+  });
+
   it("calls a run with no run_finished crash evidence, not corruption", async () => {
     const directory = await workspace();
     const path = join(directory, "killed.jsonl");

@@ -326,9 +326,17 @@ describe("default toolset", () => {
   // the two edits a patch grammar serves worst: a new file and one replacement.
   // Then apply_patch was removed and delete_file came back for
   // the one operation the other two cannot express. The rest stays retired.
-  it("exposes exactly three file-content mutation tools", async () => {
+  it("exposes exactly the six filesystem tools in catalogue order", async () => {
     const tools = createDefaultTools(await makeWorkspace());
     const names = tools.map((tool) => tool.spec.name);
+    expect(names).toEqual([
+      "find_files",
+      "search_text",
+      "read_file",
+      "edit_file",
+      "write_file",
+      "delete_file",
+    ]);
     const removed = [
       "create_file",
       "apply_edits",

@@ -58,10 +58,8 @@ describe("host surface matrix", () => {
     const web = describeHostSurface({ host: "web", config });
     // The measured catalog plus run_command, and no LSP tool without a bridge:
     // the web row is the one that proves the surface is computed and not typed.
-    // Nine common tools, eleven with write_file and edit_file (delete_file
-    // took the place of apply_patch) — twelve with the shell, fourteen
-    // with the two web tools every profile has.
-    expect(web.toolNames).toHaveLength(14);
+    // Six common filesystem tools, one shell tool and two web tools.
+    expect(web.toolNames).toHaveLength(9);
     expect(web.toolNames).toEqual(
       expect.arrayContaining(["web_fetch", "web_search"]),
     );

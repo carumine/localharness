@@ -62,7 +62,7 @@ web page and the VS Code webview, which used to read answers differently.
 `TurnOrchestrator` owns only the persistent session state: history, plan, tool
 catalogue and the global generation numbering. For every input it creates a
 `turn/turnExecution.ts`, which owns the loop and all the ephemeral state of the
-turn (budget, recovery, warnings, cost and progress).
+turn (budget, recovery, warnings and cost).
 `turn/providerExchange.ts` instead delimits a single generation: it prepares
 the request, adopts the response into the history and records metrics and
 guardrails. `turn/toolBatchCoordinator.ts` runs the calls of one generation in
@@ -72,10 +72,8 @@ The `turn/toolCallPipeline.ts` pipeline owns the entire boundary of a tool
 call: parsing, budget, policy, execution, verification, review and the closing
 of calls that were never executed. The statechart in `turn/stateMachine.ts`
 governs the coarse transitions of the turn.
-`turn/warningGate.ts` owns the ledger, the recheck and human acceptance;
-`turn/progress.ts` keeps only counters derived from outcomes and cannot spend
-recovery or produce events. Cost, context accounting and recovery remain
-separate modules under `turn/`.
+`turn/warningGate.ts` owns the ledger, the recheck and human acceptance. Cost,
+context accounting and recovery remain separate modules under `turn/`.
 
 The pipeline is not public API: it is built by the orchestrator with the
 session's transcript, history, budget and catalogue. That direction stops a
@@ -272,14 +270,13 @@ send a choice; the host keeps the policy, the hash and the final decision.
 
 | Folder | Responsibility |
 |---|---|
-| `analysis/` | maps, dependencies, syntax, impact and conceptual search |
 | `browser/` | CDP over a pipe, browser discovery, origin guard, session lifecycle, page snapshot, actions, secrets, journal, report and the browser tool adapters |
 | `chat/` | mentions, transcript, retention and chat archive |
 | `config/` | global config, project instructions and workspace policy |
 | `editing/` | patches, review, journal and transactional recovery |
 | `execution/` | commands, tests and background processes |
 | `filesystem/` | reading, search, listing and scan confinement |
-| `git/` | read-only status, diff, log and blame |
+| `git/` | repository helpers and automatic commits |
 | `lsp/` | tool adapters and internal stdio transport |
 | `mcp/` | stdio client and internal tool adapters |
 | `web/` | SSRF guard, bounded HTTP, page-to-Markdown extraction, built-in search engines and tool adapters |

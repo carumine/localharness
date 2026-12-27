@@ -4,8 +4,8 @@
  * Every git question this package asks used to assume the answer was "one, at
  * the workspace root". A folder that merely CONTAINS checkouts broke that
  * silently: a run opened on `c:\Workspace`, whose projects are
- * each their own repository, got `GIT_NO_REPOSITORY` from git_status and no
- * command footprint at all, because the stat walk gave up past its file cap.
+ * each their own repository, got `GIT_NO_REPOSITORY` from a root-only query and
+ * no command footprint at all, because the stat walk gave up past its file cap.
  *
  * The answer is still cheap to find. Either the workspace sits inside a work
  * tree — one `rev-parse` — or its repositories are a few levels below it, and

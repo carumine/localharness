@@ -247,14 +247,6 @@ export {
   type RenameSymbolToolOptions,
 } from "./lsp/renameSymbol.js";
 export { searchTextTool, type SearchTextOptions } from "./filesystem/searchText.js";
-export type {
-  ConceptualCandidate,
-  ConceptualSearchLimits,
-  ConceptualSearchReport,
-  ConceptualSearchResult,
-} from "./analysis/retrieval/conceptualSearch.js";
-export { changeImpactTool } from "./analysis/changeImpact.js";
-export { gitBlameTool, gitDiffTool, gitLogTool, gitStatusTool } from "./git/tools.js";
 export {
   AUTO_COMMIT_BRANCH,
   autoCommitAppliesTo,
@@ -265,7 +257,6 @@ export {
   type UndoAutoCommitOutcome,
 } from "./git/autoCommit.js";
 export { walkWorkspace, EXCLUDED_DIRECTORIES } from "./filesystem/workspaceWalk.js";
-export { dependencyTool } from "./analysis/dependencyTools.js";
 export {
   resolveShell,
   runCommandTool,
@@ -282,7 +273,7 @@ export {
   type ExecToolProcessOptions,
   type ExecToolProcessResult,
 } from "./execution/process/execToolProcess.js";
-export { runGit, type GitOutput } from "./git/tools.js";
+export { runGit, type GitOutput } from "./git/runGit.js";
 export {
   createTranscriptWriter,
   defaultTranscriptPath,
@@ -403,14 +394,12 @@ export {
 
 import type { ToolAdapter } from "@localharness/protocol";
 import { deleteFileTool, editFileTool, writeFileTool } from "./editing/fileEdits.js";
-import { dependencyTool } from "./analysis/dependencyTools.js";
-import { gitBlameTool, gitDiffTool, gitLogTool, gitStatusTool } from "./git/tools.js";
 import { findFilesTool } from "./filesystem/findFiles.js";
 import { readFileTool } from "./filesystem/readFile.js";
 import { searchTextTool, type SearchTextOptions } from "./filesystem/searchText.js";
 
 export interface DefaultToolOptions {
-  /** Bounded local conceptual-search fallback. */
+  /** Options for search_text. */
   search?: SearchTextOptions;
   /** Per-profile cap for one read_file observation. */
   maxReadFileChars?: number;
@@ -435,11 +424,6 @@ export function createDefaultTools(
     findFilesTool(workspaceRoot),
     searchTextTool(workspaceRoot, options.search),
     readFileTool(workspaceRoot, { maxContentChars: options.maxReadFileChars }),
-    gitStatusTool(workspaceRoot),
-    gitDiffTool(workspaceRoot),
-    gitLogTool(workspaceRoot),
-    gitBlameTool(workspaceRoot),
-    dependencyTool(workspaceRoot),
     // Three file tools, one transaction behind all of them
     // (editing/transaction.ts): edit_file for one replacement, write_file for
     // a new file or a full rewrite, delete_file to remove one.

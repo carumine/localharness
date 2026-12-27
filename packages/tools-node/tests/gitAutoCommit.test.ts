@@ -14,7 +14,7 @@ import {
 } from "../src/git/autoCommit.js";
 
 // Integration tests: every case creates a real repository and launches
-// several Git processes, so the budget follows gitTools.test.ts.
+// several Git processes, so allow for a cold runner.
 const GIT_INTEGRATION_TIMEOUT_MS = 30_000;
 const workspaces = new Set<string>();
 

@@ -5,7 +5,7 @@
  *
  * The loop budget already counts identical calls across a turn, but it can
  * only charge a call the host has recorded first. Measured in a benchmark run: a
- * single generation returned 628 copies of the same `git_status`; three ran,
+ * single generation returned 628 copies of the same read-only status call; three ran,
  * 625 were cancelled — and every one of them still cost a proposal, a
  * cancelled outcome and a `tool` message in the provider history. The next
  * prompt reached 38,245 tokens against an n_ctx of 32,768 and the turn died

@@ -50,7 +50,7 @@ describe("capToolMessage", () => {
 
   it("keeps the head, the tail, the status and the verification, and says how to get the rest", () => {
     const content = succeeded(lines(4_000));
-    const capped = capToolMessage(content, 8_192, "git_status");
+    const capped = capToolMessage(content, 8_192, "search_text");
     expect(capped).toBeDefined();
     expect(capped!.originalBytes).toBe(utf8Bytes(content));
     expect(capped!.cappedBytes).toBe(utf8Bytes(capped!.content));
@@ -66,7 +66,7 @@ describe("capToolMessage", () => {
       /\[\.\.\. LocalHarness host: \d+ bytes \(\d+ lines\) of this result were left out/u,
     );
     expect(parsed.output).toContain("one result may take 8192 bytes of the context window");
-    expect(parsed.output).toContain("ask again with a path inside one repository or directory");
+    expect(parsed.output).toContain("re-run search_text with a narrower pattern or path");
   });
 
   it("stays under the ceiling when escaping makes the text longer in JSON", () => {
@@ -159,19 +159,19 @@ const refused = (stated: { promptTokens: number; contextSize: number }): Error =
   });
 
 describe("a tool result larger than its share of the window", () => {
-  // A recorded session: a 107 KB git_status in a 45,056-token window.
+  // A recorded session: a 107 KB search_text in a 45,056-token window.
   const status = lines(2_200, "M repository/path/to/file");
 
   it("enters the conversation cut, with the complete outcome kept in the transcript", async () => {
     expect(utf8Bytes(status)).toBeGreaterThan(100_000);
     const { generate, sent } = script([
-      { message: call("git_status"), promptTokens: 28_345 },
+      { message: call("search_text"), promptTokens: 28_345 },
       { message: text("done"), promptTokens: 37_000 },
     ]);
     const transcript = new Transcript();
     const result = await new TurnOrchestrator({
       generate,
-      tools: [bigTool("git_status", status)],
+      tools: [bigTool("search_text", status)],
       transcript,
       getContextSize: () => 45_056,
       toolResultContextShare: 0.2,
@@ -184,7 +184,7 @@ describe("a tool result larger than its share of the window", () => {
     expect(capped(transcript)).toEqual([
       expect.objectContaining({
         callId: "c1",
-        tool: "git_status",
+        tool: "search_text",
         reason: "context_share",
         capBytes: 31_539,
         cappedBytes: utf8Bytes(delivered),
@@ -199,13 +199,13 @@ describe("a tool result larger than its share of the window", () => {
 
   it("is delivered whole when the host passes no share, as before", async () => {
     const { generate, sent } = script([
-      { message: call("git_status"), promptTokens: 28_345 },
+      { message: call("search_text"), promptTokens: 28_345 },
       { message: text("done"), promptTokens: 60_000 },
     ]);
     const transcript = new Transcript();
     await new TurnOrchestrator({
       generate,
-      tools: [bigTool("git_status", status)],
+      tools: [bigTool("search_text", status)],
       transcript,
       getContextSize: () => 45_056,
     }).runTurn("what changed?");
@@ -220,14 +220,14 @@ describe("a request refused for the results it carried", () => {
 
   it("is sent again with those results cut, and the conversation stays whole", async () => {
     const { generate, sent } = script([
-      { message: call("git_status"), promptTokens: 28_345 },
+      { message: call("search_text"), promptTokens: 28_345 },
       { error: refused({ promptTokens: 60_590, contextSize: 49_152 }), promptTokens: 0 },
       { message: text("done"), promptTokens: 31_000 },
     ]);
     const transcript = new Transcript();
     const result = await new TurnOrchestrator({
       generate,
-      tools: [bigTool("git_status", status)],
+      tools: [bigTool("search_text", status)],
       transcript,
       systemMessage: "system rules",
       getContextSize: () => 45_056,
@@ -253,7 +253,7 @@ describe("a request refused for the results it carried", () => {
     const [event] = capped(transcript);
     expect(event).toMatchObject({
       callId: "c1",
-      tool: "git_status",
+      tool: "search_text",
       reason: "provider_rejected",
       originalBytes: utf8Bytes(before),
       cappedBytes: utf8Bytes(after),
@@ -265,16 +265,16 @@ describe("a request refused for the results it carried", () => {
 
   it("goes on to the handoff when the cut request is refused as well", async () => {
     const { generate, sent } = script([
-      { message: call("git_status"), promptTokens: 28_345 },
+      { message: call("search_text"), promptTokens: 28_345 },
       { error: refused({ promptTokens: 60_590, contextSize: 49_152 }), promptTokens: 0 },
       { error: refused({ promptTokens: 50_000, contextSize: 49_152 }), promptTokens: 0 },
-      { message: text("Goal: see what changed.\nNext: ask git_status for one repository."), promptTokens: 29_000 },
+      { message: text("Goal: see what changed.\nNext: narrow search_text to one repository."), promptTokens: 29_000 },
       { message: text("done"), promptTokens: 3_000 },
     ]);
     const transcript = new Transcript();
     const result = await new TurnOrchestrator({
       generate,
-      tools: [bigTool("git_status", status)],
+      tools: [bigTool("search_text", status)],
       transcript,
       systemMessage: "system rules",
       getContextSize: () => 45_056,
@@ -296,7 +296,7 @@ describe("a request refused for the results it carried", () => {
       content: "",
       tool_calls: [
         { id: "c1", type: "function", function: { name: "small", arguments: "{}" } },
-        { id: "c2", type: "function", function: { name: "git_status", arguments: "{}" } },
+        { id: "c2", type: "function", function: { name: "search_text", arguments: "{}" } },
       ],
     };
     const { generate, sent } = script([
@@ -307,7 +307,7 @@ describe("a request refused for the results it carried", () => {
     const transcript = new Transcript();
     await new TurnOrchestrator({
       generate,
-      tools: [bigTool("small", "three lines\nof\noutput"), bigTool("git_status", status)],
+      tools: [bigTool("small", "three lines\nof\noutput"), bigTool("search_text", status)],
       transcript,
       getContextSize: () => 45_056,
     }).runTurn("what changed?");
@@ -325,7 +325,7 @@ describe("a request refused for the results it carried", () => {
     const transcript = new Transcript();
     const result = await new TurnOrchestrator({
       generate,
-      tools: [bigTool("git_status", status)],
+      tools: [bigTool("search_text", status)],
       transcript,
       getContextSize: () => 45_056,
     }).runTurn("x".repeat(200_000));

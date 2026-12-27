@@ -544,24 +544,13 @@ describe("searchTextTool", () => {
       expect(result.hints.join(" ")).toContain("literal search result");
     }, 15_000);
 
-    it("does not run conceptual retrieval after a successful regex fallback", async () => {
-      const workspace = await workspaceWith({ "conceptual.txt": "alpha beta\n" });
+    it("returns the matches when the regex fallback succeeds", async () => {
+      const workspace = await workspaceWith({ "regex.txt": "alpha beta\n" });
       const raw = await searchTextTool(workspace).execute({
         query: "alpha beta|gamma delta",
       });
       const result = JSON.parse(raw.observations[0]!.message);
       expect(result.totalMatches).toBe(1);
-      expect(result.conceptualFallback).toBeUndefined();
-    });
-
-    it("allows conceptual retrieval after a regex fallback miss", async () => {
-      const workspace = await workspaceWith({ "conceptual.txt": "unrelated\n" });
-      const raw = await searchTextTool(workspace).execute({
-        query: "alpha beta|gamma delta",
-      });
-      const result = JSON.parse(raw.observations[0]!.message);
-      expect(result.totalMatches).toBe(0);
-      expect(result.conceptualFallback).toBeDefined();
     });
   });
 
@@ -587,55 +576,6 @@ describe("searchTextTool", () => {
     expect(hint).toContain("Literal absence is proven");
     expect(hint).toContain(`${result.filesScanned} readable file(s)`);
     expect(hint).toContain('"src"');
-  });
-
-  it("falls back to bilingual conceptual retrieval after a natural-language miss", async () => {
-    const workspace = await fixture();
-    await writeFile(
-      join(workspace, "src", "workspaceBoundary.ts"),
-      [
-        'import { realpath } from "node:fs/promises";',
-        "export async function resolveSafePath(root: string, candidate: string) {",
-        "  const physical = await realpath(candidate);",
-        '  if (!physical.startsWith(root)) throw new Error("symlink resolves outside workspace");',
-        "  return physical;",
-        "}",
-      ].join("\n"),
-      "utf8",
-    );
-    const tool = searchTextTool(workspace);
-    const args = {
-      query: "dove impedisce ai collegamenti simbolici di uscire dal workspace",
-    };
-    const raw = await tool.execute(args);
-    const result = JSON.parse(raw.observations[0]!.message);
-
-    expect(result.totalMatches).toBe(0);
-    expect(result.conceptualFallback.engine).toBe("local-code-bm25-v1");
-    expect(result.conceptualFallback.results[0].file).toBe(
-      "src/workspaceBoundary.ts",
-    );
-    expect(result.hints.join(" ")).toContain("conceptual fallback found");
-    expect((await tool.verify!(args, raw)).status).toBe("success");
-
-    await writeFile(
-      join(workspace, "src", "workspaceBoundary.ts"),
-      "export const changed = true;\n",
-      "utf8",
-    );
-    await expect(tool.verify!(args, raw)).resolves.toMatchObject({
-      status: "failure",
-      details: expect.stringContaining("became stale"),
-    });
-  });
-
-  it("does not run conceptual retrieval for identifier-shaped misses", async () => {
-    const workspace = await fixture();
-    const raw = await searchTextTool(workspace).execute({
-      query: "InventoryProjectionRepository",
-    });
-    const result = JSON.parse(raw.observations[0]!.message);
-    expect(result.conceptualFallback).toBeUndefined();
   });
 
   it("reports an extension filter that excluded every file", async () => {

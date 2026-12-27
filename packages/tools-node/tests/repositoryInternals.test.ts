@@ -1,8 +1,8 @@
 /**
  * A `.git` directory is configuration git executes. With `terminalPolicy:
  * deny` a model that could write `.git/config` (`core.fsmonitor`) would get
- * the terminal back through the read-only `git_status`. So no tool that
- * writes may touch repository internals, and LocalHarness's own git calls do
+ * the terminal back through another route. So no tool that writes may touch
+ * repository internals, and LocalHarness's own git calls do
  * not run what a repository's configuration names.
  */
 
@@ -26,7 +26,7 @@ import { deleteFileTool, editFileTool, writeFileTool } from "../src/editing/file
 import { readState } from "../src/editing/patch/plan.js";
 import { commitPlan } from "../src/editing/transaction.js";
 import { runGit } from "../src/git/runGit.js";
-import { gitDiffTool, gitStatusTool } from "../src/git/tools.js";
+import { readFileTool } from "../src/filesystem/readFile.js";
 import { renameSymbolTool } from "../src/lsp/renameSymbol.js";
 
 const GIT_TIMEOUT_MS = 30_000;
@@ -231,7 +231,7 @@ describe("file tools refuse repository internals", () => {
 
 describe("LocalHarness's git calls do not run what a repository configures", () => {
   it.skipIf(process.platform === "win32")(
-    "git_status ignores core.fsmonitor and git_diff ignores diff.external and textconv",
+    "LocalHarness git calls ignore repository hooks and external diff programs",
     async () => {
       // As if the configuration came with an unpacked archive: written by
       // someone else, not by a LocalHarness tool.
@@ -242,11 +242,16 @@ describe("LocalHarness's git calls do not run what a repository configures", () 
       git(root, "config", "diff.proof.textconv", program);
       await writeFile(join(root, ".gitattributes"), "*.txt diff=proof\n", "utf8");
 
-      const status = await gitStatusTool(root).execute({});
-      expect(status.error).toBeUndefined();
-      const diff = await gitDiffTool(root).execute({});
-      expect(diff.error).toBeUndefined();
-      expect(diff.observations.map((entry) => entry.message).join("\n")).toContain("+two");
+      const status = await runGit(root, ["status", "--porcelain"]);
+      expect(status.exitCode).toBe(0);
+      const diff = await runGit(root, [
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+      ]);
+      expect(diff.exitCode).toBe(0);
+      expect(diff.stdout).toContain("+two");
       expect(existsSync(proof)).toBe(false);
     },
     GIT_TIMEOUT_MS,
@@ -279,7 +284,7 @@ describe("LocalHarness's git calls do not run what a repository configures", () 
     GIT_TIMEOUT_MS,
   );
 
-  it("with terminalPolicy deny, the file route to git_status stays closed", async () => {
+  it("with terminalPolicy deny, file reads stay separate from terminal writes", async () => {
     const root = await repository();
     const { program, proof } = await proofProgram(root);
     const policy = policyFromConfig({
@@ -289,7 +294,7 @@ describe("LocalHarness's git calls do not run what a repository configures", () 
       shell: "auto",
     });
     const write = writeFileTool(root, { validateSyntax: false });
-    const status = gitStatusTool(root);
+    const read = readFileTool(root);
     const config = await readFile(join(root, ".git", "config"), "utf8");
     const request = {
       callId: "c1",
@@ -300,8 +305,15 @@ describe("LocalHarness's git calls do not run what a repository configures", () 
     // The policy admits the write (file writes are allowed); the tool refuses it.
     expect((await policy(request, write.spec)).ruling).toBe("allowed");
     expect((await write.execute(request.arguments)).error?.code).toBe("INVALID_PATH");
-    expect((await policy({ callId: "c2", name: "git_status", arguments: {} }, status.spec)).ruling).toBe("allowed");
-    expect((await status.execute({})).error).toBeUndefined();
+    expect(
+      (await policy(
+        { callId: "c2", name: "read_file", arguments: { path: ".git/config" } },
+        read.spec,
+      )).ruling,
+    ).toBe("allowed");
+    const readResult = await read.execute({ path: ".git/config" });
+    expect(readResult.error).toBeUndefined();
+    expect(readResult.observations.map((entry) => entry.message).join("\n")).toContain("core");
     expect(existsSync(proof)).toBe(false);
   }, GIT_TIMEOUT_MS);
 });

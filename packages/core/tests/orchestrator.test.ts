@@ -768,7 +768,7 @@ describe("TurnOrchestrator", () => {
 
   it("records a single aggregated diagnostic event per generation", async () => {
     const { generate } = scriptedGenerate([
-      multiCallMessage("git_status", [
+      multiCallMessage("search_text", [
         { id: "c1", args: {} },
         { id: "c2", args: {} },
         { id: "c3", args: {} },
@@ -778,7 +778,7 @@ describe("TurnOrchestrator", () => {
     const transcript = new Transcript();
     await new TurnOrchestrator({
       generate,
-      tools: [fakeAdapter({ name: "git_status" })],
+      tools: [fakeAdapter({ name: "search_text" })],
       transcript,
     }).runTurn("go");
 
@@ -790,7 +790,7 @@ describe("TurnOrchestrator", () => {
       received: 3,
       unique: 1,
       dropped: 2,
-      tools: ["git_status"],
+      tools: ["search_text"],
     });
   });
 
@@ -1246,7 +1246,7 @@ describe("TurnOrchestrator", () => {
   it("a response of nothing but identical copies is not a truncation", async () => {
     const { generate } = scriptedGenerate([
       multiCallMessage(
-        "git_status",
+        "search_text",
         Array.from({ length: 628 }, (_, index) => ({ id: `c${index}`, args: {} })),
       ),
       { role: "assistant", content: "done" },
@@ -1254,7 +1254,7 @@ describe("TurnOrchestrator", () => {
     const transcript = new Transcript();
     await new TurnOrchestrator({
       generate,
-      tools: [fakeAdapter({ name: "git_status" })],
+      tools: [fakeAdapter({ name: "search_text" })],
       transcript,
       maxToolCallsPerGeneration: 16,
     }).runTurn("go");

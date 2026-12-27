@@ -18,12 +18,12 @@ export interface GitOutput {
 }
 
 /**
- * Shared with the mutating git tools (gitMutation.ts).
+ * Shared with internal repository and automatic-commit code.
  *
  * The optional signal is the user's Stop: Node kills the git process when it
  * fires, and the callback then reports a non-zero exit like any other failure.
  * Callers that already checked the signal turn that into CANCELLED rather than
- * into a git error, so a stopped `git log` is never read as a broken repo.
+ * into a git error, so a stopped repository query is never read as a broken repo.
  *
  * The optional env is a narrow set of trusted host overrides layered over the
  * filtered inherited environment. Callers must not spread process.env into it:
@@ -43,8 +43,8 @@ export async function runGit(
   // `safe.directory` for THIS workspace, and for no other.
   //
   // Git refuses with `detected dubious ownership` when the repository owner
-  // does not match the user running the command: without this option every git
-  // tool would answer with an error while sitting inside a perfectly valid
+  // does not match the user running the command: without this option every internal
+  // query would answer with an error while sitting inside a perfectly valid
   // repository.
   //
   // Git's check exists to stop a repository placed by someone else in a shared
@@ -58,8 +58,8 @@ export async function runGit(
   //
   // Two more, because what the model can write must not become what git runs.
   // `core.fsmonitor=false`: the hook named there runs on every `git status`,
-  // so a repository configuration written by anyone would turn the read-only
-  // git tools into a terminal. `safe.bareRepository=explicit`: the file tools
+  // so a repository configuration written by anyone would turn an internal
+  // query into a terminal. `safe.bareRepository=explicit`: the file tools
   // refuse `.git`, but a workspace that is not a repository could otherwise be
   // given `HEAD`, `config`, `objects/` and `refs/` and be discovered as a bare
   // repository whose configuration (a `filter.*.clean`, a `core.worktree`) git
