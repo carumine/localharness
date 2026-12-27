@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "@localharness/protocol";
 import {
-  DEFAULT_TAIL_REMINDER,
   REMINDER_REFRESH_GENERATIONS,
   placeReminder,
   withPlacedReminders,
@@ -88,36 +87,5 @@ describe("placed reminders", () => {
 
     expect(outbound.messages).toEqual(history);
     expect(outbound.reminders).toEqual([]);
-  });
-
-  it("forbids future-action-only responses, and no longer talks about itself", () => {
-    // "Do not acknowledge, summarize, or reply to this reminder" was removed:
-    // a rule whose only subject is the rule itself spends
-    // context teaching the model about host plumbing.
-    expect(DEFAULT_TAIL_REMINDER).not.toContain("Do not acknowledge");
-    expect(DEFAULT_TAIL_REMINDER).toContain("in that SAME response");
-    expect(DEFAULT_TAIL_REMINDER).toContain("original task is complete");
-    expect(DEFAULT_TAIL_REMINDER).toContain("never resubmit unchanged items");
-    expect(DEFAULT_TAIL_REMINDER).toContain(
-      "requested implementation already exists",
-    );
-    expect(DEFAULT_TAIL_REMINDER).toContain(
-      "instead of printing or rehearsing the change",
-    );
-  });
-
-  it("names the three file tools and leaves the choice to the model", () => {
-    for (const tool of ["write_file", "edit_file", "delete_file"]) {
-      expect(DEFAULT_TAIL_REMINDER).toContain(tool);
-    }
-    expect(DEFAULT_TAIL_REMINDER).toContain("whichever fits");
-    expect(DEFAULT_TAIL_REMINDER).toContain("MUST go through a file tool");
-  });
-
-  it("does not name the tool the default catalog no longer offers", () => {
-    expect(DEFAULT_TAIL_REMINDER).not.toContain("apply_patch");
-    expect(DEFAULT_TAIL_REMINDER).toContain("independently valid edits");
-    expect(DEFAULT_TAIL_REMINDER).not.toContain("*** Begin Patch");
-    expect(DEFAULT_TAIL_REMINDER).not.toContain("*** End Patch");
   });
 });

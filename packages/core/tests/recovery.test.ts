@@ -23,14 +23,14 @@ describe("RecoveryAllowance", () => {
   it("keeps the reasons independent of each other", () => {
     const allowance = new RecoveryAllowance({
       degenerate_output: 1,
-      inspection_progress: 2,
+      empty_answer: 2,
     });
 
     expect(allowance.take("degenerate_output")).toBe(1);
     expect(allowance.take("degenerate_output")).toBeUndefined();
     // One path's exhausted allowance does not touch the others.
-    expect(allowance.take("inspection_progress")).toBe(1);
-    expect(allowance.take("inspection_progress")).toBe(2);
+    expect(allowance.take("empty_answer")).toBe(1);
+    expect(allowance.take("empty_answer")).toBe(2);
   });
 
   // degenerate_output counts collapses IN A ROW: a productive iteration must

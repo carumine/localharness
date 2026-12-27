@@ -15,10 +15,6 @@ import {
 import { recordReasoning } from "../reasoningRecord.js";
 import { accountGenerationContext } from "./contextLedger.js";
 import {
-  ContextEpochController,
-  type ContextEpochCheckpoint,
-} from "./contextEpoch.js";
-import {
   DEFAULT_MAX_TOOL_CALLS_PER_GENERATION,
   dedupeToolCalls,
   limitToolCalls,
@@ -30,7 +26,6 @@ import { providerSafeToolCalls } from "./toolCalls.js";
 type ProviderExchangeOptions = Pick<
   OrchestratorOptions,
   | "generate"
-  | "contextEpoch"
   | "maxToolCallsPerGeneration"
   | "prepareProviderMessages"
   | "systemPromptSourceBytes"
@@ -66,7 +61,6 @@ export interface ProviderExchangeResult {
  */
 export class ProviderExchange {
   private generation = 0;
-  private readonly contextEpoch: ContextEpochController;
   private readonly reminders: PlacedReminder[] = [];
   private systemPromptSources: SystemPromptSourceBytes | undefined;
 
@@ -74,13 +68,11 @@ export class ProviderExchange {
     private readonly options: ProviderExchangeOptions,
     private readonly history: ChatMessage[],
   ) {
-    this.contextEpoch = new ContextEpochController(options.contextEpoch);
     this.systemPromptSources = options.systemPromptSourceBytes;
   }
 
-  /** The history was replaced by a context handoff; drop index-based state. */
-  historyReplaced(): void {
-    this.contextEpoch.historyReplaced();
+  /** The history was replaced by a context handoff; drop index-based reminders. */
+  resetReminders(): void {
     this.reminders.length = 0;
   }
 
@@ -89,24 +81,10 @@ export class ProviderExchange {
     this.systemPromptSources = sourceBytes;
   }
 
-  /** Advance the provider projection after a verified safe checkpoint. */
-  checkpointContextEpoch(
-    input: Omit<ContextEpochCheckpoint, "generation">,
-  ): boolean {
-    const event = this.contextEpoch.checkpoint(
-      { ...input, generation: this.generation },
-      this.history,
-    );
-    if (!event) return false;
-    this.options.transcript.append(event);
-    return true;
-  }
-
   async generate(input: ProviderExchangeInput): Promise<ProviderExchangeResult> {
-    const epochHistory = this.contextEpoch.project(this.history);
     const providerHistory = this.options.prepareProviderMessages
-      ? this.options.prepareProviderMessages(epochHistory)
-      : epochHistory;
+      ? this.options.prepareProviderMessages(this.history)
+      : this.history;
     const tools = [...input.tools];
     this.generation += 1;
     const generation = this.generation;

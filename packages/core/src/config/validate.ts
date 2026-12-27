@@ -42,15 +42,10 @@ import { validateLspServers, validateMcpServers } from "./servers.js";
 import { SPEECH_KEYS, buildSpeech } from "./speech.js";
 import {
   agentSection,
-  CONTEXT_EPOCH_KEYS,
   CONTEXT_HANDOFF_KEYS,
   MODEL_KEYS,
-  OBSERVATION_PROJECTION_KEYS,
-  PROGRESS_NUDGE_KEYS,
   SELF_CORRECTION_KEYS,
-  STAGNATION_KEYS,
   TURN_COST_KEYS,
-  TOOL_ROUTING_KEYS,
   buildAgent,
   buildModel,
 } from "./modelAgent.js";
@@ -69,6 +64,7 @@ import {
 import { TRANSCRIPTION_KEYS, buildTranscription } from "./transcription.js";
 import { STORAGE_KEYS, buildStorage } from "./storage.js";
 import { HOST_SETTINGS_KEYS, validateHostSettings } from "./hostSettings.js";
+import { stripRetiredKeys } from "./retired.js";
 import type {
   LocalHarnessConfig,
   ResolvedProfile,
@@ -101,19 +97,15 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new ConfigError("config root must be an object");
   }
-  const root = raw as Record<string, unknown>;
+  const stripped = stripRetiredKeys(raw as Record<string, unknown>);
+  const root = stripped.profile;
+  const retiredKeys = stripped.retiredKeys;
   rejectUnknownKeys(root, "config", ROOT_KEYS);
 
   // Sections are opened (and typo-checked) in document order, so a file with
   // several mistakes always reports the same one first.
   const model = section(root, "model", MODEL_KEYS);
   const agent = agentSection(root);
-  const contextEpoch = section(
-    agent,
-    "contextEpoch",
-    CONTEXT_EPOCH_KEYS,
-    "agent.contextEpoch",
-  );
   const contextHandoff = section(
     agent,
     "contextHandoff",
@@ -127,32 +119,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     "agent.selfCorrection",
   );
   const turnCost = section(agent, "turnCost", TURN_COST_KEYS, "agent.turnCost");
-  // Opened (and typo-checked) even when absent, like contextEpoch, so a
-  // misspelled routing key fails whether or not routing is enabled.
-  const toolRouting = section(
-    agent,
-    "toolRouting",
-    TOOL_ROUTING_KEYS,
-    "agent.toolRouting",
-  );
-  const observationProjection = section(
-    agent,
-    "observationProjection",
-    OBSERVATION_PROJECTION_KEYS,
-    "agent.observationProjection",
-  );
-  const stagnation = section(
-    agent,
-    "stagnation",
-    STAGNATION_KEYS,
-    "agent.stagnation",
-  );
-  const progressNudge = section(
-    agent,
-    "progressNudge",
-    PROGRESS_NUDGE_KEYS,
-    "agent.progressNudge",
-  );
   const editing = section(root, "editing", EDITING_KEYS);
   const transcripts = buildTranscripts(
     section(root, "transcripts", TRANSCRIPTS_KEYS),
@@ -243,17 +209,13 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     optionalString(model, "model", "apiBase") ?? DEFAULT_CONFIG.model.apiBase;
 
   return {
+    ...(retiredKeys.length > 0 ? { retiredKeys } : {}),
     model: buildModel(model, modelApiBase),
     agent: buildAgent({
       agent,
-      contextEpoch,
       contextHandoff,
       selfCorrection,
       turnCost,
-      toolRouting,
-      observationProjection,
-      stagnation,
-      progressNudge,
     }),
     editing: buildEditing(editing),
     tools: {

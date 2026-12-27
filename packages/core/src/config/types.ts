@@ -6,22 +6,8 @@
 
 import type { LoopBudgetConfig } from '../budget.js';
 import type { SelfCorrectionConfig } from '../selfCorrection.js';
-import type {
-  ContextEpochPolicy,
-  ContextHandoffPolicy,
-  ToolRoutingPolicy,
-} from '../turn/options.js';
-import type { ObservationProjectionPolicy } from '../turn/observationProjection.js';
-import type { StagnationLimits } from '../turn/stagnation.js';
+import type { ContextHandoffPolicy } from '../turn/options.js';
 import type { TurnCostLimits } from '../turn/cost.js';
-
-/** Opt-in checkpoint after a run of read-only calls that changed nothing. */
-export interface ProgressNudgePolicy {
-  /** Successful read-only calls in a row, with no workspace change, before it fires. */
-  afterReadOnlyCalls: number;
-  /** Checkpoints in one human turn. */
-  maxNudges: number;
-}
 
 export interface ModelConfig {
   /**
@@ -662,54 +648,17 @@ export interface ArtifactHubConfig {
 
 export interface AgentConfig extends LoopBudgetConfig {
   /**
-   * Provider-only reasoning-history epochs. Absent by default: the canonical
-   * transcript is never rewritten, and profiles must opt in explicitly while
-   * benchmark evidence is still being collected.
-   */
-  contextEpoch?: ContextEpochPolicy;
-  /**
    * Continue in a fresh context near the window limit (agent.contextHandoff).
    * Absent unless the profile enables it: the conversation the model sees is
    * replaced, which is the profile owner's decision to make.
    */
   contextHandoff?: ContextHandoffPolicy;
   /**
-   * Deterministic tool-catalog routing (P1A). Absent when the profile leaves
-   * it out or sets `enabled: false`; present only when enabled, carrying the
-   * required non-empty `include` allowlist. Presence narrows only the
-   * provider-visible schema — the host registry and execution policies keep
-   * the full catalog.
-   */
-  toolRouting?: ToolRoutingPolicy;
-  /**
-   * First-emission compaction of heavy tool observations (P2). Absent when the
-   * profile leaves it out or sets `enabled: false`; present only when enabled,
-   * carrying the required per-tool byte budgets. It narrows what the provider
-   * receives the first time — the transcript keeps the complete outcome and no
-   * already-sent message is ever rewritten.
-   */
-  observationProjection?: ObservationProjectionPolicy;
-  /**
-   * Anti-thrashing ceilings (P3). Absent unless the profile arms at least one:
-   * 30 measured benchmark runs found no threshold that separates persistence
-   * that succeeds from persistence that does not, so there is no default.
-   */
-  stagnation?: StagnationLimits;
-  /**
-   * Progress checkpoint for long read-only runs (agent.progressNudge). Absent
-   * unless the profile arms it, for the reason orchestration.ts gives: a long
-   * analysis reads many files by construction, and the count alone never
-   * separated a sterile loop from real work. A profile that knows its turns
-   * are analyses can still ask to be told "deliver your findings now".
-   */
-  progressNudge?: ProgressNudgePolicy;
-  /**
    * The share of the context window one tool result may take, 0 to 0.5
    * (default 0.2; 0 turns it off). A result larger than that enters the
    * conversation with its head and tail and a note on how to get the rest,
    * and `read_file` reads at most that much at a time — see
-   * core/turn/resultCap.ts for the session that asked for it. Per-tool
-   * `observationProjection` budgets still apply first.
+   * core/turn/resultCap.ts for the session that asked for it.
    */
   toolResultContextShare: number;
   /**
@@ -719,25 +668,6 @@ export interface AgentConfig extends LoopBudgetConfig {
    * turn-level breaker gets a chance to charge them.
    */
   maxToolCallsPerGeneration: number;
-  /**
-   * Re-inject the host policy digest at the tail of every model request.
-   *
-   * DEFAULT FALSE. The digest was born for the sliding
-   * window attention of Gemma 4, where rules placed at the head of a long
-   * prompt lose influence while staying technically recoverable. Gemma left
-   * the benchmark, and no model in the current fleet carries that
-   * architectural premise.
-   *
-   * The A/B had already measured it as null (18 passes with, 18 without, over
-   * 40 cases), but that is the weaker argument: with 40 cases an effect of a
-   * few points would not be detectable, so "no measurable benefit" is not "no
-   * benefit". The deciding argument is asymmetric: the cost is certain,
-   * ~2,100 bytes on EVERY generation, and the return cannot be seen.
-   *
-   * It stays switchable: anyone serving a model with an aggressive sliding
-   * window has the premise back, and then the spend makes sense.
-   */
-  reanchorPolicy: boolean;
   /**
    * Abort a generation whose text degenerates into a verbatim loop (see
    * degeneration.ts). The escape hatch exists for outputs that are
@@ -816,6 +746,8 @@ export interface StorageConfig {
 export interface LocalHarnessConfig {
   model: ModelConfig;
   agent: AgentConfig;
+  /** Retired settings found in the raw profile; absent when none were present. */
+  retiredKeys?: string[];
   tools: ToolsConfig;
   editing: EditingConfig;
   /** Absent means no MCP servers are launched and no MCP tool exists. */

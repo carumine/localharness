@@ -81,7 +81,6 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
   agent: {
     ...DEFAULT_BUDGET,
     maxToolCallsPerGeneration: DEFAULT_MAX_TOOL_CALLS_PER_GENERATION,
-    reanchorPolicy: false,
     toolResultContextShare: DEFAULT_TOOL_RESULT_CONTEXT_SHARE,
     textLoopGuard: true,
     degenerateOutputRetries: 1,
