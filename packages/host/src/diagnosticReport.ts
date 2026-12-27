@@ -12,7 +12,12 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { LocalHarnessConfig } from "@localharness/core";
+import {
+  TURN_GUARDS,
+  handoffTriggerFor,
+  maxOutputTokensFor,
+  type LocalHarnessConfig,
+} from "@localharness/core";
 import { ProviderError } from "@localharness/provider-llamacpp";
 
 /** Remove credentials, query strings and fragments before an endpoint is shown. */
@@ -246,19 +251,29 @@ export function buildDiagnosticReport(
  */
 export function nonSensitiveConfigSummary(
   config: LocalHarnessConfig,
+  contextSize: number | undefined = config.model.contextSize,
+  reasoningBudgetTokens?: number,
 ): Record<string, unknown> {
   return {
     "tools.fileWritesPolicy": config.tools.fileWritesPolicy,
     "tools.terminalPolicy": config.tools.terminalPolicy,
     "tools.mcpPolicy": config.tools.mcpPolicy,
     "tools.sshPolicy": config.tools.sshPolicy,
-    "agent.maxIdenticalCalls": config.agent.maxIdenticalCalls,
-    "agent.maxToolCallsPerGeneration": config.agent.maxToolCallsPerGeneration,
-    "agent.textLoopGuard": config.agent.textLoopGuard,
-    "agent.degenerateOutputRetries": config.agent.degenerateOutputRetries,
-    "agent.providerRetries": config.agent.providerRetries,
-    "agent.retiredKeys": config.retiredKeys?.join(", ") ?? "none",
-    "editing.maxReadFileChars": config.editing.maxReadFileChars,
+    "turn.maxIdenticalCalls": TURN_GUARDS.maxIdenticalCalls,
+    "turn.maxToolCallsPerGeneration": TURN_GUARDS.maxToolCallsPerGeneration,
+    "turn.textLoopGuard": true,
+    "turn.degenerateOutputRetries": TURN_GUARDS.degenerateOutputRetries,
+    "turn.providerRetries": TURN_GUARDS.providerRetries,
+    "turn.malformedToolCallRetries": TURN_GUARDS.malformedToolCallRetries,
+    "tools.maxReadFileChars": TURN_GUARDS.maxReadFileChars,
+    "config.retiredKeys": config.retiredKeys?.join(", ") ?? "none",
+    "response.maxOutputTokens": maxOutputTokensFor(contextSize),
+    ...(contextSize === undefined
+      ? {}
+      : { "context.handoffTrigger": handoffTriggerFor(contextSize) }),
+    ...(reasoningBudgetTokens === undefined
+      ? {}
+      : { "reasoning.budgetTokens": reasoningBudgetTokens }),
   };
 }
 

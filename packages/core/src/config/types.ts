@@ -4,10 +4,6 @@
  * the built-in values in ./defaults.ts.
  */
 
-import type { LoopBudgetConfig } from '../budget.js';
-import type { SelfCorrectionConfig } from '../selfCorrection.js';
-import type { ContextHandoffPolicy } from '../turn/options.js';
-
 export interface ModelConfig {
   /**
    * Which API the endpoint speaks. Only "openai" (default) remains supported:
@@ -49,12 +45,6 @@ export interface ModelConfig {
    */
   contextSize?: number;
   temperature?: number;
-  /**
-   * Hard cap on tokens per generation, defaulted (not merely optional):
-   * without it llama-server generates unbounded (n_predict = -1), which
-   * turns one degenerate loop into minutes of runaway output.
-   */
-  maxOutputTokens?: number;
   /**
    * Per-request reasoning setting (llama-server >= 2026-07-24, upstream 26045).
    * "none" sets enable_thinking=false for the request, so a thinking model can
@@ -331,13 +321,6 @@ export interface CommandTimeoutsConfig {
   commands: Record<string, number>;
 }
 
-export interface EditingConfig {
-  /** Per-profile cap for one read_file observation. */
-  maxReadFileChars: number;
-  /** One bounded retry after a provider rejects malformed tool-call JSON. */
-  malformedToolCallRetries: number;
-}
-
 /** Launch description shared by every stdio child-process integration. */
 export interface StdioServerConfig {
   /** Executable (or shell command line head when `shell` is true). */
@@ -448,57 +431,6 @@ export interface ArtifactHubConfig {
   publicBaseUrl: string;
 }
 
-export interface AgentConfig extends LoopBudgetConfig {
-  /**
-   * Continue in a fresh context near the window limit (agent.contextHandoff).
-   * Absent unless the profile enables it: the conversation the model sees is
-   * replaced, which is the profile owner's decision to make.
-   */
-  contextHandoff?: ContextHandoffPolicy;
-  /**
-   * The share of the context window one tool result may take, 0 to 0.5
-   * (default 0.2; 0 turns it off). A result larger than that enters the
-   * conversation with its head and tail and a note on how to get the rest,
-   * and `read_file` reads at most that much at a time — see
-   * core/turn/resultCap.ts for the session that asked for it.
-   */
-  toolResultContextShare: number;
-  /**
-   * Ceiling on the DISTINCT tool calls one generation may request, applied
-   * after exact duplicates are collapsed: a single response asking for two
-   * hundred different files floods history and transcript before any
-   * turn-level breaker gets a chance to charge them.
-   */
-  maxToolCallsPerGeneration: number;
-  /**
-   * Abort a generation whose text degenerates into a verbatim loop (see
-   * degeneration.ts). The escape hatch exists for outputs that are
-   * legitimately periodic for hundreds of chars — rare, but the user must
-   * be able to opt out without patching the host.
-   */
-  textLoopGuard: boolean;
-  /**
-   * Fresh generations granted after the loop guard aborts one, counted in a
-   * row: a generation that completes restores the full allowance. Zero ends
-   * the turn on the first collapse, which is what every interactive host did
-   * before the retry existed — eleven aborts across the field transcripts, every
-   * one a genuine loop, and none recovered because no host armed the retry.
-   * The benchmark has run with one since the start: of eleven tasks that
-   * collapsed, eight turns went on to complete and six tasks passed.
-   */
-  degenerateOutputRetries: number;
-  /**
-   * Identical re-sends of a generation that failed for a reason a retry can
-   * outlast: a refused or dropped connection, a stream Node's fetch abandoned
-   * after five silent minutes, HTTP 429/502/503/504. Counted in a row, with a
-   * 2 s, 8 s, 32 s back-off. One by default: before this setting a single
-   * network blip ended the turn, mutations already verified included.
-   */
-  providerRetries: number;
-  /** Host-driven LSP regression check after verified file mutations. */
-  selfCorrection: SelfCorrectionConfig;
-}
-
 export interface TranscriptsConfig {
   /**
    * Record each generation's reasoning (`reasoning_content`) in the chat
@@ -533,11 +465,9 @@ export interface StorageConfig {
 
 export interface LocalHarnessConfig {
   model: ModelConfig;
-  agent: AgentConfig;
   /** Retired settings found in this profile; present only when non-empty. */
   retiredKeys?: string[];
   tools: ToolsConfig;
-  editing: EditingConfig;
   /** Absent means no MCP servers are launched and no MCP tool exists. */
   mcp?: McpConfig;
   /** Absent means the CLI runs without stdio language servers. */

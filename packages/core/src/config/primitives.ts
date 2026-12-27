@@ -16,7 +16,7 @@ export class ConfigError extends Error {
 /**
  * Open one section and reject unknown keys in a single step, so a section can
  * never be read without also being checked for typos. `path` defaults to `key`
- * and is given explicitly for nested sections (e.g. "agent.selfCorrection").
+ * and is given explicitly for nested sections (e.g. "model.contextSize").
  */
 export function section(
   raw: Record<string, unknown>,

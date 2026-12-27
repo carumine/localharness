@@ -264,7 +264,6 @@ async function main() {
         "    model:",
         `      apiBase: ${apiBase}`,
         `      model: ${liveModel ?? "e2e-model"}`,
-        "      maxOutputTokens: 512",
         "    tools:",
         "      fileWritesPolicy: ask",
         "      terminalPolicy: deny",

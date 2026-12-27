@@ -691,7 +691,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
         ? {
             selfCorrection: new LspSelfCorrection(
               (file) => readErrorDiagnostics(lspRuntime.bridge!, file),
-              selfCorrectionGuardConfig(config),
+              selfCorrectionGuardConfig(),
             ),
           }
         : {}),

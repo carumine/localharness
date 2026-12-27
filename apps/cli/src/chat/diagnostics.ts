@@ -77,7 +77,7 @@ export function cliDiagnosticState(
     servers: cliServerStatuses(facts),
     ...(facts.lastStopReason ? { lastStopReason: facts.lastStopReason } : {}),
     recoveryExecuted: facts.recoveryExecuted,
-    effectiveConfig: nonSensitiveConfigSummary(facts.config),
+    effectiveConfig: nonSensitiveConfigSummary(facts.config, facts.contextSize),
     // The configuration is valid by construction here: an invalid one stops
     // the CLI before a session exists, so this command could not be typed.
     configValid: true,

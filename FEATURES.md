@@ -99,24 +99,25 @@ policies decide which are registered and which ask first.
 | Files | `read_file`, `write_file`, `edit_file`, `delete_file`, `find_files`, `search_text` | Paths confined to the real workspace; output bounded; `read_file` answers with changed lines after a context handoff; multi-file edits are transactional and recoverable after a kill |
 | Vision | `view_image` | Only with profile/probe image support; workspace PNG, JPG/JPEG, GIF and BMP up to 4 MiB; returns text metadata and an image for drawings, screenshots and charts |
 | Terminal | `run_command` | One launch point for every process (`check-process-seam`); per-command timeouts from the profile; a timeout or Stop kills the whole process group (POSIX) or tree (Windows); output kept head and tail; ANSI colour stripped; sensitive-file readers caught by name |
-| Background processes | `start_process`, `read_process_output`, `await_process_output`, `stop_process` | Registered only with `tools.backgroundProcesses: true` |
+| Background processes | `start_process`, `read_process_output`, `await_process_output`, `stop_process` | Registered whenever the host supplies a long-running process manager |
 | Web | `web_search`, `web_fetch` | Always registered; `tools.webPolicy` decides; DuckDuckGo then Brave Search, the result names the engine; `web_fetch` returns Markdown in parts |
 | Memory | `memory_save`, `memory_search`, `memory_forget` | With `memory:`; full-text search over saved memories and the session journal |
 | Artifacts | `artifact_publish` | With `artifacts:`; see [Artifacts](#artifacts) |
 | MCP | servers from `mcp.servers.<name>` | stdio servers, `tools.mcpPolicy` |
 
-Guards around tool use: a repetition loop, identical calls (`agent.maxIdenticalCalls`),
-repeated failures, degenerate output and dropped provider streams stop or retry
-a turn without ending the chat; one oversized tool result is cut to a share of
-the window (`agent.toolResultContextShare`) instead of costing the conversation;
-a refusal is answered as a refusal, not as a malformed call.
+Guards around tool use are fixed in `TURN_GUARDS`: a repetition loop, 20
+identical calls, 20 repeated failures, 64 calls in one generation, and bounded
+retries for degenerate output, dropped provider streams and malformed calls stop
+or retry a turn without ending the chat. One oversized tool result is cut to 20%
+of the window, with a fixed `read_file` ceiling of 262,144 characters; a refusal
+is answered as a refusal, not as a malformed call.
 
 ## Policies and permissions
 
 - **Per-profile policies** (`tools:`): `fileWritesPolicy`, `terminalPolicy`,
   `mcpPolicy`, `mcpReadOnlyPolicy`, `webPolicy`,
   `sensitiveFiles`, `sshPolicy`, `destructiveCommands`, `destructiveCommandPatterns`,
-  `backgroundProcesses`, `shell`, `commandTimeouts`.
+  `shell`, `commandTimeouts`.
 - **Destructive command lines are confirmed under an allowed terminal**
   (`tools.destructiveCommands`, default `ask`): recursive removal of a
   directory no build recreates (single files, `node_modules`/`dist`/`build`-like
@@ -284,11 +285,13 @@ over HTTPS.
 
 - **Profile switching** keeps the conversation: nothing is rewritten or
   re-summarised, the transcript is replayed to the new endpoint.
-- **`/compact [focus]`** summarises and continues; **context handoff**
-  (`agent.contextHandoff`) opens a fresh context with a note near the window
-  limit.
-- **Model options**: `contextSize`, `maxOutputTokens`, sampling, reasoning
-  effort, `chatTemplateKwargs`, `supportsImages`, `requireListedModel`.
+- **`/compact [focus]`** summarises and continues; **automatic context handoff**
+  opens a fresh context with a note when the derived threshold is reached. The
+  host calculates the response allowance and handoff threshold from the real
+  window on every request; no profile preference is needed.
+- **Model options**: `contextSize`, `temperature`, reasoning effort,
+  `chatTemplateKwargs`, `supportsImages`, `requireListedModel`. Output length,
+  handoff threshold and the other safety limits are derived automatically.
 - **Robustness**: a request the provider refuses for its size, a network blip,
   an answer cut at the output limit or a stalled stream are handled without
   ending the chat; a host reminder never breaks the provider's cached prefix.
@@ -318,8 +321,8 @@ catalogue.
 
   Configuring a server does not add catalog tools. A missing server is reported
   without preventing the rest of the session from starting.
-- **Self-correction** (`agent.selfCorrection`): an LSP check after each change,
-  with bounded attempts.
+- **Self-correction**: an automatic LSP check after each change, with the fixed
+  attempt, diagnostic and settling limits in `TURN_GUARDS`.
 - **Blocking warnings**: a relative import that resolves to nothing must be
   acknowledged before the turn ends.
 - **Syntax trees**: tree-sitter grammars (vendored WASM with sources and hashes)

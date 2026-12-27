@@ -222,7 +222,6 @@ export const EDITING_TASKS = [
     },
     task: { verifierCommand: ["verify.mjs"] },
     timeoutMs: 900_000,
-    maxOutputTokens: 8192,
   },
 
   {
@@ -253,7 +252,6 @@ export const EDITING_TASKS = [
     },
     task: { verifierCommand: ["verify.mjs"] },
     timeoutMs: 600_000,
-    maxOutputTokens: 8192,
   },
 
   {
@@ -299,7 +297,6 @@ export const EDITING_TASKS = [
     },
     task: { verifierCommand: ["verify.mjs"] },
     timeoutMs: 900_000,
-    maxOutputTokens: 8192,
   },
 
   {
@@ -313,8 +310,7 @@ export const EDITING_TASKS = [
       "describe as describeA, describeB, describeC, describeD, describeE and describeF. Read " +
       "each module before you change it.",
     policy: { fileWritesPolicy: "allow", terminalPolicy: "deny" },
-    // Half the window, so a job this size is certain to cross it.
-    profileExtra: { agent: ["      contextHandoff:", "        enabled: true", "        triggerRatio: 0.5"] },
+    // The real window drives the automatic handoff; no profile override is needed.
     files: ratesModules(),
     harness: {
       exitCodeMatchesOutcome: true,
@@ -344,6 +340,5 @@ export const EDITING_TASKS = [
     },
     task: { verifierCommand: ["verify.mjs"] },
     timeoutMs: 1_800_000,
-    maxOutputTokens: 8192,
   },
 ];

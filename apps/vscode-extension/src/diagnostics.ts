@@ -67,7 +67,7 @@ export function vsCodeDiagnosticState(
     servers,
     ...(facts.lastStopReason ? { lastStopReason: facts.lastStopReason } : {}),
     recoveryExecuted: facts.recoveryExecuted,
-    effectiveConfig: nonSensitiveConfigSummary(facts.config),
+    effectiveConfig: nonSensitiveConfigSummary(facts.config, facts.contextSize),
     // An invalid catalog renders an inert view instead of a chat, so a session
     // that can be reported on loaded a valid one.
     configValid: true,

@@ -1475,27 +1475,19 @@ describe("handoff note sizing and host read history", () => {
   });
 });
 
-describe("agent.contextHandoff config", () => {
-  it("is off unless enabled, defaults the trigger to 0.8, and bounds it", () => {
-    expect(validateConfig({}).agent.contextHandoff).toBeUndefined();
-    expect(validateConfig({ agent: { contextHandoff: { enabled: false } } }).agent.contextHandoff)
-      .toBeUndefined();
-    expect(validateConfig({ agent: { contextHandoff: { enabled: true } } }).agent.contextHandoff)
-      .toEqual({ triggerRatio: 0.8 });
-    expect(
-      validateConfig({ agent: { contextHandoff: { enabled: true, triggerRatio: 0.7 } } })
-        .agent.contextHandoff,
-    ).toEqual({ triggerRatio: 0.7 });
-    // maxPerTurn is a key of configurations written when handoffs were
-    // capped: it still loads, and does nothing.
-    expect(
-      validateConfig({ agent: { contextHandoff: { enabled: true, maxPerTurn: 5 } } }).agent.contextHandoff,
-    ).toEqual({ triggerRatio: 0.8 });
-    expect(() => validateConfig({ agent: { contextHandoff: { enabled: true, triggerRatio: 0.97 } } }))
-      .toThrow("must be >= 0.25 and < 0.95");
-    expect(() => validateConfig({ agent: { contextHandoff: { triggerRatio: 0.8 } } }))
-      .toThrow('"agent.contextHandoff.enabled" is required');
-    expect(() => validateConfig({ agent: { contextHandoff: { enabled: true, ratio: 0.8 } } }))
-      .toThrow("unknown key");
+describe("retired agent.contextHandoff config", () => {
+  it("loads the old section without letting it disable or tune a turn", () => {
+    const config = validateConfig({
+      agent: {
+        contextHandoff: { enabled: false, triggerRatio: 0.97 },
+      },
+    });
+
+    expect(config).not.toHaveProperty("agent");
+    expect(config.retiredKeys).toEqual(["agent"]);
+    const automatic = new ContextHandoffController({ style: "compact" });
+    expect(automatic.triggerRatioFor(100_000)).toBe(0.71);
+    expect(automatic.automaticKeepRecentRatio).toBe(TURN_GUARDS.keepRecentRatio);
+    expect(automatic.automaticRestoreRatio).toBe(TURN_GUARDS.restoreRatio);
   });
 });

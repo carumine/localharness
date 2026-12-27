@@ -8,7 +8,8 @@ successful on the host's behalf.
 
 ## Flow of a turn
 
-1. The host composes input, attachments and policy.
+1. The host composes input, attachments and policy, and derives the response
+   and handoff limits from the current context window.
 2. `core` calls the provider and interprets text or tool requests.
 3. Policy decides before any mutating, terminal, MCP or network operation runs.
 4. `tools-node` executes inside the workspace and verifies the resulting state.
@@ -71,6 +72,11 @@ governs the coarse transitions of the turn.
 `turn/warningGate.ts` owns the ledger, the recheck and human acceptance. Cost,
 context accounting and recovery remain separate modules under `turn/`.
 
+`autotune.ts` is the single source for the turn's automatic limits:
+`TURN_GUARDS`, `maxOutputTokensFor` and `handoffTriggerFor`. Hosts pass the
+current window at request time; retired profile sections are stripped and
+reported by configuration loading, never rewritten into the user's file.
+
 The pipeline is not public API: it is built by the orchestrator with the
 session's transcript, history, budget and catalogue. That direction stops a
 host from skipping admission or verification by hand-composing only part of
@@ -81,6 +87,7 @@ the cycle.
 | If you need to change | Entry point | Boundary not to bypass | Minimum gate |
 |---|---|---|---|
 | turn decisions | `packages/core/src/turn/turnExecution.ts` | `TurnPhaseMachine` and transcript | `core` tests |
+| automatic response and handoff limits | `packages/core/src/autotune.ts` | current window passed at request time; no profile overrides | `autotune` tests |
 | a single generation | `packages/core/src/turn/providerExchange.ts` | provider-safe history and accounting | `providerExchange.test.ts` |
 | batch order and recovery | `packages/core/src/turn/toolBatchCoordinator.ts` | the `next_generation/recover/stop` result | `toolBatchCoordinator.test.ts` |
 | tool policy/execution | `packages/core/src/turn/toolCallPipeline.ts` | Intent → Policy → Execute → Verify | `toolCallPipeline.test.ts` |

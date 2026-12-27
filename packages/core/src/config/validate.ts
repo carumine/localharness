@@ -35,21 +35,15 @@ import { HISTORY_KEYS, buildHistory } from "./history.js";
 import { validateLspServers, validateMcpServers } from "./servers.js";
 import { SPEECH_KEYS, buildSpeech } from "./speech.js";
 import {
-  agentSection,
-  CONTEXT_HANDOFF_KEYS,
   MODEL_KEYS,
-  SELF_CORRECTION_KEYS,
-  buildAgent,
   buildModel,
   UnsupportedProviderError,
 } from "./modelAgent.js";
 import {
   COMMAND_TIMEOUTS_KEYS,
-  EDITING_KEYS,
   SHELL_CHOICES,
   toolsSection,
   buildCommandTimeouts,
-  buildEditing,
   buildPolicies,
   buildTranscripts,
   TRANSCRIPTS_KEYS,
@@ -66,9 +60,7 @@ import type {
 
 const ROOT_KEYS = [
   "model",
-  "agent",
   "tools",
-  "editing",
   "mcp",
   "lsp",
   "web",
@@ -104,20 +96,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
   // Sections are opened (and typo-checked) in document order, so a file with
   // several mistakes always reports the same one first.
   const model = section(cleanedRoot, "model", MODEL_KEYS);
-  const agent = agentSection(cleanedRoot);
-  const contextHandoff = section(
-    agent,
-    "contextHandoff",
-    CONTEXT_HANDOFF_KEYS,
-    "agent.contextHandoff",
-  );
-  const selfCorrection = section(
-    agent,
-    "selfCorrection",
-    SELF_CORRECTION_KEYS,
-    "agent.selfCorrection",
-  );
-  const editing = section(cleanedRoot, "editing", EDITING_KEYS);
   const transcriptsSection = section(cleanedRoot, "transcripts", TRANSCRIPTS_KEYS);
   const rawTranscripts = root.transcripts;
   if (
@@ -204,12 +182,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
 
   return {
     model: buildModel(model, modelApiBase),
-    agent: buildAgent({
-      agent,
-      contextHandoff,
-      selfCorrection,
-    }),
-    editing: buildEditing(editing),
     tools: {
       ...policies,
       shell,

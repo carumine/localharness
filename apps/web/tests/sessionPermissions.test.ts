@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -29,7 +29,7 @@ describe("web session permissions", () => {
     root = undefined;
   });
 
-  async function start() {
+  async function start(retired = false) {
     model = createServer((request, response) => {
       response.writeHead(request.url?.endsWith("/models") ? 200 : 404, { "content-type": "application/json" });
       response.end(JSON.stringify({ data: [{ id: "test-model" }] }));
@@ -47,14 +47,26 @@ describe("web session permissions", () => {
       "    model:",
       `      apiBase: http://127.0.0.1:${port}/v1`,
       "      model: test-model",
+      ...(retired && name === "guarded" ? ["      maxOutputTokens: old"] : []),
       "    tools:",
       `      terminalPolicy: ${terminal}`,
+      ...(retired && name === "guarded"
+        ? [
+            "    agent:",
+            "      maxIdenticalCalls: old",
+            "    editing:",
+            "      maxReadFileChars: old",
+          ]
+        : []),
     ];
-    await writeFile(
-      config,
-      ["defaultProfile: guarded", "profiles:", ...profile("guarded", "deny"), ...profile("open", "ask"), ""].join("\n"),
-      "utf8",
-    );
+    const contents = [
+      "defaultProfile: guarded",
+      "profiles:",
+      ...profile("guarded", "deny"),
+      ...profile("open", "ask"),
+      "",
+    ].join("\n");
+    await writeFile(config, contents, "utf8");
     const published: any[] = [];
     session = await WebSession.create(
       {
@@ -64,7 +76,7 @@ describe("web session permissions", () => {
       },
       (message) => published.push(message),
     );
-    return { session, published };
+    return { session, published, configPath: config, configText: contents };
   }
 
   it("keeps the profile's deny under allow and ask", async () => {
@@ -123,5 +135,26 @@ describe("web session permissions", () => {
     const { session, published } = await start();
     await session.newChat();
     expect(published.some((message) => message.type === "notice" && /back to the profile/.test(message.text))).toBe(false);
+  });
+
+  it("leaves retired user entries untouched when the interface changes session permissions", async () => {
+    const { session, configPath, configText } = await start(true);
+
+    expect(session.setPermissionMode("allow")).toBe(true);
+    expect(session.setSshPolicy("allow")).toBe(true);
+
+    expect(await readFile(configPath, "utf8")).toBe(configText);
+  });
+
+  it("does not write retired entries into a clean file from the interface", async () => {
+    const { session, configPath, configText } = await start();
+
+    expect(session.setPermissionMode("allow")).toBe(true);
+    expect(session.setSshPolicy("allow")).toBe(true);
+
+    const after = await readFile(configPath, "utf8");
+    expect(after).toBe(configText);
+    expect(after).not.toMatch(/^ {4}(agent|editing):/m);
+    expect(after).not.toContain("maxOutputTokens");
   });
 });

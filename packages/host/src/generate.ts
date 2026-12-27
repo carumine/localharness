@@ -98,7 +98,8 @@ export function createGenerateFn(
       onProviderError?.(error);
       throw error;
     }
-    const guard = config.agent.textLoopGuard ? new StreamLoopGuard() : undefined;
+    // The circuit breaker is a fixed turn guard, not a profile option.
+    const guard = new StreamLoopGuard();
     // Read the window for every request: a probe or a profile switch may have
     // changed it since the previous generation.
     const contextSize = getContextSize === undefined ? config.model.contextSize : getContextSize();
@@ -107,7 +108,7 @@ export function createGenerateFn(
       tools,
       ...samplingFrom(config, contextSize),
       ...(seed === undefined ? {} : { seed }),
-      signal: guard ? guard.extendSignal(signal) : signal,
+      signal: guard.extendSignal(signal),
     });
     try {
       for await (const event of stream) {
@@ -118,16 +119,16 @@ export function createGenerateFn(
             metrics: { ...event.turn.metrics, contextSize: getContextSize?.() },
           };
         }
-        if (event.type === "text_delta") guard?.feed("content", event.text);
+        if (event.type === "text_delta") guard.feed("content", event.text);
         else if (event.type === "reasoning_delta") {
-          guard?.feed("reasoning", event.text);
+          guard.feed("reasoning", event.text);
         } else if (event.type === "tool_call_delta" && event.arguments) {
-          guard?.feed("tool_arguments", event.arguments);
+          guard.feed("tool_arguments", event.arguments);
         }
         onStreamEvent?.(event);
       }
     } catch (error) {
-      const unmasked = withUnreachableHint(guard ? guard.unmask(error) : error, config);
+      const unmasked = withUnreachableHint(guard.unmask(error), config);
       if (isConnectionFailure(unmasked)) ensureListed?.forget();
       onProviderError?.(unmasked);
       throw unmasked;

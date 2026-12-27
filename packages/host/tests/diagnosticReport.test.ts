@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CONFIG } from "@localharness/core";
+import { DEFAULT_CONFIG, TURN_GUARDS, handoffTriggerFor, maxOutputTokensFor } from "@localharness/core";
 import { ProviderError } from "@localharness/provider-llamacpp";
 import {
   buildDiagnosticReport,
@@ -167,22 +167,33 @@ describe("what a failed generation proves about the endpoint", () => {
 
 describe("the configuration a report may carry", () => {
   it("keeps policies and budgets and no endpoint, key or path", () => {
-    const summary = nonSensitiveConfigSummary({
-      ...DEFAULT_CONFIG,
-      model: { ...DEFAULT_CONFIG.model, apiKey: SENTINEL },
-    });
+    const summary = nonSensitiveConfigSummary(
+      {
+        ...DEFAULT_CONFIG,
+        model: { ...DEFAULT_CONFIG.model, apiKey: SENTINEL },
+      },
+      65_536,
+      2_048,
+    );
     const text = JSON.stringify(summary);
     expect(text).not.toContain(SENTINEL);
     expect(text).not.toContain(DEFAULT_CONFIG.model.apiBase);
     expect(summary["tools.fileWritesPolicy"]).toBe(
       DEFAULT_CONFIG.tools.fileWritesPolicy,
     );
-    expect(summary["agent.maxIdenticalCalls"]).toBe(
-      DEFAULT_CONFIG.agent.maxIdenticalCalls,
-    );
+    expect(summary["turn.maxIdenticalCalls"]).toBe(TURN_GUARDS.maxIdenticalCalls);
     // A degenerate_output stop is explained by these two: whether the guard
     // was on, and how many fresh generations it was allowed before ending.
-    expect(summary["agent.textLoopGuard"]).toBe(true);
-    expect(summary["agent.degenerateOutputRetries"]).toBe(3);
+    expect(summary["turn.textLoopGuard"]).toBe(true);
+    expect(summary["turn.degenerateOutputRetries"]).toBe(
+      TURN_GUARDS.degenerateOutputRetries,
+    );
+    expect(summary["response.maxOutputTokens"]).toBe(maxOutputTokensFor(65_536));
+    expect(summary["context.handoffTrigger"]).toBe(handoffTriggerFor(65_536));
+    expect(summary["reasoning.budgetTokens"]).toBe(2_048);
+
+    const withoutOptionalValues = nonSensitiveConfigSummary(DEFAULT_CONFIG);
+    expect(withoutOptionalValues["context.handoffTrigger"]).toBeUndefined();
+    expect(withoutOptionalValues["reasoning.budgetTokens"]).toBeUndefined();
   });
 });

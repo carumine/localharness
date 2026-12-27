@@ -6,7 +6,6 @@
 
 import {
   TURN_GUARDS,
-  type LocalHarnessConfig,
   type SelfCorrectionConfig,
 } from "@localharness/core";
 
@@ -17,16 +16,10 @@ export {
   toolResultCapBytes,
 } from "@localharness/core";
 
-/**
- * Keep the opt-in bit from the old profile section, but take every numeric
- * self-correction limit from the shared guards. The old section remains valid
- * configuration until the later removal; its numbers no longer tune a turn.
- */
-export function selfCorrectionGuardConfig(
-  config: LocalHarnessConfig,
-): SelfCorrectionConfig {
+/** Self-correction is a fixed turn guard; old profile numbers are retired. */
+export function selfCorrectionGuardConfig(): SelfCorrectionConfig {
   return {
-    ...config.agent.selfCorrection,
+    enabled: true,
     settleMs: TURN_GUARDS.selfCorrection.settleMs,
     maxAttempts: TURN_GUARDS.selfCorrection.maxAttempts,
     maxDiagnostics: TURN_GUARDS.selfCorrection.maxDiagnostics,

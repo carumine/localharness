@@ -55,7 +55,6 @@ await writeFile(
     "    model:",
     `      apiBase: ${provider.apiBase}`,
     "      model: fake-model",
-    "      maxOutputTokens: 256",
     "    tools:",
     "      fileWritesPolicy: deny",
     "      terminalPolicy: deny",

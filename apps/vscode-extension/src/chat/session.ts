@@ -369,7 +369,7 @@ export class ChatSession {
       ...profileOrchestratorOptions(config, () => this.contextSize),
       selfCorrection: new LspSelfCorrection(
         (file) => readErrorDiagnostics(lspBridge, file),
-        selfCorrectionGuardConfig(config),
+        selfCorrectionGuardConfig(),
       ),
       // Reviewed file tools are admitted without a modal: consent is collected
       // afterwards, inline, against the actual diff.

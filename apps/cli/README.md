@@ -185,11 +185,8 @@ happens: if the flush fails it says so (`WARNING: transcript not fully saved`)
 rather than hiding it.
 
 Assistant output is visibly prefixed `LocalHarness AI`. Transcripts can contain
-prompts, code, tool output, paths and images. LocalHarness applies the configured
-`transcripts.maxTotalBytes` cap (256 MiB by default) separately to chat and
-RunEventV1 directories at startup, preserving the newest three files in each.
-See the repository README, section "Data and privacy", before configuring an
-external provider.
+prompts, code, tool output, paths and images. See the repository README,
+section "Data and privacy", before configuring an external provider.
 
 ## `run` — headless
 
@@ -218,9 +215,9 @@ localharness run --profile <name> --input prompt.txt --format jsonl `
   describes the file that exists and not the one being written — plus timings
   and peak memory;
 - no approval can be resolved: requests **fail closed**;
-- a profile with `tools.backgroundProcesses: true` has `start_process`,
-  `read_process_output`, `await_process_output` and `stop_process` here as in
-  the chat. Whatever the run started is stopped when it ends;
+- `start_process`, `read_process_output`, `await_process_output` and
+  `stop_process` are available here as in the chat whenever the host supplies
+  its process manager. Whatever the run started is stopped when it ends;
 - stdout is machine output, diagnostics go to stderr.
 
 Exit codes are derived from the `run_finished` event, not chosen by hand (the
@@ -276,7 +273,6 @@ Reasoning is in the file only when the profile that produced it had:
 
 ```yaml
 transcripts:
-  maxTotalBytes: 268435456
   reasoning: true              # default false
   reasoningMaxBytes: 262144    # per generation; head and tail kept beyond it
 ```

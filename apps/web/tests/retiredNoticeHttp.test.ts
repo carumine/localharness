@@ -125,7 +125,14 @@ describe("retired-key notice on the web event endpoint", () => {
         "      apiBase: http://127.0.0.1:1/v1",
         "      model: test-model",
         ...(retired
-          ? ["    agent:", "      toolRouting:", "        enabled: true"]
+          ? [
+              "      maxOutputTokens: old",
+              "    agent:",
+              "      toolRouting:",
+              "        enabled: true",
+              "    editing:",
+              "      maxReadFileChars: old",
+            ]
           : []),
         "",
       ].join("\n"),
@@ -154,7 +161,9 @@ describe("retired-key notice on the web event endpoint", () => {
   }
 
   const retiredNotices = (events: readonly HostEvent[]): HostEvent[] =>
-    events.filter((event) => event.type === "notice" && event.text?.includes("agent.toolRouting"));
+    events.filter(
+      (event) => event.type === "notice" && event.text?.includes("(agent, editing, model.maxOutputTokens)"),
+    );
 
   it("sends the warning after bootstrap once per page, not on reconnect", async () => {
     await start(true);

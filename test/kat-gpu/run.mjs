@@ -32,6 +32,7 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { homedir, hostname, totalmem } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { maxOutputTokensFor } from "@localharness/core";
 import { allowedExitCodes, parseRunJsonl } from "@localharness/protocol";
 import { GPU_TASKS } from "./tasks.mjs";
 import { EDITING_TASKS } from "./editingTasks.mjs";
@@ -225,7 +226,7 @@ async function provenance() {
   record.endpoint = apiBase ? apiBase.replace(/\?.*$/u, "") : null;
   record.provider.model = /^\s+model:\s*(\S+)\s*$/mu.exec(block)?.[1] ?? null;
   if (apiBase !== undefined) {
-    endpoint = { apiBase, model: record.provider.model ?? "local-model" };
+    endpoint = { apiBase, model: record.provider.model ?? "local-model", contextSize: null };
   }
 
   // llama-server answers /props with its build and the context it was started
@@ -255,6 +256,7 @@ async function provenance() {
         const body = await response.json();
         record.provider.buildInfo = body.build_info ?? null;
         record.provider.contextSize = body.default_generation_settings?.n_ctx ?? null;
+        if (endpoint) endpoint.contextSize = record.provider.contextSize;
         const modelPath = body.model_path ?? body.default_generation_settings?.model ?? null;
         if (typeof modelPath === "string") {
           record.model.path = modelPath;
@@ -342,17 +344,9 @@ function taskCatalog(task) {
     "    model:",
     `      apiBase: ${endpoint.apiBase}`,
     `      model: ${endpoint.model}`,
-    `      maxOutputTokens: ${task.maxOutputTokens ?? 2048}`,
     "    tools:",
     `      fileWritesPolicy: ${task.policy?.fileWritesPolicy ?? "deny"}`,
     `      terminalPolicy: ${task.policy?.terminalPolicy ?? "deny"}`,
-    "    agent:",
-    "      maxIdenticalCalls: 6",
-    // Profile settings a task needs beyond its endpoint and policy, such as
-    // the editing suite's context handoff. Declared by the task verbatim, so
-    // the catalog a run used is still the whole story of its settings.
-    ...(task.profileExtra?.agent ?? []),
-    ...(task.profileExtra?.editing ? ["    editing:", ...task.profileExtra.editing] : []),
     "",
   ].join("\n");
 }
@@ -491,7 +485,7 @@ async function runBaseline(task, attempt) {
       body: JSON.stringify({
         model: endpoint.model,
         messages: [{ role: "user", content: prompt }],
-        max_tokens: task.maxOutputTokens ?? 4096,
+        max_tokens: maxOutputTokensFor(endpoint.contextSize ?? undefined),
         stream: false,
       }),
       signal: AbortSignal.timeout(task.timeoutMs ?? 600_000),

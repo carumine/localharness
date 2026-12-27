@@ -23,7 +23,6 @@ import { join } from "node:path";
  * @property {string} [model]
  * @property {"allow"|"ask"|"deny"} [fileWritesPolicy]
  * @property {"allow"|"ask"|"deny"} [terminalPolicy]
- * @property {{ stopAfterRepeatedFailure?: number }} [agent]
  * @property {{ reasoning?: boolean, reasoningMaxBytes?: number }} [transcripts]
  */
 
@@ -111,27 +110,14 @@ export async function writeConfig(environment, profiles) {
       "    model:",
       `      apiBase: ${profile.apiBase}`,
       `      model: ${profile.model ?? "fake-model"}`,
-      "      maxOutputTokens: 512",
       "    tools:",
       `      fileWritesPolicy: ${profile.fileWritesPolicy ?? "ask"}`,
       `      terminalPolicy: ${profile.terminalPolicy ?? "deny"}`,
       ...(profile.toolsYaml ?? []).map((line) => `      ${line}`),
-      "    agent:",
-      // The scripted provider answers instantly, so a host that ignored a stop
-      // would spin as fast as the socket allows; a small allowance for the
-      // same call turns that into a fast, readable failure instead of a hung
-      // suite.
-      "      maxIdenticalCalls: 6",
     );
-    if (profile.agent?.stopAfterRepeatedFailure !== undefined) {
-      lines.push(
-        `      stopAfterRepeatedFailure: ${profile.agent.stopAfterRepeatedFailure}`,
-      );
-    }
     if (profile.transcripts?.reasoning !== undefined) {
       lines.push(
         "    transcripts:",
-        "      maxTotalBytes: 67108864",
         `      reasoning: ${profile.transcripts.reasoning}`,
       );
       if (profile.transcripts.reasoningMaxBytes !== undefined) {

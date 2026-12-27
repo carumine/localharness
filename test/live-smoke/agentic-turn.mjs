@@ -88,7 +88,6 @@ async function main() {
       "    model:",
       `      apiBase: ${apiBase}`,
       ...(model ? [`      model: ${model}`] : []),
-      "      maxOutputTokens: 2048",
       "    tools:",
       // Consent is exercised, not disabled: the driver answers the prompt the
       // way a person would, and a refusal would still leave the file untouched.

@@ -106,11 +106,6 @@ profiles:
   local:
     model:
       apiBase: http://127.0.0.1:8080/v1
-      model: local-model
-    tools:
-      fileWritesPolicy: ask      # ask | allow | deny
-      terminalPolicy: ask
-      webPolicy: allow           # web_search and web_fetch
 ```
 
 Unknown keys are refused at startup. Everything else — remote endpoints and API keys, voice,
@@ -213,6 +208,21 @@ Every surface has its own help: `localharness --help`,
 `node apps/web/dist/main.js --help` for the web host, and `/help` or
 `/help <command>` in any chat.
 
+## What LocalHarness works out by itself
+
+The host reads the real context window from the endpoint (or from the optional
+`model.contextSize` declaration) and derives the safety limits for every turn.
+The client does not need separate output, handoff or sampling preferences.
+
+| Value | Rule | 196,608-token window | 32,768-token window |
+|---|---|---:|---:|
+| Response allowance (`max_tokens`) | One quarter of the window, rounded down and clamped to 1,024–32,768; unknown window: 8,192 | 32,768 | 8,192 |
+| Automatic context handoff | Window − response allowance − 4% reserve (rounded up), never below half the window | 155,975 | 23,265 |
+
+The handoff starts only when a window is known; `/compact` remains available as
+the explicit command. The other turn guards, including the fixed `read_file`
+ceiling and tool-result share, live in `TURN_GUARDS` rather than in the profile.
+
 ## Configuration in depth
 
 The quick start needs at most the minimal file above. This section explains
@@ -228,14 +238,11 @@ profiles:
     model:
       apiBase: http://127.0.0.1:8080/v1
       model: local-model
-      maxOutputTokens: 8192
     tools:
       fileWritesPolicy: ask
       terminalPolicy: ask
       webPolicy: allow         # web_search and web_fetch: ask | allow | deny
       sensitiveFiles: allow    # .env, settings.xml, keys: ask | allow | deny
-    transcripts:
-      maxTotalBytes: 268435456
     transcription:             # whisper.cpp server: a microphone in the composer
       apiBase: http://127.0.0.1:8100
       language: en
@@ -311,7 +318,6 @@ device connected to a web host.
       sensitiveFiles: deny
       mcpPolicy: deny
       sshPolicy: blocked
-      backgroundProcesses: false
 ```
 
 `web_search` reads the no-JavaScript result pages of DuckDuckGo and, when that
@@ -408,13 +414,14 @@ failing the turn. `model.supportsImages` overrides the probe for endpoints that
 report nothing, such as hosted OpenAI-compatible APIs.
 
 The context window is learned the same way: llama-server reports its `n_ctx`,
-a hosted API reports nothing. Without a size the context gauge, the stop before
-the window overflows and `agent.contextHandoff` have nothing to measure
-against, so a profile for a hosted endpoint should state it — `model.contextSize:
-262144`. When the endpoint reports a size too, the smaller of the two is used,
-which also lets a profile keep a very large window to the part of it that is
-worth paying for: a handoff at 80% of a declared 262144 starts a fresh context
-near 210,000 tokens, whatever the model could hold.
+a hosted API reports nothing. Without a size the context gauge and automatic
+handoff have nothing to measure against, so a profile for a hosted endpoint
+should state it — `model.contextSize: 262144`. When the endpoint reports a size
+too, the smaller of the two is used, which also lets a profile keep a very
+large window to the part of it that is worth paying for. The automatic handoff
+uses the shared formula in [What LocalHarness works out by itself](#what-localharness-works-out-by-itself):
+for a declared 262144-token window it starts a fresh context at 218,890 tokens,
+whatever the model could hold.
 
 A handoff note asks for a map of the remaining edits and allows 0.6% of the
 context window in words, rounded to 50 and bounded to 300–1,200 words; the
@@ -1327,10 +1334,9 @@ A profile accepts the sections below.
 | `model` | — | Model name sent in requests |
 | `provider` | OpenAI-compatible | `openai` (the only supported provider) |
 | `apiKeyEnv` | — | Variable holding the key; `apiKey` inline is accepted but discouraged |
-| `maxOutputTokens` | 8192 | Output cap per generation |
 | `contextSize` | from `/props` | Declared window; the smaller of declared and reported wins |
-| `temperature`, `topK`, `topP`, `repeatPenalty`, `repeatLastN`, `dryMultiplier` | server's | Sampling |
-| `reasoningEffort`, `preserveThinking`, `chatTemplateKwargs` | — | Reasoning and template options |
+| `temperature` | server's | Sampling |
+| `reasoningEffort`, `chatTemplateKwargs` | — | Reasoning and template options |
 | `supportsImages` | from `/props` | Override the vision probe |
 | `requireListedModel` | false | Refuse to work unless `/models` lists `model` |
 | `unreachableHint` | — | Text added when the endpoint does not answer |
@@ -1349,31 +1355,18 @@ A profile accepts the sections below.
 | `sensitiveFiles` | `allow` | credential and key files |
 | `sshPolicy` | `blocked` | `blocked` · `allow` |
 | `shell` | `auto` | `auto` (PowerShell on Windows) · `powershell` · `cmd` · `sh` · `bash` |
-| `backgroundProcesses` | false | register the long-running process tools |
 | `commandTimeouts` | 60 s default, 600 s max | `defaultMs`, `maxMs`, `commands` (per-command overrides) |
 
-**`agent`**
-
-| Key | Default | Meaning |
-|---|---|---|
-| `stopAfterRepeatedFailure` | 6 | Stop after the same failure repeats |
-| `maxIdenticalCalls` | 20 | Identical calls allowed in a turn |
-| `maxToolCallsPerGeneration` | 16 | Calls admitted from one generation |
-| `toolResultContextShare` | 0.2 | Share of the window one tool result may take (max 0.5) |
-| `textLoopGuard`, `degenerateOutputRetries`, `providerRetries` | true, 1, 1 | Guards against loops, degenerate output and dropped streams |
-| `contextHandoff` | off | `enabled`, `triggerRatio` (0.8; 0.25 to <0.95), `style` (`handoff` · `compact`), `keepRecentRatio`, `restoreRatio`: a fresh context with a note whenever the window fills, with no limit on how many |
-| `selfCorrection` | on | `enabled`, `settleMs` (500), `maxAttempts` (2, max 10), `maxDiagnostics` (20, max 100): LSP check after each change |
-| `turnCost` | warn 150,000 | `warnTokens`, `stopTokens` (0 = no stop) |
-
-When present, the retired settings listed in `CHANGELOG.md` are ignored with a startup warning and can be deleted.
+Turn guards are fixed in `TURN_GUARDS`. Old `agent` and `editing` sections and
+the other retired settings are ignored with a startup warning and can be
+deleted; see `CHANGELOG.md`.
 
 **Other sections**
 
 | Section | Keys | Default |
 |---|---|---|
-| `editing` | `maxReadFileChars`, `malformedToolCallRetries` | 65,536 · 1 |
-| `web` | `fetch.maxBytes`, `fetch.timeoutMs`, `fetch.maxRedirects`, `allowPrivateNetwork` | 2 MiB · 15 s · 3 · false |
-| `transcripts` | `maxTotalBytes`, `reasoning`, `reasoningMaxBytes` | 256 MiB per history directory · false · 256 KiB per generation |
+| `web` | `allowPrivateNetwork` | false; fetch byte, timeout and redirect limits are fixed |
+| `transcripts` | `reasoning`, `reasoningMaxBytes` | false · 256 KiB per generation |
 | `storage` | `recording`, `encryption`, `keyEnv` | `on` · `off` · — |
 | `memory` | `enabled`, `path`, `maxIndexChars` | absent = off · 4000 |
 | `history` | `enabled`, `share`, `endpoint`, `tokenEnv`/`tokenFile`, `category`, `inject`, `injectCount`, `injectMaxChars`, `cloud`, `timeoutMs`, `writeOnClose`, `writeOnCompact` | absent = off · false · — · — · — · false · 5 · 1500 · from the endpoint · 4 s (writes 20 s) · true · true |
@@ -1384,7 +1377,6 @@ When present, the retired settings listed in `CHANGELOG.md` are ignored with a s
 | `images` | `apiBase`, `timeoutMs` | absent = no image mode · 180 s |
 | `privacy` | `dataClass` (`public` \| `internal` \| `client`), `clientRoots` | absent = `internal` · no roots |
 | `artifacts` | `enabled`, `directory`, `serverHost`, `serverPort`, `hub` (`url`, `tokenFile`, `publicBaseUrl`) | absent = off · `~/.localharness/artifacts` · 127.0.0.1 · 8087 · no hub |
-| `browser` | `enabled`, `executable`, `headless`, `allowedOrigins`, `secretsFile`, `allowLiteralPasswords`, `ignoreHttpsErrors`, `outputDir`, `snapshotMaxChars`, `settleMs`, `settleMaxMs`, `idleCloseMs`, `extraInteractive` | absent = off · found per platform · true · loopback · — · false · false · `artifacts/browser` · 6,000 · 300 ms · 3 s · 10 min · none |
 | `systemMessage` | text | the built-in prompt |
 
 ## Installing from a release

@@ -1,24 +1,18 @@
 /**
- * Validators and builders for the model and agent sections of a LocalHarness
- * configuration. Kept in a dedicated module so the key lists and the
- * construction logic travel together, and validate.ts stays focused on the
- * document-level orchestration.
+ * Validator and builder for the model section of a LocalHarness configuration.
+ * Kept in a dedicated module so the key list and the construction logic travel
+ * together, and validate.ts stays focused on the document-level orchestration.
  */
 
-import { DEFAULT_CONFIG } from "./defaults.js";
-import { DEFAULT_BUDGET } from "../budget.js";
 import {
-  asSection,
   ConfigError,
   optionalBoolean,
   optionalEnvironmentVariable,
   optionalLiteral,
   optionalNumber,
   optionalString,
-  rejectUnknownKeys,
 } from "./primitives.js";
-import type { AgentConfig, ModelConfig } from "./types.js";
-import type { ContextHandoffPolicy } from "../turn/options.js";
+import type { ModelConfig } from "./types.js";
 
 /** Deferred by resolveProfile until the unsupported profile is selected. */
 export class UnsupportedProviderError extends ConfigError {}
@@ -34,49 +28,9 @@ export const MODEL_KEYS = [
   "unreachableHint",
   "contextSize",
   "temperature",
-  "maxOutputTokens",
   "reasoningEffort",
   "chatTemplateKwargs",
 ] as const;
-
-/** Open `agent:` and reject misspelled or unsupported keys. */
-export function agentSection(root: Record<string, unknown>): Record<string, unknown> {
-  const agent = asSection(root, "agent");
-  rejectUnknownKeys(agent, "agent", AGENT_KEYS);
-  return agent;
-}
-
-export const AGENT_KEYS = [
-  "stopAfterRepeatedFailure",
-  "maxIdenticalCalls",
-  "maxToolCallsPerGeneration",
-  "textLoopGuard",
-  "degenerateOutputRetries",
-  "providerRetries",
-  "contextHandoff",
-  "selfCorrection",
-  "toolResultContextShare",
-] as const;
-
-export const SELF_CORRECTION_KEYS = [
-  "enabled",
-  "settleMs",
-  "maxAttempts",
-  "maxDiagnostics",
-] as const;
-
-export const CONTEXT_HANDOFF_KEYS = [
-  "enabled",
-  "triggerRatio",
-  // Accepted and ignored: handoffs are unlimited, and a configuration
-  // written when they were capped must still load.
-  "maxPerTurn",
-  "style",
-  "keepRecentRatio",
-  "restoreRatio",
-] as const;
-
-export const CONTEXT_HANDOFF_STYLES = ["handoff", "compact"] as const;
 
 export function buildModel(
   model: Record<string, unknown>,
@@ -119,11 +73,6 @@ export function buildModel(
       max: 16_777_216,
     }),
     temperature: optionalNumber(model, "model", "temperature", { min: 0 }),
-    maxOutputTokens:
-      optionalNumber(model, "model", "maxOutputTokens", {
-        integer: true,
-        min: 1,
-      }) ?? DEFAULT_CONFIG.model.maxOutputTokens,
     // Rejected rather than forwarded when unknown: llama-server silently
     // ignores every value except "none", so a typo would otherwise read as
     // "reasoning disabled" while thinking stays on.
@@ -168,125 +117,4 @@ function chatTemplateKwargs(
     kwargs[key] = value;
   }
   return Object.keys(kwargs).length > 0 ? kwargs : undefined;
-}
-
-/**
- * The already-opened `agent` sections, passed by name rather than by position.
- * Four sections of the same `Record<string, unknown>` type make a positional
- * list a transposition waiting to happen: swapping two arguments would compile
- * cleanly and validate the wrong policy.
- */
-export interface AgentSections {
-  agent: Record<string, unknown>;
-  contextHandoff: Record<string, unknown>;
-  selfCorrection: Record<string, unknown>;
-}
-
-export function buildAgent(sections: AgentSections): AgentConfig {
-  const { agent, contextHandoff, selfCorrection } = sections;
-  const defaults = DEFAULT_CONFIG.agent;
-  const path = "agent.selfCorrection";
-  // Fresh-context handoff. Opt-in: absent or `enabled: false`
-  // resolves to undefined. The trigger defaults to 0.8 — early enough that the
-  // note is written with room to spare, late enough that a normal task never
-  // sees one.
-  const handoffPath = "agent.contextHandoff";
-  const handoffEnabled = optionalBoolean(contextHandoff, handoffPath, "enabled");
-  if (agent.contextHandoff !== undefined && handoffEnabled === undefined) {
-    throw new ConfigError(`"${handoffPath}.enabled" is required`);
-  }
-  let handoffPolicy: ContextHandoffPolicy | undefined;
-  if (handoffEnabled === true) {
-    const handoffRatio =
-      optionalNumber(contextHandoff, handoffPath, "triggerRatio", { min: 0 }) ?? 0.8;
-    if (handoffRatio < 0.25 || handoffRatio >= 0.95) {
-      throw new ConfigError(`"${handoffPath}.triggerRatio" must be >= 0.25 and < 0.95`);
-    }
-    // "compact" keeps the newest messages and the current text of recent
-    // files beside a detailed summary; "handoff" stays the default because it
-    // is the one the benchmark suite measured.
-    const style = optionalLiteral(contextHandoff, handoffPath, "style", CONTEXT_HANDOFF_STYLES);
-    const ratios = {} as { keepRecentRatio?: number; restoreRatio?: number };
-    for (const key of ["keepRecentRatio", "restoreRatio"] as const) {
-      const value = optionalNumber(contextHandoff, handoffPath, key, { min: 0, max: 0.3 });
-      if (value === undefined) continue;
-      if (style !== "compact") {
-        throw new ConfigError(`"${handoffPath}.${key}" applies only to style: compact`);
-      }
-      ratios[key] = value;
-    }
-    handoffPolicy = {
-      triggerRatio: handoffRatio,
-      ...(style === undefined ? {} : { style }),
-      ...ratios,
-    };
-  }
-  return {
-    contextHandoff: handoffPolicy,
-    stopAfterRepeatedFailure:
-      optionalNumber(agent, "agent", "stopAfterRepeatedFailure", {
-        integer: true,
-        min: 1,
-      }) ?? DEFAULT_BUDGET.stopAfterRepeatedFailure,
-    maxIdenticalCalls:
-      optionalNumber(agent, "agent", "maxIdenticalCalls", {
-        integer: true,
-        min: 1,
-      }) ?? DEFAULT_BUDGET.maxIdenticalCalls,
-    // A positive integer only: zero would silently discard every call the
-    // model makes, and a fraction would truncate at an unstated position.
-    maxToolCallsPerGeneration:
-      optionalNumber(agent, "agent", "maxToolCallsPerGeneration", {
-        integer: true,
-        min: 1,
-      }) ?? defaults.maxToolCallsPerGeneration,
-    // 0 turns the ceiling off. Above a half, one result and the answer to it
-    // no longer fit together in the window the ceiling exists to protect.
-    toolResultContextShare:
-      optionalNumber(agent, "agent", "toolResultContextShare", { min: 0, max: 0.5 }) ??
-      defaults.toolResultContextShare,
-    textLoopGuard:
-      optionalBoolean(agent, "agent", "textLoopGuard") ?? defaults.textLoopGuard,
-    // Bounded like malformedToolCallRetries: each retry re-sends the whole
-    // prompt, and a model that loops three times in a row on the same history
-    // is not going to be talked out of it by a fourth identical request.
-    degenerateOutputRetries:
-      optionalNumber(agent, "agent", "degenerateOutputRetries", {
-        integer: true,
-        min: 0,
-        max: 3,
-      }) ?? defaults.degenerateOutputRetries,
-    // Each retry re-sends the whole prompt — on a cloud profile, a hundred
-    // thousand tokens paid again — so it is bounded like the loop retries,
-    // and it only ever answers a failure of the connection, never a refusal.
-    providerRetries:
-      optionalNumber(agent, "agent", "providerRetries", {
-        integer: true,
-        min: 0,
-        max: 3,
-      }) ?? defaults.providerRetries,
-    selfCorrection: {
-      enabled:
-        optionalBoolean(selfCorrection, path, "enabled") ??
-        defaults.selfCorrection.enabled,
-      settleMs:
-        optionalNumber(selfCorrection, path, "settleMs", {
-          integer: true,
-          min: 0,
-          max: 10_000,
-        }) ?? defaults.selfCorrection.settleMs,
-      maxAttempts:
-        optionalNumber(selfCorrection, path, "maxAttempts", {
-          integer: true,
-          min: 1,
-          max: 10,
-        }) ?? defaults.selfCorrection.maxAttempts,
-      maxDiagnostics:
-        optionalNumber(selfCorrection, path, "maxDiagnostics", {
-          integer: true,
-          min: 1,
-          max: 100,
-        }) ?? defaults.selfCorrection.maxDiagnostics,
-    },
-  };
 }

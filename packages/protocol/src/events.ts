@@ -318,7 +318,7 @@ export interface ToolCallsTruncatedEvent extends EventBase {
   kept: number;
   /** Calls dropped for being past the ceiling. */
   dropped: number;
-  /** The ceiling in force (agent.maxToolCallsPerGeneration). */
+  /** The shared turn-guard ceiling in force. */
   limit: number;
   /** Tools that lost at least one call, in first-appearance order. */
   tools: string[];

@@ -435,8 +435,8 @@ export async function runHeadless(options: RunOptions): Promise<number> {
   let measuredGenerations = 0;
   let cachedPromptGenerations = 0;
   let processedPromptGenerations = 0;
-  // Fresh-context handoffs (agent.contextHandoff): counted so a campaign can
-  // tell a run that continued past a full window from one that never filled it.
+  // Automatic fresh-context handoffs: counted so a campaign can tell a run
+  // that continued past a full window from one that never filled it.
   let contextHandoffs = 0;
   let firstTokenMs: number | undefined;
   const transcript = new Transcript((event) => {
@@ -599,7 +599,7 @@ export async function runHeadless(options: RunOptions): Promise<number> {
         },
         input: { source: prompt.source, sha256: inputSha256, chars: prompt.text.length },
         context: {
-          handoffPolicy: config.agent.contextHandoff ?? "disabled",
+          handoffPolicy: "compact",
           handoffsApplied: contextHandoffs,
           contextSize: contextSize ?? UNAVAILABLE,
         },

@@ -84,13 +84,13 @@ describe("config validation under corruption", () => {
         expect((error as Error).message.length).toBeGreaterThan(0);
         continue;
       }
-      // Accepted: then the result must be complete, because everything
-      // downstream reads these sections without checking.
+      // Accepted: current sections are complete, while retired sections stay
+      // absent even when the corrupted input happened to contain them.
       const config = result as typeof DEFAULT_CONFIG;
       expect(config.model, `round ${round}`).toBeDefined();
-      expect(config.agent, `round ${round}`).toBeDefined();
       expect(config.tools, `round ${round}`).toBeDefined();
-      expect(config.editing, `round ${round}`).toBeDefined();
+      expect(config).not.toHaveProperty("agent");
+      expect(config).not.toHaveProperty("editing");
       expect(typeof config.tools.shell, `round ${round}`).toBe("string");
     }
   }, 60_000);

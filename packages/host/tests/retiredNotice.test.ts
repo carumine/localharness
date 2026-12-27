@@ -19,7 +19,7 @@ describe("retiredKeysNotice", () => {
     );
   });
 
-  it("reports the count and paths in one sentence", () => {
+  it("reports a retired whole section in one sentence", () => {
     const config = validateConfig({
       agent: {
         toolRouting: ["old"],
@@ -29,7 +29,7 @@ describe("retiredKeysNotice", () => {
     });
 
     expect(retiredKeysNotice(config)).toBe(
-      "Configuration: 3 settings are no longer needed and are ignored (agent.toolRouting, agent.stagnation, agent.reanchorPolicy); you can delete them.",
+      "Configuration: 1 settings are no longer needed and are ignored (agent); you can delete them.",
     );
   });
 

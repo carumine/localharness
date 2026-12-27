@@ -4,10 +4,6 @@
  * share one source of truth for what LocalHarness does when a field is absent.
  */
 
-import { DEFAULT_BUDGET } from '../budget.js';
-import { DEFAULT_TOOL_RESULT_CONTEXT_SHARE } from '../turn/resultCap.js';
-import { DEFAULT_MAX_TOOL_CALLS_PER_GENERATION } from '../turn/duplicateCalls.js';
-import { TURN_GUARDS } from '../autotune.js';
 import type { LocalHarnessConfig, WebConfig } from './types.js';
 
 /** Default per-directory cap for locally persisted chat and run records. */
@@ -80,21 +76,7 @@ export const DEFAULT_SYSTEM_MESSAGE = [
 ].join(" ");
 
 export const DEFAULT_CONFIG: LocalHarnessConfig = {
-  model: { apiBase: "http://127.0.0.1:8080/v1", maxOutputTokens: 8192 },
-  agent: {
-    ...DEFAULT_BUDGET,
-    maxToolCallsPerGeneration: DEFAULT_MAX_TOOL_CALLS_PER_GENERATION,
-    toolResultContextShare: DEFAULT_TOOL_RESULT_CONTEXT_SHARE,
-    textLoopGuard: true,
-    degenerateOutputRetries: TURN_GUARDS.degenerateOutputRetries,
-    providerRetries: TURN_GUARDS.providerRetries,
-    selfCorrection: {
-      enabled: true,
-      settleMs: TURN_GUARDS.selfCorrection.settleMs,
-      maxAttempts: TURN_GUARDS.selfCorrection.maxAttempts,
-      maxDiagnostics: TURN_GUARDS.selfCorrection.maxDiagnostics,
-    },
-  },
+  model: { apiBase: "http://127.0.0.1:8080/v1" },
   tools: {
     fileWritesPolicy: "ask",
     terminalPolicy: "ask",
@@ -106,10 +88,6 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
     shell: "auto",
     sshPolicy: "blocked",
     commandTimeouts: { defaultMs: 60_000, maxMs: 600_000, commands: {} },
-  },
-  editing: {
-    maxReadFileChars: TURN_GUARDS.maxReadFileChars,
-    malformedToolCallRetries: TURN_GUARDS.malformedToolCallRetries,
   },
   web: DEFAULT_WEB_CONFIG,
   systemMessage: DEFAULT_SYSTEM_MESSAGE,

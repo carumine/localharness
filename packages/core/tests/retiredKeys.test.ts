@@ -39,6 +39,10 @@ function profileWithRetiredKeys() {
       maxIdenticalCalls: 7,
       turnCost: { old: "value" },
     },
+    editing: {
+      maxReadFileChars: "old",
+      malformedToolCallRetries: "old",
+    },
     model: {
       topK: "old",
       topP: "old",
@@ -46,6 +50,7 @@ function profileWithRetiredKeys() {
       repeatLastN: "old",
       dryMultiplier: "old",
       preserveThinking: "old",
+      maxOutputTokens: "old",
     },
     transcripts: { maxTotalBytes: "old" },
     web: { fetch: { old: "value" } },
@@ -86,7 +91,6 @@ describe("retired configuration keys", () => {
     expect(config.tools).not.toHaveProperty("browserPolicy");
     expect(config).toEqual({
       ...validateConfig({
-        agent: { maxIdenticalCalls: 7 },
         privacy: { dataClass: "public", clientRoots: ["~/clients"] },
         memory: { enabled: true },
       }),
@@ -135,7 +139,7 @@ describe("retired configuration keys", () => {
     expect(() =>
       validateConfig({
         ...profile,
-        agent: { ...profile.agent, nonEsiste: 1 },
+        model: { ...profile.model, nonEsiste: 1 },
       }),
     ).toThrow(ConfigError);
   });
@@ -146,19 +150,19 @@ describe("retired configuration keys", () => {
       agent: {
         contextEpoch: "old",
         maxIdenticalCalls: 4,
-        retained,
       },
+      model: { retained },
     };
     const before = structuredClone(raw);
 
     const result = stripRetiredKeys(raw);
 
     expect(raw).toEqual(before);
-    expect(result.retiredKeys).toEqual(["agent.contextEpoch"]);
+    expect(result.retiredKeys).toEqual(["agent"]);
     expect(result.config).not.toBe(raw);
     const cleaned = result.config as typeof raw;
-    expect(cleaned.agent).not.toBe(raw.agent);
-    expect(cleaned.agent.retained).toBe(retained);
+    expect(cleaned.agent).toBeUndefined();
+    expect(cleaned.model.retained).toBe(retained);
   });
 
   it("strips nested leaves at any depth without inspecting their values", () => {

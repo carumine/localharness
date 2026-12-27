@@ -33,13 +33,10 @@ try {
       "    model:",
       `      apiBase: ${provider.apiBase}`,
       "      model: fake-model",
-      "      maxOutputTokens: 128",
       "      reasoningEffort: none",
       "    tools:",
       "      fileWritesPolicy: deny",
       "      terminalPolicy: deny",
-      "    agent:",
-      "      maxIdenticalCalls: 6",
       "",
     ].join("\n"),
     "utf8",
@@ -151,8 +148,8 @@ try {
   ) {
     throw new Error(`manifest omitted reasoning policy: ${JSON.stringify(manifest.provider)}`);
   }
-  // Handoffs are opt-in: an unconfigured profile says so, and applied none.
-  if (manifest.context.handoffPolicy !== "disabled" || manifest.context.handoffsApplied !== 0) {
+  // Automatic handoff uses the compact policy even without a profile section.
+  if (manifest.context.handoffPolicy !== "compact" || manifest.context.handoffsApplied !== 0) {
     throw new Error(`manifest omitted the handoff policy: ${JSON.stringify(manifest.context)}`);
   }
   if (

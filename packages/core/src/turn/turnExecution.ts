@@ -582,14 +582,14 @@ export class TurnExecution {
           }
         }
         // No tool calls is not the same as a finished answer: a provider that
-        // hit maxOutputTokens also returns none, with text that ends wherever
-        // the limit fell. In one recorded run a 30 KB analysis stopped mid-sentence
-        // and was recorded as completed.
+        // hit the automatic output allowance also returns none, with text that
+        // ends wherever the limit fell. In one recorded run a 30 KB analysis
+        // stopped mid-sentence and was recorded as completed.
         if (result.finishReason === "length") {
           return stopTurn(
             "output_truncated",
-            "finish_reason=length: the answer reached the output token limit " +
-              "(model.maxOutputTokens) and is incomplete",
+            "finish_reason=length: the answer reached the automatic output token " +
+              "limit and is incomplete",
           );
         }
         // Tool-call markup as plain text is not an answer: the call never ran

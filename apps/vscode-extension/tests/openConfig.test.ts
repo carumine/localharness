@@ -23,6 +23,8 @@ describe("Open Configuration File", () => {
     const catalog = parseGlobalConfigCatalogText(MINIMAL_CONFIG_YAML, "config.yaml", undefined);
     expect(catalog.active.name).toBe("local");
     expect(catalog.active.config.model.apiBase).toBe("http://127.0.0.1:8080/v1");
+    expect(MINIMAL_CONFIG_YAML).not.toMatch(/^ {4}(agent|editing):/m);
+    expect(MINIMAL_CONFIG_YAML).not.toContain("maxOutputTokens");
   });
 
   it("asks before creating a missing file, and writes nothing on dismissal", async () => {
@@ -46,13 +48,26 @@ describe("Open Configuration File", () => {
     expect(windowMock.shownDocuments).toHaveLength(1);
   });
 
-  it("opens an existing file without asking or touching it", async () => {
+  it("opens an existing file with retired entries without asking or touching it", async () => {
     dir = await mkdtemp(join(tmpdir(), "lh-open-config-"));
     const path = join(dir, "config.yaml");
-    await writeFile(path, "defaultProfile: mine\n", "utf8");
+    const contents = [
+      "defaultProfile: mine",
+      "profiles:",
+      "  mine:",
+      "    model:",
+      "      apiBase: http://127.0.0.1:8080/v1",
+      "      maxOutputTokens: old",
+      "    agent:",
+      "      maxIdenticalCalls: old",
+      "    editing:",
+      "      maxReadFileChars: old",
+      "",
+    ].join("\n");
+    await writeFile(path, contents, "utf8");
     await openConfigurationFile({ LOCALHARNESS_CONFIG: path });
     expect(windowMock.notifications).toHaveLength(0);
-    expect(await readFile(path, "utf8")).toBe("defaultProfile: mine\n");
+    expect(await readFile(path, "utf8")).toBe(contents);
     expect(windowMock.shownDocuments).toHaveLength(1);
   });
 });

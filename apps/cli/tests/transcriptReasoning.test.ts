@@ -239,7 +239,6 @@ describe("transcript reasoning: encrypted records", () => {
         "    model:",
         "      apiBase: http://127.0.0.1:9",
         "    transcripts:",
-        "      maxTotalBytes: 67108864",
         "      reasoning: true",
         "    storage:",
         "      encryption: required",

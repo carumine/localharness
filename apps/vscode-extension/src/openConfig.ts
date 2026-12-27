@@ -18,7 +18,6 @@ profiles:
   local:
     model:
       apiBase: http://127.0.0.1:8080/v1
-      model: local-model
 `;
 
 async function exists(path: string): Promise<boolean> {

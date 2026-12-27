@@ -36,20 +36,18 @@ describe("profileOrchestratorOptions", () => {
     expect(options.getContextSize?.()).toBe(65_536);
   });
 
-  it("does not derive a tail reminder from the profile", () => {
+  it("does not derive a tail reminder from the retired profile section", () => {
     const base = validateConfig({ agent: { reanchorPolicy: true } });
-    expect(base.retiredKeys).toEqual(["agent.reanchorPolicy"]);
+    expect(base.retiredKeys).toEqual(["agent"]);
     const options = profileOrchestratorOptions(base, () => undefined);
 
     // The plan reminder is composed in core, not passed through these options.
     expect("tailReminder" in options).toBe(false);
   });
 
-  // The old agent numbers remain valid configuration until part 3 removes the
-  // sections, but they no longer tune a host turn.
   it("ignores a legacy per-generation ceiling", () => {
-    const base = config();
-    base.agent.maxToolCallsPerGeneration = 6;
+    const base = validateConfig({ agent: { maxToolCallsPerGeneration: 6 } });
+    expect(base.retiredKeys).toEqual(["agent"]);
 
     expect(
       profileOrchestratorOptions(base, () => undefined).maxToolCallsPerGeneration,
@@ -57,16 +55,13 @@ describe("profileOrchestratorOptions", () => {
   });
 
   it("ignores legacy degenerate-output retry allowances, zero included", () => {
-    const base = config();
-    base.agent.degenerateOutputRetries = 0;
-    expect(
-      profileOrchestratorOptions(base, () => undefined).maxDegenerateOutputRetries,
-    ).toBe(TURN_GUARDS.degenerateOutputRetries);
-
-    base.agent.degenerateOutputRetries = 2;
-    expect(
-      profileOrchestratorOptions(base, () => undefined).maxDegenerateOutputRetries,
-    ).toBe(TURN_GUARDS.degenerateOutputRetries);
+    for (const retries of [0, 2]) {
+      const base = validateConfig({ agent: { degenerateOutputRetries: retries } });
+      expect(base.retiredKeys).toEqual(["agent"]);
+      expect(
+        profileOrchestratorOptions(base, () => undefined).maxDegenerateOutputRetries,
+      ).toBe(TURN_GUARDS.degenerateOutputRetries);
+    }
   });
 
   // Retired profile keys are reported and ignored. Direct callers can still
@@ -75,12 +70,12 @@ describe("profileOrchestratorOptions", () => {
     const enabled = validateConfig({
       agent: { toolRouting: { enabled: true, include: ["read_file"] } },
     });
-    expect(enabled.retiredKeys).toEqual(["agent.toolRouting"]);
+    expect(enabled.retiredKeys).toEqual(["agent"]);
 
     const disabled = validateConfig({
       agent: { toolRouting: { enabled: false, include: ["read_file"] } },
     });
-    expect(disabled.retiredKeys).toEqual(["agent.toolRouting"]);
+    expect(disabled.retiredKeys).toEqual(["agent"]);
   });
 
   it("reads the context size at every call, not once at construction", () => {

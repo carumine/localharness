@@ -62,125 +62,48 @@ describe("validateConfig", () => {
     expect(validateConfig(undefined)).toEqual(DEFAULT_CONFIG);
   });
 
-  it("merges partial sections over defaults", () => {
+  it("merges partial sections over defaults without resurrecting retired sections", () => {
     const config = validateConfig({
       model: { apiBase: "http://127.0.0.1:9090/v1", temperature: 0.2 },
-      agent: { maxIdenticalCalls: 5 },
+      tools: { fileWritesPolicy: "allow" },
     });
     expect(config.model.apiBase).toBe("http://127.0.0.1:9090/v1");
     expect(config.model.temperature).toBe(0.2);
-    expect(config.agent.maxIdenticalCalls).toBe(5);
-    // Untouched fields keep their defaults.
-    expect(config.agent.stopAfterRepeatedFailure).toBe(
-      DEFAULT_CONFIG.agent.stopAfterRepeatedFailure,
-    );
-    expect(config.tools.fileWritesPolicy).toBe("ask");
-    expect(config.agent.selfCorrection).toEqual(
-      DEFAULT_CONFIG.agent.selfCorrection,
-    );
+    expect(config.tools.fileWritesPolicy).toBe("allow");
+    expect(config).not.toHaveProperty("agent");
+    expect(config).not.toHaveProperty("editing");
   });
 
-  it("accepts a per-generation tool-call ceiling and defaults it prudently", () => {
-    expect(DEFAULT_CONFIG.agent.maxToolCallsPerGeneration).toBe(64);
-    expect(validateConfig({}).agent.maxToolCallsPerGeneration).toBe(64);
-    expect(
-      validateConfig({ agent: { maxToolCallsPerGeneration: 4 } }).agent
-        .maxToolCallsPerGeneration,
-    ).toBe(4);
-  });
-
-  it("loads the retired turn-cost settings and reports them", () => {
-    const config = validateConfig({
-      agent: { turnCost: { stopTokens: "old", warnTokens: "old" } },
-    });
-    expect(config.agent).toEqual(validateConfig({}).agent);
-    expect(config.agent).not.toHaveProperty("turnCost");
-    expect(config.retiredKeys).toEqual(["agent.turnCost"]);
-  });
-
-  it("loads retired depth ceilings and reports them", () => {
-    const config = validateConfig({
-      agent: { maxToolDepth: 64, maxReadOnlyDepth: 32 },
-    });
-    expect(config.retiredKeys).toEqual([
-      "agent.maxToolDepth",
-      "agent.maxReadOnlyDepth",
-    ]);
-    expect(config.agent).not.toHaveProperty("maxToolDepth");
-    expect(config.agent).not.toHaveProperty("maxReadOnlyDepth");
-    expect(() => validateConfig({ agent: { maxToolDepht: 5 } })).toThrow(/unknown key/);
-  });
-
-  it("accepts the increased repeated-call budget", () => {
-    expect(validateConfig({}).agent.maxIdenticalCalls).toBe(20);
-    expect(validateConfig({ agent: { maxIdenticalCalls: 8 } }).agent.maxIdenticalCalls).toBe(8);
-  });
-
-  it("rejects a per-generation ceiling that is not a positive integer", () => {
-    // Zero would silently discard every call the model makes, and a fraction
-    // would truncate at a position the config never states.
-    expect(() =>
-      validateConfig({ agent: { maxToolCallsPerGeneration: 0 } }),
-    ).toThrow(/maxToolCallsPerGeneration.*>= 1/);
-    expect(() =>
-      validateConfig({ agent: { maxToolCallsPerGeneration: -3 } }),
-    ).toThrow(/maxToolCallsPerGeneration.*>= 1/);
-    expect(() =>
-      validateConfig({ agent: { maxToolCallsPerGeneration: 2.5 } }),
-    ).toThrow(/maxToolCallsPerGeneration.*integer/);
-    expect(() =>
-      validateConfig({ agent: { maxToolCallsPerGeneration: "16" } }),
-    ).toThrow(/maxToolCallsPerGeneration.*number/);
-    expect(() =>
-      validateConfig({ agent: { maxToolCallsPerGenerations: 16 } }),
-    ).toThrow(/unknown key "agent\.maxToolCallsPerGenerations"/);
-  });
-
-  it("validates and merges LSP self-correction settings", () => {
+  it("loads a complete legacy profile without validating or keeping retired values", () => {
     const config = validateConfig({
       agent: {
-        selfCorrection: {
-          enabled: false,
-          settleMs: 1250,
-          maxAttempts: 4,
-          maxDiagnostics: 35,
-        },
+        maxIdenticalCalls: "old",
+        selfCorrection: { enabled: "old" },
+        unknownLegacyValue: { nested: true },
+      },
+      editing: {
+        maxReadFileChars: "old",
+        malformedToolCallRetries: -1,
+      },
+      model: {
+        apiBase: "http://127.0.0.1:9090/v1",
+        maxOutputTokens: "old",
       },
     });
-    expect(config.agent.selfCorrection).toEqual({
-      enabled: false,
-      settleMs: 1250,
-      maxAttempts: 4,
-      maxDiagnostics: 35,
-    });
-  });
 
-  it("rejects malformed or unknown self-correction settings", () => {
-    expect(() =>
-      validateConfig({ agent: { selfCorrection: true } }),
-    ).toThrow(/selfCorrection.*object/);
-    expect(() =>
-      validateConfig({ agent: { selfCorrection: { enable: true } } }),
-    ).toThrow(/unknown key "agent\.selfCorrection\.enable"/);
-    expect(() =>
-      validateConfig({ agent: { selfCorrection: { enabled: "yes" } } }),
-    ).toThrow(/enabled.*boolean/);
-  });
-
-  it("bounds self-correction timing, attempts and diagnostic payload", () => {
-    expect(() =>
-      validateConfig({ agent: { selfCorrection: { settleMs: -1 } } }),
-    ).toThrow(/settleMs.*>= 0/);
-    expect(() =>
-      validateConfig({ agent: { selfCorrection: { maxAttempts: 0 } } }),
-    ).toThrow(/maxAttempts.*>= 1/);
-    expect(() =>
-      validateConfig({ agent: { selfCorrection: { maxDiagnostics: 101 } } }),
-    ).toThrow(/maxDiagnostics.*<= 100/);
+    expect(config.model.apiBase).toBe("http://127.0.0.1:9090/v1");
+    expect(config).not.toHaveProperty("agent");
+    expect(config).not.toHaveProperty("editing");
+    expect(config.model).not.toHaveProperty("maxOutputTokens");
+    expect(config.retiredKeys).toEqual([
+      "agent",
+      "editing",
+      "model.maxOutputTokens",
+    ]);
   });
 
   it("rejects unknown keys (typo protection)", () => {
-    expect(() => validateConfig({ agent: { maxToolDept: 5 } })).toThrow(
+    expect(() => validateConfig({ model: { contextSiz: 123 } })).toThrow(
       ConfigError,
     );
     expect(() => validateConfig({ modle: {} })).toThrow(ConfigError);
@@ -337,10 +260,10 @@ describe("validateConfig", () => {
 
   it("rejects wrong types and out-of-range values", () => {
     expect(() => validateConfig({ model: { apiBase: 42 } })).toThrow(ConfigError);
-    expect(() => validateConfig({ agent: { maxIdenticalCalls: 0 } })).toThrow(
+    expect(() => validateConfig({ model: { contextSize: 0 } })).toThrow(
       ConfigError,
     );
-    expect(() => validateConfig({ agent: { maxIdenticalCalls: 2.5 } })).toThrow(
+    expect(() => validateConfig({ model: { contextSize: 8192.5 } })).toThrow(
       ConfigError,
     );
     expect(() =>
@@ -367,40 +290,6 @@ describe("validateConfig", () => {
     expect(() => validateConfig({ systemMessage: 42 })).toThrow(ConfigError);
     expect(() => validateConfig({ systemMessage: "" })).toThrow(ConfigError);
     expect(() => validateConfig({ systemMessage: "   " })).toThrow(ConfigError);
-  });
-
-  it("caps output tokens by default so a runaway generation stays bounded", () => {
-    expect(validateConfig({}).model.maxOutputTokens).toBe(
-      DEFAULT_CONFIG.model.maxOutputTokens,
-    );
-    expect(DEFAULT_CONFIG.model.maxOutputTokens).toBeGreaterThan(0);
-    expect(
-      validateConfig({ model: { maxOutputTokens: 512 } }).model.maxOutputTokens,
-    ).toBe(512);
-  });
-
-  it("validates current editing limits and rejects removed editor settings", () => {
-    const editing = validateConfig({
-      editing: {
-        maxReadFileChars: 6_144,
-        malformedToolCallRetries: 2,
-      },
-    }).editing;
-    expect(editing).toEqual({
-      maxReadFileChars: 6_144,
-      malformedToolCallRetries: 2,
-    });
-    for (const key of [
-      "enabled",
-      "maxOutputTokens",
-      "maxBlockChars",
-      "maxWholeFileBytes",
-      "format",
-    ]) {
-      expect(() =>
-        validateConfig({ editing: { [key]: true } }),
-      ).toThrow(`unknown key "editing.${key}"`);
-    }
   });
 
   it("keeps only the remaining sampling fields and their defaults", () => {
@@ -479,21 +368,9 @@ describe("validateConfig", () => {
     }
   });
 
-  it("defaults agent.toolResultContextShare to a fifth of the window and bounds it", () => {
-    expect(validateConfig({}).agent.toolResultContextShare).toBe(0.2);
-    expect(validateConfig({ agent: { toolResultContextShare: 0 } }).agent.toolResultContextShare).toBe(0);
-    expect(validateConfig({ agent: { toolResultContextShare: 0.25 } }).agent.toolResultContextShare).toBe(0.25);
-    for (const value of [-0.1, 0.6, "0.2", true]) {
-      expect(() => validateConfig({ agent: { toolResultContextShare: value } })).toThrow(ConfigError);
-    }
-  });
-
   it("rejects removed feature configuration instead of silently ignoring it", () => {
     expect(() => validateConfig({ autocomplete: {} })).toThrow(ConfigError);
     expect(() => validateConfig({ model: { slotCache: true } })).toThrow(ConfigError);
-    expect(() => validateConfig({ agent: { postEditReview: true } })).toThrow(
-      ConfigError,
-    );
     expect(() => validateConfig({ tools: { debugger: true } })).toThrow(
       ConfigError,
     );
@@ -563,48 +440,6 @@ describe("validateConfig", () => {
         'unknown key "tools.commandTimeouts.timeoutMs"',
       );
     });
-  });
-
-  it("enables the text loop guard by default with an explicit opt-out", () => {
-    expect(validateConfig({}).agent.textLoopGuard).toBe(true);
-    expect(
-      validateConfig({ agent: { textLoopGuard: false } }).agent.textLoopGuard,
-    ).toBe(false);
-    expect(() =>
-      validateConfig({ agent: { textLoopGuard: "off" } }),
-    ).toThrow(ConfigError);
-  });
-
-  it("grants three retries after a degenerate generation unless the profile says otherwise", () => {
-    expect(validateConfig({}).agent.degenerateOutputRetries).toBe(3);
-    expect(
-      validateConfig({ agent: { degenerateOutputRetries: 0 } }).agent
-        .degenerateOutputRetries,
-    ).toBe(0);
-    expect(
-      validateConfig({ agent: { degenerateOutputRetries: 3 } }).agent
-        .degenerateOutputRetries,
-    ).toBe(3);
-    for (const bad of [-1, 4, 1.5, "1"]) {
-      expect(() =>
-        validateConfig({ agent: { degenerateOutputRetries: bad } }),
-      ).toThrow(ConfigError);
-    }
-  });
-
-  it("grants three provider retries unless the profile says otherwise", () => {
-    expect(validateConfig({}).agent.providerRetries).toBe(3);
-    expect(
-      validateConfig({ agent: { providerRetries: 0 } }).agent.providerRetries,
-    ).toBe(0);
-    expect(
-      validateConfig({ agent: { providerRetries: 3 } }).agent.providerRetries,
-    ).toBe(3);
-    for (const bad of [-1, 4, 1.5, "1"]) {
-      expect(() => validateConfig({ agent: { providerRetries: bad } })).toThrow(
-        ConfigError,
-      );
-    }
   });
 
   it("keeps SSH blocked by default and requires an explicit tools opt-in", () => {

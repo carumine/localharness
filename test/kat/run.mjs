@@ -135,13 +135,10 @@ function configYaml(apiBase, policy, shell) {
     "    model:",
     `      apiBase: ${apiBase}`,
     "      model: kat-model",
-    "      maxOutputTokens: 256",
     "    tools:",
     `      fileWritesPolicy: ${policy.fileWritesPolicy}`,
     `      terminalPolicy: ${policy.terminalPolicy}`,
     ...(shell === undefined ? [] : [`      shell: ${shell}`]),
-    "    agent:",
-    "      maxIdenticalCalls: 6",
     "",
   ].join("\n");
 }

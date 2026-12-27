@@ -12,7 +12,6 @@ import type {
   RawExecution,
   ToolAdapter,
 } from "@localharness/protocol";
-import { validateConfig } from "../src/config/validate.js";
 import { COMPACTION_MARKER } from "../src/turn/contextHandoff.js";
 import { handoffSummaryOf } from "../src/index.js";
 import { historyFromEvents } from "../src/replay.js";
@@ -446,36 +445,5 @@ describe("compaction fallback", () => {
       ...initialHistory,
       { role: "user", content: "continue" },
     ]);
-  });
-});
-
-describe("compaction config", () => {
-  it("reads the style and its shares of the window", () => {
-    expect(
-      validateConfig({
-        agent: {
-          contextHandoff: {
-            enabled: true,
-            style: "compact",
-            keepRecentRatio: 0.2,
-            restoreRatio: 0,
-          },
-        },
-      }).agent.contextHandoff,
-    ).toEqual({ triggerRatio: 0.8, style: "compact", keepRecentRatio: 0.2, restoreRatio: 0 });
-  });
-
-  it("refuses a share outside the bounds, or one a handoff would ignore", () => {
-    expect(() =>
-      validateConfig({ agent: { contextHandoff: { enabled: true, style: "summary" } } }),
-    ).toThrow(/style.*handoff, compact/);
-    expect(() =>
-      validateConfig({
-        agent: { contextHandoff: { enabled: true, style: "compact", keepRecentRatio: 0.5 } },
-      }),
-    ).toThrow(/keepRecentRatio.*<= 0.3/);
-    expect(() =>
-      validateConfig({ agent: { contextHandoff: { enabled: true, restoreRatio: 0.1 } } }),
-    ).toThrow(/applies only to style: compact/);
   });
 });

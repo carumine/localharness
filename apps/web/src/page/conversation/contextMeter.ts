@@ -2,6 +2,7 @@
  * The ring in the top bar: how much of the model's window this chat fills,
  * and — in its title — what the session has cost so far.
  */
+import { handoffTriggerFor } from "@localharness/core";
 import { contextMeter, sessionUsage } from "../core/dom.js";
 import { numberFormat, t } from "../core/preferences.js";
 
@@ -61,9 +62,12 @@ export function renderContextMeter(): void {
   contextMeter.replaceChildren(svg, label);
   contextMeter.classList.toggle("high", ratio >= 0.7 && ratio < 0.9);
   contextMeter.classList.toggle("full", ratio >= 0.9);
-  const detail = typeof used === "number"
+  const occupancy = typeof used === "number"
     ? t("contextUsage", { used: numberFormat(used), total: numberFormat(total), pct: percent })
     : t("contextTotal", { total: numberFormat(total) });
+  const detail = `${occupancy} ${t("contextHandoff", {
+    trigger: numberFormat(handoffTriggerFor(total)),
+  })}`;
   contextMeter.title = sessionCostText ? `${detail}\n${sessionCostText}` : detail;
   contextMeter.setAttribute("aria-label", detail);
 }

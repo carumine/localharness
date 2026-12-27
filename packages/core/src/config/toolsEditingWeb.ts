@@ -1,6 +1,6 @@
 /**
- * Validators and builders for the tools, editing, web and transcripts sections
- * of a LocalHarness configuration. Kept in a dedicated module so the key lists
+ * Validators and builders for the tools, web and transcripts sections of a
+ * LocalHarness configuration. Kept in a dedicated module so the key lists
  * and the construction logic travel together, and validate.ts stays focused
  * on the document-level orchestration.
  */
@@ -20,7 +20,6 @@ import {
 } from "./primitives.js";
 import type {
   CommandTimeoutsConfig,
-  EditingConfig,
   ToolsConfig,
   TranscriptsConfig,
   WebConfig,
@@ -115,8 +114,6 @@ export function buildCommandTimeouts(
   return { defaultMs, maxMs, commands };
 }
 
-export const EDITING_KEYS = ["maxReadFileChars", "malformedToolCallRetries"] as const;
-
 const ADMISSION_POLICIES = ["ask", "allow", "deny"] as const;
 const SSH_POLICIES = ["blocked", "allow"] as const;
 export const SHELL_CHOICES = ["auto", "powershell", "cmd", "sh", "bash"] as const;
@@ -185,23 +182,6 @@ function optionalMcpReadOnlyPolicy(
 ): Pick<ToolsConfig, "mcpReadOnlyPolicy"> {
   const policy = optionalLiteral(tools, "tools", "mcpReadOnlyPolicy", ADMISSION_POLICIES);
   return policy === undefined ? {} : { mcpReadOnlyPolicy: policy };
-}
-
-export function buildEditing(editing: Record<string, unknown>): EditingConfig {
-  return {
-    maxReadFileChars:
-      optionalNumber(editing, "editing", "maxReadFileChars", {
-        integer: true,
-        min: 1_024,
-        max: 262_144,
-      }) ?? DEFAULT_CONFIG.editing.maxReadFileChars,
-    malformedToolCallRetries:
-      optionalNumber(editing, "editing", "malformedToolCallRetries", {
-        integer: true,
-        min: 0,
-        max: 3,
-      }) ?? DEFAULT_CONFIG.editing.malformedToolCallRetries,
-  };
 }
 
 /**

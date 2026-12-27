@@ -432,14 +432,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Turn guards are shared by every host.** `TURN_GUARDS` now supplies the
   repeated-call, generation, retry, self-correction, tool-result and read_file
-  limits instead of the numeric `agent` and `editing` profile values. Those
-  sections remain valid configuration for now, but no longer tune a host turn;
-  `agent.turnCost` keeps its separate profile-owned behavior. Automatic context
-  handoff is armed without a profile section and derives its token trigger from
-  the current server window (the window minus the output allowance and a 4%
-  reserve, never below half the window). Each request's `max_tokens` uses the
-  same window-derived output allowance; an unknown window keeps 8,192. The
-  automatic style is `compact` (30% recent context, 10% restore), while
+  limits instead of numeric profile values. Old `agent` and `editing` sections
+  and `model.maxOutputTokens` are retired: old files still load, their values
+  are ignored and reported, and the user's YAML is not rewritten. Automatic
+  context handoff is armed without a profile section and derives its token
+  trigger from the current server window (the window minus the output allowance
+  and a 4% reserve, never below half the window). Each request's `max_tokens`
+  uses the same window-derived output allowance; an unknown window keeps 8,192.
+  The automatic style is `compact` (30% recent context, 10% restore), while
   `/compact` is unchanged. A failed automatic handoff is a cancellation, not a
   declined compaction.
 - **Fewer questions for harmless removals.** Under an allowed terminal `rm` of
@@ -673,6 +673,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **Profile turn sections are retired without rewriting user files.** The whole
+  `agent` and `editing` sections and `model.maxOutputTokens` are ignored and
+  named once through `retiredKeys` and the startup notice. Existing YAML is not
+  rewritten or cleaned up; interface session changes neither remove those
+  entries nor write new ones. The effective response allowance and handoff
+  threshold now come from the shared automatic limits.
 - **Turn-cost and sampling controls are removed.** `agent.turnCost`,
   `model.topK`, `model.topP`, `model.repeatPenalty`, `model.repeatLastN`,
   `model.dryMultiplier` and `model.preserveThinking` are retired. Request

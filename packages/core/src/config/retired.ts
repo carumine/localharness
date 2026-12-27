@@ -5,14 +5,10 @@
 export const RETIRED_KEYS: readonly string[] = [
   "mirror",
   "webHost.mirror",
-  "agent.contextEpoch",
-  "agent.toolRouting",
-  "agent.observationProjection",
-  "agent.stagnation",
-  "agent.progressNudge",
-  "agent.reanchorPolicy",
-  "agent.maxToolDepth",
-  "agent.maxReadOnlyDepth",
+  // Whole sections are listed before any historical subkey: an old profile is
+  // reported once, and none of its values are validated or preserved.
+  "agent",
+  "editing",
   "browser",
   "tools.browserPolicy",
   "tools.extendedCodeIntelligence",
@@ -24,7 +20,7 @@ export const RETIRED_KEYS: readonly string[] = [
   "privacy.onFinding",
   "memory.codeIndex",
   "memory.embeddings",
-  "agent.turnCost",
+  "model.maxOutputTokens",
   "model.topK",
   "model.topP",
   "model.repeatPenalty",

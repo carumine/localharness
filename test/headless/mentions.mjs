@@ -48,7 +48,6 @@ async function scenario(name, options, check) {
       "    model:",
       `      apiBase: ${provider.apiBase}`,
       "      model: fake-model",
-      "      maxOutputTokens: 128",
       "      reasoningEffort: none",
       ...(options.declaredImages === undefined
         ? []
@@ -56,8 +55,6 @@ async function scenario(name, options, check) {
       "    tools:",
       "      fileWritesPolicy: deny",
       "      terminalPolicy: deny",
-      "    agent:",
-      "      maxIdenticalCalls: 6",
       "",
     ].join("\n"), "utf8");
 

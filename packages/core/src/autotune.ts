@@ -1,9 +1,9 @@
 /**
  * Values derived from the server's real context window.
  *
- * Every number here is a safety bound, not a sampling preference. The host
- * profile can still contain the old numeric sections while this module is the
- * only source used to fill a turn's options.
+ * Every number here is a safety bound, not a sampling preference. Old profile
+ * sections are retired; this module is the only source used to fill a turn's
+ * options.
  */
 
 /** Unknown windows use the historical output allowance. */

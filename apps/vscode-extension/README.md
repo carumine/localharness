@@ -25,11 +25,6 @@ AI-generated and may be wrong.
      local:
        model:
          apiBase: http://127.0.0.1:8080/v1
-         model: local-model
-         maxOutputTokens: 8192
-       tools:
-         fileWritesPolicy: ask
-         terminalPolicy: ask
    ```
 
 3. Open a trusted folder in VS Code, select the LocalHarness icon in the Activity

@@ -1463,7 +1463,10 @@ export class WebSession {
         servers,
         ...(this.lastStopReason ? { lastStopReason: this.lastStopReason } : {}),
         recoveryExecuted: this.recovery !== undefined,
-        effectiveConfig: nonSensitiveConfigSummary(this.effectiveConfig()),
+        effectiveConfig: nonSensitiveConfigSummary(
+          this.effectiveConfig(),
+          this.contextSize,
+        ),
         configValid: true,
         ...(this.connected === undefined ? {} : { endpointReachable: this.connected }),
         ...(this.modelCompatible === undefined
@@ -1628,7 +1631,7 @@ export class WebSession {
         ? {
             selfCorrection: new LspSelfCorrection(
               (file) => readErrorDiagnostics(this.lspRuntime.bridge!, file),
-              selfCorrectionGuardConfig(this.config),
+              selfCorrectionGuardConfig(),
             ),
           }
         : {}),

@@ -190,7 +190,6 @@ function profileSpecs(scenario, providers) {
     model: `${names[index]}-model`,
     fileWritesPolicy,
     terminalPolicy,
-    ...(scenario.agent ? { agent: scenario.agent } : {}),
     ...(scenario.transcripts ? { transcripts: scenario.transcripts } : {}),
     ...(scenario.toolsYaml ? { toolsYaml: scenario.toolsYaml } : {}),
     ...(scenario.profileYaml ? { extraYaml: scenario.profileYaml } : {}),

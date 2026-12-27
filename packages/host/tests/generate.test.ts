@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CONFIG, DegenerateOutputError, type LocalHarnessConfig } from "@localharness/core";
+import { DEFAULT_CONFIG, DegenerateOutputError, validateConfig, type LocalHarnessConfig } from "@localharness/core";
 import type {
   ChatRequest,
   LlamaCppClient,
@@ -94,19 +94,26 @@ describe("createGenerateFn", () => {
     }
   });
 
-  it("derives the output allowance from the window, not maxOutputTokens", () => {
-    const config = configWith({ contextSize: 65_536, maxOutputTokens: 123 });
+  it("derives the output allowance from the window and retires the old leaf", () => {
+    const config = validateConfig({
+      model: { contextSize: 65_536, maxOutputTokens: 123 },
+    });
+    expect(config.retiredKeys).toEqual(["model.maxOutputTokens"]);
     expect(samplingFrom(config, config.model.contextSize).maxTokens).toBe(16_384);
     expect(samplingFrom(config).maxTokens).toBe(8_192);
     expect(samplingFrom(config, 196_608).maxTokens).toBe(32_768);
     expect(samplingFrom(config, 32_768).maxTokens).toBe(8_192);
-    expect(samplingFrom(configWith({ maxOutputTokens: 123 })).maxTokens).toBe(8_192);
+    expect(
+      samplingFrom(validateConfig({ model: { maxOutputTokens: 123 } })).maxTokens,
+    ).toBe(8_192);
   });
 
   it("reads the current window on every request", async () => {
     const { client, requests } = fakeClient([DONE]);
     let contextSize: number | undefined = 65_536;
-    const config = configWith({ contextSize: 196_608, maxOutputTokens: 123 });
+    const config = validateConfig({
+      model: { contextSize: 196_608, maxOutputTokens: 123 },
+    });
     const generate = createGenerateFn(client, config, { getContextSize: () => contextSize });
 
     await generate([], []);

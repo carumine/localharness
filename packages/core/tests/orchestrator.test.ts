@@ -1712,7 +1712,7 @@ describe("TurnOrchestrator", () => {
     }).runTurn("analyze the project");
 
     expect(result.stopReason).toBe("output_truncated");
-    expect(result.detail).toContain("maxOutputTokens");
+    expect(result.detail).toContain("automatic output token");
     // The partial answer is still the user's to read; only the verdict changes.
     expect(result.finalText).toContain("64 MiB");
     expect(transcript.all().at(-1)).toMatchObject({
