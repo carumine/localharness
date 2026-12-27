@@ -399,19 +399,6 @@ The memory stays on the machine LocalHarness runs on: each device keeps its
 own store, shared by the CLI, the web chat and the editor of that machine. How to turn it on, seed it and write project instructions is in
 [Memory and project instructions](#memory-and-project-instructions).
 
-With `memory.codeIndex: true` the memory keeps a **code index** of the
-workspace beside it — the text files in line windows, with an FTS5 index and,
-when embeddings are configured, vectors — and the session offers
-`codebase_search`: a conceptual question ("where are tool calls admitted by
-policy") answered with the best chunk per file and its lines. It refreshes
-incrementally before each search (a file is re-read only when its hash
-changed), its results are pointers the model still has to read, and its
-verification checks that the files pointed at are unchanged since they were
-indexed. `localharness memory index` builds it from the terminal. It is not a
-project map in the prompt: those were measured inert and removed; whether the
-index helps a local model is for benchmark runs to measure before it is on
-by default.
-
 Images need a model that can see them. For a llama-server endpoint the host
 learns that from `/props` (`modalities.vision`) — at startup, every 30 seconds
 while idle, and again the moment a photo is attached — so starting a model with
@@ -890,7 +877,6 @@ reason and the help of the command it was meant for, and exits with `1`.
 | `localharness storage migrate [--dry-run\|--delete-plain]` | Encrypt the plain chats and run files already on disk: each copy is written beside the original, re-read and compared by SHA-256, then used in its place; originals stay until `--delete-plain` |
 | `localharness memory import <dir> [--global] [--kind <kind>] [--workspace <dir>] [--db <file>]` | Load Markdown memories with a front matter into this machine's memory, global or for one workspace |
 | `localharness memory list [--workspace <dir>] [--db <file>]` | Print the memory index of a workspace (its memories plus the global ones) |
-| `localharness memory index [--workspace <dir>]` | Build or refresh the workspace's code index (`memory.codeIndex`) |
 
 Every `storage` and `memory` subcommand also takes `--profile <name>`.
 
@@ -1016,9 +1002,9 @@ Two settings in the profile's `storage:` section, independent of each other:
 
 **Encryption.**
 - **Key setup:** with `encryption: required`, `localharness storage init` creates a random master key for the device in `~/.localharness/keyring.json`, wrapped by your passphrase through scrypt (N = 2^17). It also shows a **recovery key**, the master key in printable form, once. Without passphrase and recovery key the encrypted data is lost, by design.
-- **What is encrypted:** chats, run files, the memory store and the code index.
+- **What is encrypted:** chats, run files and the memory store.
   - Chat and run files are AES-256-GCM JSONL segments with a per-segment key derived by HKDF from a random salt, a counter nonce and authenticated metadata.
-  - The SQLite stores are encrypted as a whole and opened in memory.
+  - The SQLite memory store is encrypted as a whole and opened in memory.
 - **Unlocking, by surface:**
   - **CLI:** reads the passphrase from the variable named in `storage.keyEnv`, otherwise asks without echo. Unlocking takes about 0.4 s by design.
   - **VS Code:** asks for the passphrase in a password box, then keeps the unlocked key in the editor's secret storage (the OS keychain). It asks again only after the key was rotated or imported elsewhere. On a device without a key it offers **Create key**, the same as `storage init`, and shows the recovery key once with a copy button.
@@ -1052,10 +1038,6 @@ Opt-in per profile:
       enabled: true            # required in a present section
       path: /data/localharness/memory.db   # optional; default memory.db beside config.yaml
       maxIndexChars: 4000      # how much of the index enters the prompt (0-32768)
-      codeIndex: false         # see codebase_search below
-      embeddings:              # optional; without it search is full-text (FTS5)
-        apiBase: http://127.0.0.1:8090/v1
-        model: embedding-model
 ```
 
 - **Where it lives:** a SQLite file on the machine, shared by every surface of that machine and by no other device. It is encrypted when `storage.encryption` is `required`.
@@ -1080,10 +1062,6 @@ metadata:
 
 `MEMORY.md` index files and files without a front matter are skipped and
 reported. Importing again updates memories with the same name.
-
-With `memory.codeIndex: true` the memory keeps a code index of the workspace
-and the session offers `codebase_search`; `localharness memory index` builds it
-from the terminal. It is off by default until it is shown to help.
 
 ### Shared work history
 
@@ -1396,7 +1374,7 @@ When present, the retired settings listed in `CHANGELOG.md` are ignored with a s
 | `web` | `fetch.maxBytes`, `fetch.timeoutMs`, `fetch.maxRedirects`, `allowPrivateNetwork` | 2 MiB · 15 s · 3 · false |
 | `transcripts` | `maxTotalBytes`, `reasoning`, `reasoningMaxBytes` | 256 MiB per history directory · false · 256 KiB per generation |
 | `storage` | `recording`, `encryption`, `keyEnv` | `on` · `off` · — |
-| `memory` | `enabled`, `path`, `maxIndexChars`, `codeIndex`, `embeddings.{apiBase,model,apiKeyEnv,timeoutMs}` | absent = off · 4000 · false · 15 s |
+| `memory` | `enabled`, `path`, `maxIndexChars` | absent = off · 4000 |
 | `history` | `enabled`, `share`, `endpoint`, `tokenEnv`/`tokenFile`, `category`, `inject`, `injectCount`, `injectMaxChars`, `cloud`, `timeoutMs`, `writeOnClose`, `writeOnCompact` | absent = off · false · — · — · — · false · 5 · 1500 · from the endpoint · 4 s (writes 20 s) · true · true |
 | `mcp.servers.<name>` | `command`, `args`, `env`, `shell`, `timeoutMs` | — |
 | `lsp.servers.<name>` | the same plus `extensions`; used only for automatic diagnostics, with `localharness --lsp-doctor` for checks; configuring it adds no catalog tools | — |
@@ -1514,8 +1492,8 @@ contain prompts, code, tool output, paths and images. Delete the directory and
 the history is gone.
 
 By default these files are plain text. A profile with `storage.encryption:
-required` keeps chats, run files, the memory and the code index encrypted at
-rest, and `storage.recording` decides whether a chat is written at all; see
+required` keeps chats, run files and the memory encrypted at rest, and
+`storage.recording` decides whether a chat is written at all; see
 [Recording and encryption at rest](#recording-and-encryption-at-rest).
 
 Recordings are not stored. Audio captured by the composer's microphone is

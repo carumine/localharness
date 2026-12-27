@@ -22,6 +22,8 @@ export const RETIRED_KEYS: readonly string[] = [
   "privacy.blockedTerms",
   "privacy.allowedTerms",
   "privacy.onFinding",
+  "memory.codeIndex",
+  "memory.embeddings",
 ];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

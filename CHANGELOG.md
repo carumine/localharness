@@ -655,6 +655,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **Memory code indexing and vector search are removed.** `codebase_search`,
+  `localharness memory index`, `memory.codeIndex` and `memory.embeddings` are
+  gone. The two settings are reported through `retiredKeys`; existing databases
+  keep their old vector and index tables untouched and memory search remains
+  full-text.
 - **The web-host chat receiver is removed.** `webHost.mirror`, the
   `--mirror-*` options, the `/api/mirror` routes and the page's «other devices»
   panel are gone. Old options are ignored with a startup warning, and old saved

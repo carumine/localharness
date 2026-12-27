@@ -59,7 +59,7 @@ describe("CLI help", () => {
     const storage = /STORAGE_SUBCOMMANDS = \[([^\]]+)\]/.exec(parserSource)![1]!.match(/[a-z-]+/g)!;
     expect(storage.length).toBe(7);
     for (const sub of storage) expect(STORAGE_USAGE, sub).toMatch(new RegExp(`\\n  ${sub} `));
-    for (const sub of ["import", "list", "index"]) expect(MEMORY_USAGE, sub).toMatch(new RegExp(`\\n  ${sub} `));
+    for (const sub of ["import", "list"]) expect(MEMORY_USAGE, sub).toMatch(new RegExp(`\\n  ${sub} `));
     for (const sub of ["validate", "replay", "export"]) expect(TRANSCRIPT_USAGE, sub).toMatch(new RegExp(`\\n  ${sub} `));
   });
 
@@ -179,6 +179,5 @@ describe("README", () => {
 
   it("documents the environment variables of the help", () => {
     for (const name of new Set(CLI_USAGE.match(/LOCALHARNESS_[A-Z_]+/g))) expect(readme, name).toContain(`\`${name}`);
-    expect(readme).not.toContain("LOCALHARNESS_EMBEDDINGS_API_BASE");
   });
 });

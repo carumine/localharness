@@ -1,7 +1,7 @@
 /**
- * Memory and code index encrypted at rest: the same behaviour as the plain
- * stores, nothing readable on disk, two processes sharing one store, and a
- * clear error for a damaged file.
+ * Memory encrypted at rest: the same behaviour as the plain store, nothing
+ * readable on disk, two processes sharing one store, and a clear error for a
+ * damaged file.
  */
 
 import { randomBytes } from "node:crypto";
@@ -10,7 +10,6 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CodeIndex } from "../src/memory/codeIndex.js";
 import { SessionMemory } from "../src/memory/memory.js";
 import { MemoryStore, MemoryUnavailableError } from "../src/memory/store.js";
 import { keyId, type StorageKeys } from "../src/storage/keyring.js";
@@ -99,64 +98,36 @@ describe("encrypted memory store", () => {
     await expect(MemoryStore.open(join(dir, "memory.db"), { keys })).rejects.toThrow(/not an encrypted/);
   });
 
-  it.skipIf(!canSerialize)("a session memory with keys journals and indexes into encrypted files only", async () => {
+  it.skipIf(!canSerialize)("a session memory with keys journals and searches in an encrypted file only", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lh-encdb-session-"));
     const workspace = await mkdtemp(join(tmpdir(), "lh-encdb-ws-"));
-    await writeFile(join(workspace, "a.ts"), `export const ${SENTINEL.replaceAll("-", "_")} = 1;\n`);
     const keys = keySet();
     const memory = await SessionMemory.open(
-      { enabled: true, path: join(dir, "memory.db"), maxIndexChars: 2000, codeIndex: true },
+      { enabled: true, path: join(dir, "memory.db"), maxIndexChars: 2000 },
       workspace,
       process.env,
       { keys },
     );
     await memory.journal(`summary mentioning ${SENTINEL}`);
-    await memory.codeIndex!.refresh();
-    const hits = await memory.codeIndex!.search("zanzibar_sentinel_4c1d");
-    expect(hits.hits.map((hit) => hit.path)).toEqual(["a.ts"]);
+    expect((await memory.search("zanzibar")).records[0]?.kind).toBe("session");
     memory.close();
-    const files = [join(dir, "memory.db.enc"), memory.codeIndex!.path];
-    for (const file of files) {
-      expect(file.endsWith(".enc")).toBe(true);
-      const raw = await readFile(file);
-      expect(raw.includes(Buffer.from("zanzibar"))).toBe(false);
-      expect(raw.includes(Buffer.from("a.ts"))).toBe(false);
-    }
+    const file = join(dir, "memory.db.enc");
+    expect(file.endsWith(".enc")).toBe(true);
+    const raw = await readFile(file);
+    expect(raw.includes(Buffer.from("zanzibar"))).toBe(false);
   });
 
   it("an ephemeral session memory creates no file at all", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lh-encdb-ephemeral-"));
-    const workspace = await mkdtemp(join(tmpdir(), "lh-encdb-ws2-"));
-    await writeFile(join(workspace, "b.ts"), "export const b = 2;\n");
     const memory = await SessionMemory.open(
-      { enabled: true, path: join(dir, "memory.db"), maxIndexChars: 2000, codeIndex: true },
-      workspace,
+      { enabled: true, path: join(dir, "memory.db"), maxIndexChars: 2000 },
+      dir,
       process.env,
       { ephemeral: true },
     );
-    await memory.codeIndex!.refresh();
-    expect((await memory.codeIndex!.search("export")).hits.length).toBeGreaterThan(0);
+    await memory.save({ name: "temporary", kind: "project", description: "temporary", body: "in memory" });
+    expect((await memory.search("temporary")).records[0]?.name).toBe("temporary");
     memory.close();
     expect(existsSync(join(dir, "memory.db"))).toBe(false);
-    expect(existsSync(join(dir, "code-index"))).toBe(false);
-  });
-});
-
-describe("encrypted code index", () => {
-  it.skipIf(!canSerialize)("survives a reopen and leaves no path or text readable", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "lh-encidx-"));
-    const workspace = await mkdtemp(join(tmpdir(), "lh-encidx-ws-"));
-    await writeFile(join(workspace, "secret-module.ts"), "export function gizmo() { return 42; }\n");
-    const keys = keySet();
-    const index = await CodeIndex.open(join(dir, "x.db"), workspace, undefined, { keys });
-    expect((await index.refresh()).filesIndexed).toBe(1);
-    index.close();
-    const again = await CodeIndex.open(join(dir, "x.db"), workspace, undefined, { keys });
-    expect(again.stats()).toEqual({ files: 1, chunks: 1 });
-    expect((await again.search("gizmo")).hits[0]?.path).toBe("secret-module.ts");
-    again.close();
-    const raw = await readFile(join(dir, "x.db.enc"));
-    expect(raw.includes(Buffer.from("gizmo"))).toBe(false);
-    expect(raw.includes(Buffer.from("secret-module"))).toBe(false);
   });
 });

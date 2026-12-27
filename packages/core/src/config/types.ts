@@ -217,18 +217,8 @@ export interface PrivacyConfig {
 export interface MemoryConfig {
   /** The SQLite file; absent, `memory.db` beside the global config file. */
   path?: string;
-  /**
-   * Keep an index of the workspace's code beside the memory and offer
-   * `codebase_search` (default false). Uses the memory's embeddings when set.
-   */
-  codeIndex?: boolean;
   /** Characters of the memory index placed in the system prompt. */
   maxIndexChars: number;
-  /**
-   * An OpenAI-compatible `/embeddings` endpoint for semantic search. Absent,
-   * search is full-text (SQLite FTS5, BM25) only.
-   */
-  embeddings?: MemoryEmbeddingsConfig;
 }
 
 /**
@@ -261,13 +251,6 @@ export interface HistoryConfig {
   writeOnClose: boolean;
   /** Derive entries from the compaction summary (default true). */
   writeOnCompact: boolean;
-}
-
-export interface MemoryEmbeddingsConfig {
-  apiBase: string;
-  model?: string;
-  apiKeyEnv?: string;
-  timeoutMs: number;
 }
 
 export type AdmissionPolicy = "ask" | "allow" | "deny";

@@ -555,8 +555,8 @@ export async function memoryCommandText(
     (record) =>
       `- [${record.kind}${record.workspace === undefined ? ", global" : ""}] ${record.name} (${record.updatedAt.slice(0, 10)}): ${record.description}`,
   );
-  if (lines.length === 0) return `${result.note ? `${result.note}\n` : ""}No memory matches "${query}".`;
-  return `${result.note ? `${result.note}\n` : ""}${lines.join("\n")}`;
+  if (lines.length === 0) return `No memory matches "${query}".`;
+  return lines.join("\n");
 }
 
 /** `/status`: one line per fact, the label padded so the values line up. */

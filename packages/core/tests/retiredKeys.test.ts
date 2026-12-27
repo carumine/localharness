@@ -22,6 +22,11 @@ function profileWithRetiredKeys() {
       allowedTerms: "old",
       onFinding: { old: "value" },
     },
+    memory: {
+      enabled: true,
+      codeIndex: false,
+      embeddings: { apiBase: "not a URL", timeoutMs: "old" },
+    },
     agent: {
       contextEpoch: "old",
       toolRouting: ["old"],
@@ -59,16 +64,19 @@ function profileWithRetiredKeys() {
 }
 
 describe("retired configuration keys", () => {
-  it("loads every retired key, including a complete browser section, without validating values", () => {
+  it("loads every retired key, including complete browser and memory sections, without validating values", () => {
     const config = validateConfig(profileWithRetiredKeys());
 
     expect(config.retiredKeys).toEqual(PROFILE_RETIRED_KEYS);
+    expect(config.retiredKeys).toContain("memory.codeIndex");
+    expect(config.retiredKeys).toContain("memory.embeddings");
     expect(config).not.toHaveProperty("browser");
     expect(config.tools).not.toHaveProperty("browserPolicy");
     expect(config).toEqual({
       ...validateConfig({
         agent: { maxIdenticalCalls: 7 },
         privacy: { dataClass: "public", clientRoots: ["~/clients"] },
+        memory: { enabled: true },
       }),
       retiredKeys: [...PROFILE_RETIRED_KEYS],
     });

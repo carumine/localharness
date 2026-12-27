@@ -20,8 +20,6 @@ import { dirname, join } from "node:path";
 import type { MemoryConfig } from "@localharness/core";
 import { globalConfigPath } from "../config/globalConfig.js";
 import { LocalMemoryBackend, type MemoryBackend, type MemorySearchResult } from "./backend.js";
-import { CodeIndex, codeIndexPath } from "./codeIndex.js";
-import { httpEmbedder, type Embedder } from "./embeddings.js";
 import type { StorageKeys } from "../storage/keyring.js";
 import {
   MAX_MEMORY_BODY_CHARS,
@@ -42,9 +40,9 @@ export function memoryDatabasePath(config: MemoryConfig, env: NodeJS.ProcessEnv 
 
 /** Open the profile's store on this machine. Throws MemoryUnavailableError. */
 /**
- * How a session's memory meets the disk: `keys` encrypts the store and the
- * code index at rest; `ephemeral` (a chat that is not recorded, without
- * encryption) creates no store file and keeps the code index in memory.
+ * How a session's memory meets the disk: `keys` encrypts the store;
+ * `ephemeral` (a chat that is not recorded, without encryption) creates no
+ * store file and keeps the memory in memory.
  */
 export interface MemoryOpenOptions {
   keys?: StorageKeys;
@@ -61,7 +59,6 @@ export async function openMemoryBackend(
   return new LocalMemoryBackend(
     store,
     MemoryStore.fileFor(path, options),
-    config.embeddings ? httpEmbedder(config.embeddings, env) : undefined,
   );
 }
 
@@ -73,18 +70,15 @@ export class SessionMemory {
   private readonly backend: MemoryBackend;
   private readonly workspace: string;
   private index: MemoryRecord[] = [];
-  /** The workspace's code index, when the profile asks for one (`memory.codeIndex`). */
-  codeIndex?: CodeIndex;
 
   /**
-   * A backend, or — for the local case and the tests — a store with its
-   * optional embedder. `workspaceRoot` is the workspace path, the scope of
-   * workspace memories.
+   * A backend, or — for the local case and the tests — a store.
+   * `workspaceRoot` is the workspace path, the scope of workspace memories.
    */
-  constructor(backendOrStore: MemoryBackend | MemoryStore, workspaceRoot: string, embedder?: Embedder) {
+  constructor(backendOrStore: MemoryBackend | MemoryStore, workspaceRoot: string) {
     this.backend =
       backendOrStore instanceof MemoryStore
-        ? new LocalMemoryBackend(backendOrStore, "(store)", embedder)
+        ? new LocalMemoryBackend(backendOrStore, "(store)")
         : backendOrStore;
     this.workspace = workspaceKey(workspaceRoot);
   }
@@ -99,20 +93,7 @@ export class SessionMemory {
     const backend = await openMemoryBackend(config, env, options);
     const memory = new SessionMemory(backend, workspaceRoot);
     await memory.refreshIndex();
-    if (config.codeIndex) {
-      // Beside the memory file, one database per workspace.
-      memory.codeIndex = await CodeIndex.open(
-        codeIndexPath(dirname(memoryDatabasePath(config, env)), workspaceKey(workspaceRoot)),
-        workspaceRoot,
-        config.embeddings ? httpEmbedder(config.embeddings, env) : undefined,
-        options.keys ? { keys: options.keys } : options.ephemeral ? { inMemory: true } : {},
-      );
-    }
     return memory;
-  }
-
-  get semantic(): boolean {
-    return this.backend.semantic;
   }
 
   get location(): string {
@@ -122,7 +103,7 @@ export class SessionMemory {
   /** Save one memory; `global` stores it for every workspace. */
   async save(
     input: Omit<MemoryInput, "workspace"> & { global?: boolean },
-  ): Promise<{ record: MemoryRecord; created: boolean; note?: string }> {
+  ): Promise<{ record: MemoryRecord; created: boolean }> {
     const saved = await this.backend.save({
       name: input.name,
       kind: input.kind,
@@ -211,7 +192,6 @@ export class SessionMemory {
   }
 
   close(): void {
-    this.codeIndex?.close();
     this.backend.close();
   }
 }

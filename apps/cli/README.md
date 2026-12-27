@@ -103,7 +103,7 @@ and the interactive session return their own exit code instead of calling
 | `transcript validate` / `replay` / `export` | read-only audit of a run file; `export` decrypts one file |
 | `transcript reasoning` | the model's reasoning next to its answer and tool calls, per generation |
 | `storage …` | this device's storage key and its encrypted files |
-| `memory import` / `list` / `index` | the memory store and the code index from the terminal |
+| `memory import` / `list` | the memory store from the terminal |
 
 `localharness --help` prints the options by section; `localharness <command>
 --help` (`run`, `transcript`, `storage`, `memory`) prints that command's help.

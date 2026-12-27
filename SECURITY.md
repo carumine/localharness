@@ -125,9 +125,9 @@ Keep these boundaries in mind:
   `~/.localharness/runs/` may contain sensitive project data; each directory is
   size-limited at startup. Files are created mode 0600 in 0700 directories,
   whatever the umask. They are written in plain text unless the profile
-  sets `storage.encryption: required`: then chats, run files, the memory store
-  and the code index are encrypted at rest (AES-256-GCM, keys wrapped by a
-  passphrase through scrypt) and nothing is written while the key is locked.
+  sets `storage.encryption: required`: then chats, run files and the memory
+  store are encrypted at rest (AES-256-GCM, keys wrapped by a passphrase
+  through scrypt) and nothing is written while the key is locked.
   Deleting plain files after `storage migrate --delete-plain` does not scrub
   SSD blocks or existing backups;
 - the standalone browser UI confines file and process tools to an app-owned
@@ -222,9 +222,9 @@ it. Every tool process is launched through a single seam and records the
 isolation it actually ran under — always `host-filtered`, with no kernel
 boundary behind it — so a run cannot claim a protection that does not exist.
 
-### 3. Remote endpoints (model and embeddings)
+### 3. Remote endpoints (model and history services)
 
-Configured endpoints receive prompts, code chunks and tool arguments: sending
+Configured endpoints receive prompts, workspace content and tool arguments: sending
 workspace content to a remote profile is an external effect by design, and a
 verified fetch proves the transfer happened, never that the content is true.
 API keys are read from environment variables, are never written to

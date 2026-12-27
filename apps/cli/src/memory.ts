@@ -4,23 +4,18 @@
  *   memory import  load Markdown memories with a front matter (Claude Code's
  *                  format) into the profile's memory
  *   memory list    print the index of a workspace
- *   memory index   build or refresh the workspace's code index
  *
  * The profile decides where the store is, like in a session; `--db` names a
  * file directly.
  */
 
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { MemoryConfig } from "@localharness/core";
 import {
-  CodeIndex,
-  codeIndexPath,
   LocalMemoryBackend,
   MemoryStore,
-  httpEmbedder,
   importMemoryDirectory,
   loadGlobalConfig,
-  memoryDatabasePath,
   openMemoryBackend,
   workspaceKey,
   type MemoryBackend,
@@ -58,10 +53,8 @@ export async function runMemoryCommand(options: MemoryOptions, io: MemoryCommand
       return importDir(options, io, env);
     case "list":
       return list(options, io, env);
-    case "index":
-      return indexCode(options, io, env);
     default:
-      throw new CliUsageError("memory takes import, list or index", "memory");
+      throw new CliUsageError("memory takes import or list", "memory");
   }
 }
 
@@ -125,33 +118,5 @@ async function list(options: MemoryOptions, io: MemoryCommandIo, env: NodeJS.Pro
     return 0;
   } finally {
     backend.close();
-  }
-}
-
-async function indexCode(options: MemoryOptions, io: MemoryCommandIo, env: NodeJS.ProcessEnv): Promise<number> {
-  const config = await memoryConfigOf(env);
-  const workspaceRoot = resolve(options.workspace ?? env.LOCALHARNESS_WORKSPACE ?? process.cwd());
-  const key = workspaceKey(workspaceRoot);
-  const directory = dirname(memoryDatabasePath(config, env));
-  const keys = await storageKeysOf(io, env);
-  const index = await CodeIndex.open(
-    codeIndexPath(directory, key),
-    workspaceRoot,
-    config.embeddings ? httpEmbedder(config.embeddings, env) : undefined,
-    keys ? { keys } : {},
-  );
-  try {
-    const report = await index.refresh();
-    const stats = index.stats();
-    io.stdout.write(
-      `${index.path}\n${workspaceRoot}: ${report.filesSeen} files seen, ${report.filesIndexed} indexed now, ${report.filesRemoved} removed; ` +
-        `${stats.files} files and ${stats.chunks} chunks in the index${report.truncated ? " (file budget reached: the top of the tree only)" : ""}; ` +
-        `${report.elapsedMs} ms; ${index.semantic ? "semantic + full-text" : "full-text"} search` +
-        (config.codeIndex ? "" : "\nnote: memory.codeIndex is not set in this profile, so sessions do not offer codebase_search yet") +
-        "\n",
-    );
-    return 0;
-  } finally {
-    index.close();
   }
 }

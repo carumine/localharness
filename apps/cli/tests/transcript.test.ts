@@ -136,6 +136,7 @@ describe("transcript validate", () => {
     });
     const calls = [
       { callId: "old-git", tool: "git_status", arguments: { path: "src" } },
+      { callId: "old-code-search", tool: "codebase_search", arguments: { query: "where is policy admitted?" } },
       { callId: "old-deps", tool: "get_dependencies", arguments: { file: "src/a.ts" } },
       { callId: "old-browser-open", tool: "browser_open", arguments: { url: "https://app.test.example" } },
       { callId: "old-browser-shot", tool: "browser_screenshot", arguments: { name: "dashboard" } },
@@ -187,6 +188,8 @@ describe("transcript validate", () => {
     expect(replayCode).toBe(TRANSCRIPT_EXIT.valid);
     const shown = replayConsole.out.join("");
     expect(shown).toContain('"tool":"git_status"');
+    expect(shown).toContain('"tool":"codebase_search"');
+    expect(shown).toContain('"query":"where is policy admitted?"');
     expect(shown).toContain('"tool":"get_dependencies"');
     expect(shown).toContain('"tool":"browser_open"');
     expect(shown).toContain('"tool":"browser_screenshot"');

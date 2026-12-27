@@ -6,8 +6,8 @@
  * sha256 of its plain lines; only then does the encrypted file take the
  * original name, and the original becomes `<file>.plain`. A file that changed
  * while it was being copied (another LocalHarness appending) is left for the
- * next run. Memory and code indexes: the plain database is opened, its image
- * encrypted beside it (`.enc`) and checked table by table.
+ * next run. The memory database is opened, its image encrypted beside it
+ * (`.enc`) and checked table by table.
  *
  * Plain originals are deleted only with `deletePlain`, and only after the
  * encrypted copy has been read back identical. Deleting does not clean SSD
@@ -20,7 +20,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { isEncryptedHeaderLine, type StoragePurpose } from "./jsonlCodec.js";
 import type { StorageKeys } from "./keyring.js";
 import { encryptedCodec, encryptedDecoder } from "./lineCipher.js";
@@ -46,7 +46,7 @@ export interface MigrationEntry {
 export interface MigrationOptions {
   /** The ~/.localharness directory (transcripts/ and runs/ under it). */
   root: string;
-  /** The profile's memory database; default `<root>/memory.db`. Its code indexes sit beside it. */
+  /** The profile's memory database; default `<root>/memory.db`. */
   memoryPath?: string;
   keys: StorageKeys;
   dryRun?: boolean;
@@ -226,16 +226,12 @@ async function migrateDatabase(
   }
 }
 
-/** Encrypt this device's plain chats, runs, memory and indexes; see the module comment. */
+/** Encrypt this device's plain chats, runs and memory; see the module comment. */
 export async function migrateStorage(options: MigrationOptions): Promise<MigrationEntry[]> {
   const report: MigrationEntry[] = [];
   await migrateJsonl(join(options.root, "transcripts"), "transcript", options, report);
   await migrateJsonl(join(options.root, "runs"), "run", options, report);
   const memoryPath = options.memoryPath ?? join(options.root, "memory.db");
   if (existsSync(memoryPath)) await migrateDatabase(memoryPath, "memory", options, report);
-  const indexDirectory = join(dirname(memoryPath), "code-index");
-  for (const name of (await readdir(indexDirectory).catch(() => [] as string[])).sort()) {
-    if (name.endsWith(".db")) await migrateDatabase(join(indexDirectory, name), "code-index", options, report);
-  }
   return report;
 }

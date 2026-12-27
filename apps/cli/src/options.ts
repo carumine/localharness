@@ -64,7 +64,7 @@ export interface StorageOptions {
 
 export interface MemoryOptions {
   command: "memory";
-  subcommand: "import" | "list" | "index";
+  subcommand: "import" | "list";
   profile?: string;
   /** A store file named directly (import, list). */
   db?: string;
@@ -117,7 +117,7 @@ Usage
   localharness run --input <file|-> --format jsonl [--profile <name>] [...]
   localharness transcript validate|replay|export|reasoning --input <file> [...]
   localharness storage init|status|passwd|rotate|export-key|import-key|migrate
-  localharness memory import|list|index [...]
+  localharness memory import|list [...]
   localharness <run|transcript|storage|memory> --help
 
 Start and profile
@@ -147,9 +147,9 @@ Permissions
   stricter. In run, approvals fail closed.
 
 Memory and history
-  The profile's memory: section gives the session a memory and, with
-  memory.codeIndex, a code index; \`localharness memory\` manages them from the
-  terminal and /memory reads them in a chat. The history: section writes short
+  The profile's memory: section gives the session a memory; \`localharness
+  memory\` manages it from the terminal and /memory reads it in a chat. The
+  history: section writes short
   entries of the work when the session exits, at /new, /resume <id> and at a
   compaction; share: false (the default) keeps them in the chat file.
 
@@ -159,8 +159,8 @@ Recording and encryption
                         The same as LOCALHARNESS_RECORDING=on|off. A workspace
                         policy that forbids recording still wins; /record
                         changes it during a chat.
-  With storage.encryption: required, chats, run files, the memory and the code
-  index are encrypted, and nothing is written while the key is locked; the
+  With storage.encryption: required, chats, run files and the memory are
+  encrypted, and nothing is written while the key is locked; the
   passphrase comes from the variable named in storage.keyEnv, else from the
   terminal. \`localharness storage\` manages the key; \`localharness transcript
   export\` decrypts one file.
@@ -322,13 +322,12 @@ Examples
   localharness storage migrate --dry-run
   localharness storage status --profile client-code`;
 
-export const MEMORY_USAGE = `localharness memory — this machine's memory and code index
+export const MEMORY_USAGE = `localharness memory — this machine's memory
 
 Usage
   localharness memory import <dir> [--global] [--kind <kind>]
                       [--workspace <dir>] [--db <file>] [--profile <name>]
   localharness memory list [--workspace <dir>] [--db <file>] [--profile <name>]
-  localharness memory index [--workspace <dir>] [--profile <name>]
 
 Subcommands
   import      Load Markdown memories with a front matter (name, description,
@@ -336,8 +335,6 @@ Subcommands
               workspace, or for every workspace with --global.
   list        Print the memory index of a workspace: its memories plus the
               global ones.
-  index       Build or refresh the workspace's code index (memory.codeIndex)
-              and print what it holds.
 
 Options
   --workspace <dir>     The workspace meant. Default: LOCALHARNESS_WORKSPACE,
@@ -355,8 +352,7 @@ stops the command rather than writing in plain text.
 
 Examples
   localharness memory import ~/notes/memories --kind project
-  localharness memory list --workspace ~/src/app
-  localharness memory index`;
+  localharness memory list --workspace ~/src/app`;
 
 /** The commands with a help of their own: `localharness <command> --help`. */
 export type CliHelpTopic = "run" | "transcript" | "storage" | "memory";
@@ -459,8 +455,8 @@ const MEMORY_KINDS = ["user", "feedback", "project", "reference"] as const;
 
 function parseMemoryOptions(args: readonly string[]): MemoryOptions {
   const [subcommand, ...rest] = args;
-  if (subcommand !== "import" && subcommand !== "list" && subcommand !== "index") {
-    throw new CliUsageError("memory takes import, list or index");
+  if (subcommand !== "import" && subcommand !== "list") {
+    throw new CliUsageError("memory takes import or list");
   }
   const options: MemoryOptions = { command: "memory", subcommand, global: false };
   for (let index = 0; index < rest.length; index++) {
@@ -592,7 +588,6 @@ const COMMAND_POSITIONALS = new Set([
   "migrate",
   "import",
   "list",
-  "index",
   "validate",
   "replay",
   "export",

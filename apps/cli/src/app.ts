@@ -461,7 +461,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   const hostMemory = new HostMemory();
   let memory = await hostMemory.open(config, workspaceRoot, env, memoryOpenOptions(storage, storageKeys));
   if (memory.problem) startupNotes.push(memory.problem);
-  else if (memory.memory) startupNotes.push(`memory · ${memory.memory.semantic ? "semantic + full-text" : "full-text"} search`);
+  else if (memory.memory) startupNotes.push("memory · full-text search");
 
   // The shared work history: the startup block (history.inject) and the
   // entries a sleeping service left in the queue. Neither is ever fatal.
@@ -952,7 +952,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       return;
     }
     const result = await memory.memory.search(query, 10);
-    if (result.note) stdout.write(statusLine("warning", result.note, stdout));
     if (result.records.length === 0) {
       stdout.write(`${statusLine("info", `no memory matches "${query}"`, stdout)}\n`);
       return;

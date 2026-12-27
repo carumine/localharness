@@ -157,15 +157,7 @@ export {
   type ImportReport,
   type ParsedMemoryFile,
   MemoryStore,
-  httpEmbedder,
   workspaceKey,
-  CodeIndex,
-  codeIndexPath,
-  codebaseSearchTool,
-  hashFile,
-  type CodeChunkHit,
-  type CodeIndexRefresh,
-  type CodeSearchResult,
 } from "./memory/index.js";
 export {
   artifactsDirectory,

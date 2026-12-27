@@ -13,7 +13,6 @@
 import { createHash } from "node:crypto";
 import type { RawExecution, ToolAdapter, Verification } from "@localharness/protocol";
 import { guardedExecute, observe, requireString, ToolArgumentError } from "../common.js";
-import { codebaseSearchTool } from "./codeIndexTool.js";
 import type { SessionMemory } from "./memory.js";
 import {
   MAX_MEMORY_BODY_CHARS,
@@ -66,7 +65,7 @@ function render(record: MemoryRecord): string {
 export interface MemoryToolOptions {
   /**
    * Asked before a save or a forget: a message refuses the write. The hosts
-   * refuse while the chat is not recorded; search and the code index stay.
+   * refuse while the chat is not recorded; search stays available.
    */
   writeRefusal?: () => string | undefined;
 }
@@ -76,9 +75,6 @@ export function createMemoryTools(memory: SessionMemory, options: MemoryToolOpti
     memorySaveTool(memory, options),
     memorySearchTool(memory),
     memoryForgetTool(memory, options),
-    // The code index rides with the memory (memory.codeIndex): one more way to
-    // find things, offered only when the profile asked for it.
-    ...(memory.codeIndex ? [codebaseSearchTool(memory.codeIndex.workspaceRoot, memory.codeIndex)] : []),
   ];
 }
 
@@ -152,7 +148,6 @@ function memorySaveTool(memory: SessionMemory, options: MemoryToolOptions): Tool
             "stdout",
             `${saved.created ? "saved" : "updated"} memory "${name}" (${kind}, ${global ? "global" : "this workspace"})`,
           ),
-          ...(saved.note ? [observe("notice", saved.note)] : []),
         ],
         changedPaths: [],
         verificationHint: { name, global, sha256: digest(body) },
@@ -200,12 +195,11 @@ function memorySearchTool(memory: SessionMemory): ToolAdapter {
       const header =
         result.records.length === 0
           ? `no memory matches "${query}"`
-          : `${result.records.length} memories (${result.engine === "hybrid" ? "semantic and full-text" : "full-text"} search). ` +
+          : `${result.records.length} memories (full-text search). ` +
             "Written in earlier sessions: check them against the workspace before relying on them.";
       return {
         observations: [
           observe("system", header),
-          ...(result.note ? [observe("notice", result.note)] : []),
           ...(result.records.length > 0
             ? [observe("stdout", result.records.map(render).join("\n\n"))]
             : []),

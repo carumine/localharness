@@ -97,7 +97,7 @@ policies decide which are registered and which ask first.
 | Terminal | `run_command` | One launch point for every process (`check-process-seam`); per-command timeouts from the profile; a timeout or Stop kills the whole process group (POSIX) or tree (Windows); output kept head and tail; ANSI colour stripped; sensitive-file readers caught by name |
 | Background processes | `start_process`, `read_process_output`, `await_process_output`, `stop_process` | Registered only with `tools.backgroundProcesses: true` |
 | Web | `web_search`, `web_fetch` | Always registered; `tools.webPolicy` decides; DuckDuckGo then Brave Search, the result names the engine; `web_fetch` returns Markdown in parts |
-| Memory | `memory_save`, `memory_search`, `memory_forget`, `codebase_search` | With `memory:`; `codebase_search` with `memory.codeIndex: true` |
+| Memory | `memory_save`, `memory_search`, `memory_forget` | With `memory:`; full-text search over saved memories and the session journal |
 | Artifacts | `artifact_publish` | With `artifacts:`; see [Artifacts](#artifacts) |
 | MCP | servers from `mcp.servers.<name>` | stdio servers, `tools.mcpPolicy` |
 
@@ -158,16 +158,14 @@ opens a menu; an unknown `/word` is refused and never sent to the model;
   leaves no file.
 - **Encryption at rest** (`storage.encryption: required`): AES-256-GCM JSONL
   segments with HKDF-derived keys for chats and run files; whole-file
-  encryption for the SQLite memory and code index; a device keyring wrapped by
+  encryption for the SQLite memory; a device keyring wrapped by
   a passphrase (scrypt) with a recovery key shown once; `storage init|status|
   passwd|rotate|export-key|import-key|migrate`. No plain fallback while the
   key is locked.
-- **Memory** (`memory:`): a SQLite store per machine, FTS5 or embeddings,
-  index of names and descriptions in the prompt, `memory import` from Markdown
-  files with a front matter (the format Claude Code uses), kinds `user`,
-  `feedback`, `project`, `reference`, `session`.
-- **Code index** (`memory.codeIndex: true`): `codebase_search` and
-  `localharness memory index`.
+- **Memory** (`memory:`): a SQLite store per machine with full-text FTS5
+  search, an index of names and descriptions in the prompt, `memory import`
+  from Markdown files with a front matter (the format Claude Code uses), kinds
+  `user`, `feedback`, `project`, `reference`, `session`.
 - **Shared work history** (`history:`): short entries written at the end of a
   CLI chat or at a compaction, kept in the transcript and optionally sent to a
   history service over HTTP with a device token; recent entries can be injected

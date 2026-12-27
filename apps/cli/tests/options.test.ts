@@ -181,7 +181,7 @@ describe("cli options", () => {
 });
 
 describe("memory command", () => {
-  it("parses import, list and index with their options", () => {
+  it("parses import and list with their options", () => {
     expect(parseCliOptions(["memory", "list", "--db", "/m.db"]).memoryCommand).toEqual({
       command: "memory", subcommand: "list", db: "/m.db", global: false,
     });
@@ -189,14 +189,14 @@ describe("memory command", () => {
       subcommand: "import", directory: "./mem", global: true, kind: "reference",
     });
     expect(parseCliOptions(["memory", "list", "--profile", "local"]).memoryCommand).toMatchObject({ subcommand: "list", profile: "local" });
-    expect(parseCliOptions(["memory", "index", "--workspace", "/w"]).memoryCommand).toMatchObject({ subcommand: "index", workspace: "/w" });
   });
 
   it("refuses what does not belong", () => {
     expect(() => parseCliOptions(["memory"])).toThrow(CliUsageError);
     expect(() => parseCliOptions(["memory", "import"])).toThrow(/requires a directory/);
     // Each device keeps its own memory: there is no server to start.
-    expect(() => parseCliOptions(["memory", "serve"])).toThrow(/import, list or index/);
+    expect(() => parseCliOptions(["memory", "serve"])).toThrow(/import or list/u);
+    expect(() => parseCliOptions(["memory", "index", "--workspace", "/w"])).toThrow(/import or list/u);
     expect(() => parseCliOptions(["memory", "list", "--port", "1"])).toThrow(/unknown option --port/);
     expect(() => parseCliOptions(["memory", "import", "d", "--kind", "session"])).toThrow(/--kind accepts/);
   });

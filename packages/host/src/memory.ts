@@ -36,9 +36,9 @@ export class HostMemory {
   private current: { path: string; workspaceRoot: string; memory: SessionMemory } | undefined;
 
   /**
-   * @param options `keys` when storage is encrypted (the store and the code
-   * index are then encrypted at rest); `ephemeral` when chats are not recorded
-   * and not encrypted (no store file is created, the index stays in memory).
+   * @param options `keys` when storage is encrypted (the store is then
+   * encrypted at rest); `ephemeral` when chats are not recorded and not
+   * encrypted (no store file is created, the memory stays in memory).
    */
   async open(
     config: LocalHarnessConfig,
@@ -83,7 +83,7 @@ export class HostMemory {
 /**
  * How the session's memory meets the disk, from its storage: encrypted with
  * the unlocked keys, or — when chats are not recorded and nothing is
- * encrypted — without creating a store file and with the code index in memory.
+ * encrypted — without creating a store file and with the memory in memory.
  */
 export function memoryOpenOptions(
   storage: { encrypted: boolean; recording: { mode: string } },

@@ -5,15 +5,10 @@
  * same file, so a fact saved in one session is there for the next wherever it
  * runs. WAL and a busy timeout let them do it at the same time.
  *
- * Three tables. `memories` holds the records; `memories_fts` is an FTS5 index
- * over them kept in step by triggers, which is what search uses with no
- * embedding model at all; `memory_vectors` holds embeddings, when a profile
- * names an embedding endpoint, as float32 blobs tagged with the model that
- * made them. Vectors are compared in JavaScript rather than through the
- * sqlite-vec extension: for the thousands of records a memory holds an
- * exhaustive scan is what sqlite-vec would do too, and a native extension
- * cannot be loaded from inside the standalone executable or the VS Code
- * extension alike.
+ * Two tables. `memories` holds the records; `memories_fts` is an FTS5 index
+ * over them kept in step by triggers, which is what search uses. Existing
+ * databases may contain additional tables from older schemas; opening the
+ * store leaves them untouched and does not use them.
  *
  * `node:sqlite` arrived unflagged in Node 22.13; on a runtime without it the
  * store cannot open, and the caller runs the session without memory.
@@ -96,13 +91,6 @@ CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
   INSERT INTO memories_fts (rowid, name, description, body)
   VALUES (new.id, new.name, new.description, new.body);
 END;
-CREATE TABLE IF NOT EXISTS memory_vectors (
-  memory_id INTEGER PRIMARY KEY REFERENCES memories (id) ON DELETE CASCADE,
-  model TEXT NOT NULL,
-  dims INTEGER NOT NULL,
-  vector BLOB NOT NULL,
-  content_hash TEXT NOT NULL
-);
 `;
 
 interface Row {
@@ -298,52 +286,6 @@ export class MemoryStore {
     return rows.map(toRecord);
   }
 
-  setVector(id: number, model: string, vector: Float32Array, contentHash: string): void {
-    this.mutate(() => this.db
-      .prepare(
-        "INSERT INTO memory_vectors (memory_id, model, dims, vector, content_hash) VALUES (?, ?, ?, ?, ?) " +
-          "ON CONFLICT (memory_id) DO UPDATE SET model = excluded.model, dims = excluded.dims, " +
-          "vector = excluded.vector, content_hash = excluded.content_hash",
-      )
-      .run(id, model, vector.length, new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength), contentHash));
-  }
-
-  /** Vectors of `model` in the workspace and global scopes. */
-  vectors(workspace: string, model: string): { record: MemoryRecord; vector: Float32Array }[] {
-    this.fresh();
-    const rows = this.db
-      .prepare(
-        "SELECT m.*, v.vector AS vector FROM memory_vectors v JOIN memories m ON m.id = v.memory_id " +
-          "WHERE v.model = ? AND m.scope IN (?, '')",
-      )
-      .all(model, workspace) as unknown as (Row & { vector: Uint8Array })[];
-    return rows.map((row) => ({ record: toRecord(row), vector: toFloat32(row.vector) }));
-  }
-
-  /** Records with no vector of `model`, or one made from older text. */
-  staleVectors(
-    workspace: string,
-    model: string,
-    hash: (record: MemoryRecord) => string,
-    limit: number,
-  ): MemoryRecord[] {
-    this.fresh();
-    const rows = this.db
-      .prepare(
-        "SELECT m.*, v.content_hash AS content_hash, v.model AS vector_model FROM memories m " +
-          "LEFT JOIN memory_vectors v ON v.memory_id = m.id WHERE m.scope IN (?, '') " +
-          "ORDER BY m.updated_at DESC",
-      )
-      .all(workspace) as unknown as (Row & { content_hash: string | null; vector_model: string | null })[];
-    const stale: MemoryRecord[] = [];
-    for (const row of rows) {
-      if (stale.length >= limit) break;
-      const record = toRecord(row);
-      if (row.vector_model !== model || row.content_hash !== hash(record)) stale.push(record);
-    }
-    return stale;
-  }
-
   /** Keep the newest journal entries of one workspace. */
   private pruneSessions(scope: string): void {
     const params: SQLInputValue[] = [scope, scope, MAX_SESSION_ENTRIES];
@@ -367,11 +309,4 @@ function toRecord(row: Row): MemoryRecord {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-}
-
-function toFloat32(bytes: Uint8Array): Float32Array {
-  // Copied: a blob's buffer need not be aligned for a Float32Array view.
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return new Float32Array(copy.buffer);
 }

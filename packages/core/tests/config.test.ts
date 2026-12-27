@@ -198,9 +198,6 @@ describe("validateConfig", () => {
       ConfigError,
     );
     expect(() => validateConfig({ modle: {} })).toThrow(ConfigError);
-    expect(() =>
-      validateConfig({ embeddings: { apiBase: "http://127.0.0.1:8081/v1" } }),
-    ).toThrow(ConfigError);
     expect(() => validateConfig({ retrieval: {} })).toThrow(ConfigError);
   });
 

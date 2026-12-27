@@ -1,8 +1,8 @@
 /**
  * A SQLite database encrypted at rest and decrypted into `:memory:`.
  *
- * FTS5 and the vectors cannot be searched while encrypted, so the whole image
- * is: `serialize()` → AES-256-GCM under a fresh salt → temporary file →
+ * FTS5 cannot be searched while encrypted, so the whole image is:
+ * `serialize()` → AES-256-GCM under a fresh salt → temporary file →
  * `rename`. Opening reads the file, decrypts it and `deserialize`s it into an
  * in-memory connection, so schema, triggers, bm25 and every query stay as they
  * are — and paths and names leave the disk too.
@@ -33,7 +33,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { StorageIntegrityError } from "./jsonlCodec.js";
 import type { StorageKeys } from "./keyring.js";
 
-export type DatabasePurpose = "memory" | "code-index";
+export type DatabasePurpose = "memory";
 
 export interface EncryptedDatabase {
   readonly db: DatabaseSync;

@@ -1,6 +1,6 @@
 /**
- * Memory across sessions: the SQLite store, search with and without an
- * embedder, the system prompt index, the journal and the three tools.
+ * Memory across sessions: the SQLite full-text store, the system prompt
+ * index, the journal and the three tools.
  */
 
 import { mkdtemp, rm } from "node:fs/promises";
@@ -11,14 +11,13 @@ import type { ToolAdapter } from "@localharness/protocol";
 import { MemoryStore, ftsQuery, memoryName } from "../src/memory/store.js";
 import { SessionMemory, memoryDatabasePath } from "../src/memory/memory.js";
 import { createMemoryTools } from "../src/memory/tools.js";
-import type { Embedder } from "../src/memory/embeddings.js";
 
 const opened: { memory: SessionMemory; dir: string }[] = [];
 
-async function session(workspace = "/work/a", embedder?: Embedder, dir?: string) {
+async function session(workspace = "/work/a", dir?: string) {
   const root = dir ?? (await mkdtemp(join(tmpdir(), "lh-memory-")));
   const store = await MemoryStore.open(join(root, "memory.db"));
-  const memory = new SessionMemory(store, workspace, embedder);
+  const memory = new SessionMemory(store, workspace);
   opened.push({ memory, dir: root });
   return { memory, dir: root };
 }
@@ -37,21 +36,6 @@ function tools(memory: SessionMemory): Record<string, ToolAdapter> {
 async function run(tool: ToolAdapter, args: Record<string, unknown>) {
   const raw = await tool.execute(args);
   return { raw, verification: await tool.verify(args, raw), text: raw.observations.map((o) => o.message).join("\n") };
-}
-
-/** Bag-of-words vectors over a tiny vocabulary: enough to rank paraphrases. */
-function fakeEmbedder(vocabulary: string[][], calls: string[][] = []): Embedder & { calls: string[][] } {
-  return {
-    model: "fake",
-    calls,
-    async embed(texts) {
-      calls.push([...texts]);
-      return texts.map((text) => {
-        const lower = text.toLowerCase();
-        return Float32Array.from(vocabulary.map((synonyms) => (synonyms.some((word) => lower.includes(word)) ? 1 : 0)));
-      });
-    },
-  };
 }
 
 describe("memory store", () => {
@@ -84,28 +68,6 @@ describe("memory store", () => {
     expect(result.engine).toBe("fulltext");
     expect(result.records.map((record) => record.name)).toEqual(["compaction-design"]);
     expect((await memory.search("thermal")).records[0]?.name).toBe("gpu");
-  });
-
-  it("fuses semantic and full-text rankings when an embedder is configured", async () => {
-    const embedder = fakeEmbedder([["car", "automobile", "vehicle"], ["food", "pasta"]]);
-    const { memory } = await session("/work/a", embedder);
-    await memory.save({ name: "vehicle-notes", kind: "project", description: "about the automobile", body: "it is red" });
-    await memory.save({ name: "lunch", kind: "project", description: "pasta at noon", body: "food" });
-    // No word in common with the record: only the vectors can find it.
-    const result = await memory.search("car");
-    expect(result.engine).toBe("hybrid");
-    expect(result.records[0]?.name).toBe("vehicle-notes");
-  });
-
-  it("falls back to full text, and says so, when the embedder fails", async () => {
-    const failing: Embedder = { model: "down", embed: async () => { throw new Error("connect ECONNREFUSED"); } };
-    const { memory } = await session("/work/a", failing);
-    const saved = await memory.save({ name: "a", kind: "project", description: "alpha", body: "alpha text" });
-    expect(saved.note).toContain("not indexed for semantic search");
-    const result = await memory.search("alpha");
-    expect(result.engine).toBe("fulltext");
-    expect(result.note).toContain("ECONNREFUSED");
-    expect(result.records.map((record) => record.name)).toEqual(["a"]);
   });
 
   it("indexes kinds in order within the budget, and never the journal", async () => {
