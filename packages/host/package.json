@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@localharness/core": "*",
-    "@localharness/lsp-bridge": "*",
     "@localharness/protocol": "*",
     "@localharness/provider-llamacpp": "*",
     "@localharness/tools-node": "*"

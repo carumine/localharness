@@ -60,10 +60,10 @@ const LAYERS = {
   // projection, while policy and tool execution remain inside Rust.
   "syntax-tree": [],
   core: ["protocol"],
-  "lsp-bridge": ["protocol"],
+  "lsp-bridge": [],
   "provider-llamacpp": ["protocol"],
   "tools-node": ["protocol", "core", "lsp-bridge", "syntax-tree"],
-  host: ["protocol", "core", "lsp-bridge", "provider-llamacpp", "tools-node"],
+  host: ["protocol", "core", "provider-llamacpp", "tools-node"],
   // Browser-side and a leaf: the chat surfaces render answers with it, and it
   // must never learn about the agent, the transcript or the host.
   markdown: [],

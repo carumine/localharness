@@ -287,8 +287,8 @@
       "hostDiagnosticReport",
       "imageSupport",
       "localArtifactPath",
-      "memoryCommandText",
       "maxOutputTokensFor",
+      "memoryCommandText",
       "memoryOpenOptions",
       "missingConfigText",
       "modelReadiness",
@@ -337,9 +337,7 @@
     "core": [
       "@localharness/protocol"
     ],
-    "lsp-bridge": [
-      "@localharness/protocol"
-    ],
+    "lsp-bridge": [],
     "provider-llamacpp": [
       "@localharness/protocol",
       "undici"
@@ -356,7 +354,6 @@
     ],
     "host": [
       "@localharness/core",
-      "@localharness/lsp-bridge",
       "@localharness/protocol",
       "@localharness/provider-llamacpp",
       "@localharness/tools-node"
@@ -364,6 +361,6 @@
     "markdown": []
   },
   "bundles": {
-    "apps/vscode-extension/dist/extension.js": 1473
+    "apps/vscode-extension/dist/extension.js": 1422
   }
 }

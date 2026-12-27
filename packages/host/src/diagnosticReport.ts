@@ -253,7 +253,6 @@ export function buildDiagnosticReport(
 export function nonSensitiveConfigSummary(
   config: LocalHarnessConfig,
   contextSize: number | undefined = config.model.contextSize,
-  reasoningBudgetTokens?: number,
 ): Record<string, unknown> {
   return {
     "tools.fileWritesPolicy": config.tools.fileWritesPolicy,
@@ -272,9 +271,6 @@ export function nonSensitiveConfigSummary(
     ...(contextSize === undefined
       ? {}
       : { "context.handoffTrigger": handoffTriggerFor(contextSize) }),
-    ...(reasoningBudgetTokens === undefined
-      ? {}
-      : { "reasoning.budgetTokens": reasoningBudgetTokens }),
   };
 }
 

@@ -174,7 +174,6 @@ describe("the configuration a report may carry", () => {
         model: { ...DEFAULT_CONFIG.model, apiKey: SENTINEL },
       },
       65_536,
-      2_048,
     );
     const text = JSON.stringify(summary);
     expect(text).not.toContain(SENTINEL);
@@ -191,11 +190,9 @@ describe("the configuration a report may carry", () => {
     );
     expect(summary["response.maxOutputTokens"]).toBe(maxOutputTokensFor(65_536));
     expect(summary["context.handoffTrigger"]).toBe(handoffTriggerFor(65_536));
-    expect(summary["reasoning.budgetTokens"]).toBe(2_048);
 
     const withoutOptionalValues = nonSensitiveConfigSummary(DEFAULT_CONFIG);
     expect(withoutOptionalValues["context.handoffTrigger"]).toBeUndefined();
-    expect(withoutOptionalValues["reasoning.budgetTokens"]).toBeUndefined();
   });
 
   it("uses the startup notice for retired keys, or none when there are none", () => {

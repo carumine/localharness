@@ -18,7 +18,6 @@
   "references": [
     { "path": "../protocol" },
     { "path": "../core" },
-    { "path": "../lsp-bridge" },
     { "path": "../provider-llamacpp" },
     { "path": "../tools-node" }
   ]

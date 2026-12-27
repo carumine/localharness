@@ -15,6 +15,5 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*"],
-  "references": [{ "path": "../protocol" }]
+  "include": ["src/**/*"]
 }
