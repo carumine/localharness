@@ -709,6 +709,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Fixed
+- **Context handoff notes now include a map and host-counted read history.** The note budget scales with the context window, and repeated read-only contexts direct the next context to change only the files required by its next step.
 - **An edit of an already-generated picture is declared generated, not
   composite.** "Edit again" on a picture the web host drew — or an attachment
   that already carries the IPTC `trainedAlgorithmicMedia` mark — wrote

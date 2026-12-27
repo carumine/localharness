@@ -16,6 +16,7 @@ import {
   ContextHandoffController,
   HANDOFF_MARKER,
   handoffNoteProblem,
+  handoffNoteWords,
 } from "../src/turn/contextHandoff.js";
 import { historyFromEvents } from "../src/replay.js";
 import { Transcript } from "../src/transcript.js";
@@ -1026,6 +1027,228 @@ describe("the task across handoffs", () => {
       .compose("Goal: g\nNext: n", small);
     expect(again.match(/\[cut by the host/g)).toHaveLength(1);
     expect(again).toContain(`the first 4800 of ${task.length} characters`);
+  });
+});
+
+describe("handoff note sizing and host read history", () => {
+  const usage = { used: 80, contextSize: 100 };
+  const paths = (count: number, start = 0): string[] =>
+    Array.from({ length: count }, (_, index) => `file-${start + index}.ts`);
+
+  function appendRead(transcript: Transcript, id: string, path: string, succeeded = true): void {
+    transcript.append({
+      type: "tool_call_proposed",
+      request: { callId: id, name: "read_file", arguments: { path } },
+    });
+    transcript.append({
+      type: "tool_call_finished",
+      callId: id,
+      outcome: succeeded
+        ? {
+            status: "succeeded",
+            observations: [],
+            changedPaths: [],
+            verification: { status: "success", details: "ok" },
+          }
+        : {
+            status: "failed",
+            observations: [],
+            changedPaths: [],
+            error: { code: "READ_FAILED", message: "read failed" },
+          },
+    });
+  }
+
+  function appendReads(transcript: Transcript, prefix: string, files: readonly string[]): void {
+    files.forEach((path, index) => {
+      appendRead(transcript, `${prefix}-${index}`, path);
+    });
+  }
+
+  function appendChange(transcript: Transcript, id: string, path: string): void {
+    transcript.append({
+      type: "tool_call_proposed",
+      request: { callId: id, name: "edit_file", arguments: { path } },
+    });
+    transcript.append({
+      type: "tool_call_finished",
+      callId: id,
+      outcome: {
+        status: "succeeded",
+        observations: [],
+        changedPaths: [{ path, expectedKind: "file", operation: "update" }],
+        verification: { status: "success", details: "ok" },
+      },
+    });
+  }
+
+  function noteBody(message: string): string {
+    return message.split("## Handoff note from the previous context\n")[1]!.split("\n\n## ")[0]!;
+  }
+
+  it("sizes the note from the context window", () => {
+    expect([32_768, 65_536, 131_072, 196_608, 262_144].map((size) => handoffNoteWords(size)))
+      .toEqual([300, 400, 800, 1_200, 1_200]);
+    expect(handoffNoteWords(0)).toBe(300);
+    expect(handoffNoteWords(1)).toBe(300);
+  });
+
+  it("asks for a map and the window's word budget in both note requests", () => {
+    for (const [contextSize, words] of [[32_768, 300], [196_608, 1_200]] as const) {
+      const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+      const requestUsage = { used: contextSize / 2, contextSize };
+      const instruction = controller.instruction(requestUsage);
+      const retry = controller.retryInstruction("bad");
+      for (const request of [instruction, retry]) {
+        expect(request).toContain("Map: every place that still has to change");
+        expect(request).toContain("Whatever is missing here has to be searched for again.");
+        expect(request).toContain(`at most about ${words} words`);
+        expect(request.indexOf("Done:")).toBeLessThan(request.indexOf("Map:"));
+        expect(request.indexOf("Map:")).toBeLessThan(request.indexOf("Next:"));
+      }
+    }
+
+    const compact = new ContextHandoffController({ triggerRatio: 0.8 });
+    const compactUsage = { used: 100_000, contextSize: 196_608 };
+    const instruction = compact.instruction(compactUsage, false, { style: "compact" });
+    const retry = compact.retryInstruction("bad", "compact");
+    for (const request of [instruction, retry]) {
+      expect(request).toContain("at most about 400 words");
+      expect(request).not.toContain("Map:");
+      expect(request).not.toContain("1200 words");
+    }
+  });
+
+  it("cuts a handoff note at twenty characters per granted word", () => {
+    const note = "n".repeat(20_000);
+    const large = new ContextHandoffController({ triggerRatio: 0.8 }).compose(note, {
+      used: 150_000,
+      contextSize: 196_608,
+    });
+    const small = new ContextHandoffController({ triggerRatio: 0.8 }).compose(note, {
+      used: 26_000,
+      contextSize: 32_768,
+    });
+
+    expect(noteBody(large)).toBe(note);
+    expect(noteBody(small)).toBe(`${note.slice(0, 6_000)}…`);
+    expect(large).toContain(
+      "Carry on from the next step in the note, reading only the files that step needs.",
+    );
+  });
+
+  it("adds the host section at ten distinct reads in both styles", () => {
+    const transcript = new Transcript();
+    appendReads(transcript, "nine", paths(9));
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    controller.collect(transcript.all());
+    expect(controller.compose("Goal: x.", usage)).not.toContain("## No file changed");
+
+    appendRead(transcript, "tenth", "file-9.ts");
+    controller.collect(transcript.all());
+    const handoff = controller.compose("Goal: x.", usage);
+    expect(handoff).toContain("## No file changed in the last context (counted by the host)");
+    expect(handoff).toContain("It read 10 different files.");
+    expect(handoff).not.toContain("more than once across contexts");
+    expect(handoff.indexOf("## No file changed")).toBeLessThan(handoff.indexOf("## Continue"));
+
+    const compact = controller.compose("Goal: x.", usage, undefined, undefined, { style: "compact" });
+    expect(compact).toContain("## No file changed in the last context (counted by the host)");
+    expect(compact.indexOf("## No file changed")).toBeLessThan(compact.indexOf("## Continue"));
+  });
+
+  it("omits the section when the current context has a verified change", () => {
+    const transcript = new Transcript();
+    appendReads(transcript, "reads", paths(10));
+    appendChange(transcript, "edit", "file-0.ts");
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    controller.collect(transcript.all());
+
+    const message = controller.compose("Goal: x.", usage);
+    expect(message).not.toContain("## No file changed");
+    expect(message).toContain("- file-0.ts (update)");
+  });
+
+  it("counts distinct files and files read in multiple read-only contexts", () => {
+    const transcript = new Transcript();
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    appendReads(transcript, "first", paths(10));
+    controller.collect(transcript.all());
+    expect(controller.compose("Goal: x.", usage)).toContain("last context");
+    controller.record();
+
+    appendReads(transcript, "second", paths(10, 5));
+    controller.collect(transcript.all());
+    const message = controller.compose("Goal: x.", usage);
+    expect(message).toContain("## No file changed in the last 2 contexts (counted by the host)");
+    expect(message).toContain("They read 15 different files, 5 of them more than once across contexts.");
+  });
+
+  it("restarts the series after a verified change, even for an already listed path", () => {
+    const transcript = new Transcript();
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+
+    appendChange(transcript, "initial-edit", "src/app.ts");
+    controller.collect(transcript.all());
+    controller.record();
+
+    appendReads(transcript, "read-only", paths(10));
+    controller.collect(transcript.all());
+    expect(controller.compose("Goal: x.", usage)).toContain("last context");
+    controller.record();
+
+    appendReads(transcript, "changed-again", paths(10, 10));
+    appendChange(transcript, "second-edit", "src/app.ts");
+    controller.collect(transcript.all());
+    expect(controller.compose("Goal: x.", usage)).not.toContain("## No file changed");
+    controller.record();
+
+    appendReads(transcript, "after-change", paths(10, 20));
+    controller.collect(transcript.all());
+    const message = controller.compose("Goal: x.", usage);
+    expect(message).toContain("## No file changed in the last context (counted by the host)");
+    expect(message).toContain("It read 10 different files.");
+    expect(message).not.toContain("last 2 contexts");
+  });
+
+  it("does not count a failed read", () => {
+    const transcript = new Transcript();
+    appendReads(transcript, "successful", paths(9));
+    appendRead(transcript, "failed", "file-9.ts", false);
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    controller.collect(transcript.all());
+
+    expect(controller.compose("Goal: x.", usage)).not.toContain("## No file changed");
+  });
+
+  it("counts a file read three times in one context once", () => {
+    const transcript = new Transcript();
+    appendReads(transcript, "unique", paths(9));
+    for (let index = 0; index < 3; index += 1) {
+      appendRead(transcript, `repeat-${index}`, "file-9.ts");
+    }
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    controller.collect(transcript.all());
+
+    const message = controller.compose("Goal: x.", usage);
+    expect(message).toContain("It read 10 different files.");
+    expect(message).not.toContain("more than once across contexts");
+  });
+
+  it("does not rebuild the host counters from an old handoff message", () => {
+    const transcript = new Transcript();
+    appendReads(transcript, "reads", paths(10));
+    const original = new ContextHandoffController({ triggerRatio: 0.8 });
+    original.collect(transcript.all());
+    const oldMessage = original.compose("Goal: old.", usage);
+    expect(oldMessage).toContain("## No file changed");
+
+    const resumed = new ContextHandoffController({ triggerRatio: 0.8 }, [
+      { role: "user", content: oldMessage },
+    ]);
+    const message = resumed.compose("Goal: new.", usage);
+    expect(message).not.toContain("## No file changed");
+    expect(message).not.toContain("It read 10 different files");
   });
 });
 

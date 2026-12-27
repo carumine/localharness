@@ -568,6 +568,14 @@ which also lets a profile keep a very large window to the part of it that is
 worth paying for: a handoff at 80% of a declared 262144 starts a fresh context
 near 210,000 tokens, whatever the model could hold.
 
+A handoff note asks for a map of the remaining edits and allows 0.6% of the
+context window in words, rounded to 50 and bounded to 300–1,200 words; the
+carried note is cut at 20 characters per word granted. When the host counts at
+least 10 distinct successful `read_file` paths across consecutive contexts with
+no verified changes, the fresh context also gets a host-counted warning and is
+told to read only the files required by the next step. A verified change resets
+that series, and resuming a chat from disk starts the counters at zero.
+
 `tools.sshPolicy` defaults to `blocked`: `ssh`, `scp`, `sftp`, the SSH helper
 programs and the SSH transport variables are rejected before a process is
 spawned. Set `sshPolicy: allow` inside a profile to admit them for that profile,

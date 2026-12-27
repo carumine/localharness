@@ -81,8 +81,12 @@ const REQUEST_INDENT = "   ";
 const MAX_FILES = 60;
 /** Paths a command was seen to touch; fewer, because they are a hint. */
 const MAX_OBSERVED_FILES = 20;
-/** A note longer than this is cut: it was meant to be a note. */
-const MAX_NOTE_CHARS = 6_000;
+/** A handoff note is allowed 20 characters per word granted by the window. */
+const NOTE_CHARS_PER_WORD = 20;
+const NOTE_WINDOW_RATIO = 0.006;
+const NOTE_WORD_ROUNDING = 50;
+const MIN_NOTE_WORDS = 300;
+const MAX_NOTE_WORDS = 1_200;
 /** One generation's calls at most (see DEFAULT_MAX_TOOL_CALLS_PER_GENERATION). */
 const MAX_UNSEEN_RESULTS = 16;
 /** Enough of a call's arguments to recognise it; an edit carries whole files. */
@@ -97,8 +101,13 @@ const NOTE_HEADING = "## Handoff note from the previous context";
 const SUMMARY_HEADING = "## Summary of the earlier conversation";
 const FILES_NOW_HEADING = "## Current files (read from disk at the compaction)";
 const CONTINUE_HEADING = "## Continue";
+const HANDOFF_MAP_INSTRUCTION =
+  "Map: every place that still has to change, one line each: path, function or line range, " +
+  "and what to do there, plus the facts found while reading that the work depends on. " +
+  "Whatever is missing here has to be searched for again.";
 const COMMANDS_HEADING = "## Recent command outcomes (recorded by the host)";
 const MAX_COMMANDS = 3;
+const MIN_READ_ONLY_FILES = 10;
 
 interface CommandFact {
   command: string;
@@ -183,6 +192,16 @@ export function handoffNoteProblem(note: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Words allowed in a handoff note for a context window. The note grows with
+ * the window, rounded to a useful increment and bounded at both ends.
+ */
+export function handoffNoteWords(contextSize: number): number {
+  if (Number.isNaN(contextSize) || contextSize <= 0) return MIN_NOTE_WORDS;
+  const rounded = Math.round((contextSize * NOTE_WINDOW_RATIO) / NOTE_WORD_ROUNDING) * NOTE_WORD_ROUNDING;
+  return Math.min(MAX_NOTE_WORDS, Math.max(MIN_NOTE_WORDS, rounded));
+}
+
 export interface HandoffUsage {
   used: number;
   contextSize: number;
@@ -255,8 +274,17 @@ export class ContextHandoffController {
   private readonly touched = new Set<string>();
   /** The `path` argument of calls proposed and not yet finished, by call id. */
   private readonly pendingPaths = new Map<string, string>();
+  /** Successful `read_file` paths proposed and not yet finished, by call id. */
+  private readonly pendingReads = new Map<string, string>();
   private readonly pendingCommands = new Map<string, string>();
   private readonly commandFacts: CommandFact[] = [];
+  /** Activity in the context that is currently ending. */
+  private contextReads = new Set<string>();
+  private contextChanges = 0;
+  /** Read-only contexts since the last verified modification. */
+  private readonly previousReadOnlyContexts: Set<string>[] = [];
+  /** The window used by the note request, including its retry. */
+  private noteContextSize = 0;
   private lastSeq = -1;
   private lastUsage: HandoffUsage | undefined;
   /**
@@ -417,6 +445,9 @@ export class ContextHandoffController {
         const path = event.request.arguments.path;
         if (typeof path === "string" && path.trim() !== "") {
           this.pendingPaths.set(event.request.callId, path.trim());
+          if (event.request.name === "read_file") {
+            this.pendingReads.set(event.request.callId, path.trim());
+          }
         }
       } else if (event.type === "tool_call_finished") {
         // A previous successful command does not validate files edited later.
@@ -438,7 +469,10 @@ export class ContextHandoffController {
         }
         const path = this.pendingPaths.get(event.callId);
         this.pendingPaths.delete(event.callId);
+        const readPath = this.pendingReads.get(event.callId);
+        this.pendingReads.delete(event.callId);
         if (event.outcome.status === "succeeded") {
+          if (readPath !== undefined) this.contextReads.add(readPath);
           if (path !== undefined) this.touch(path);
           if (event.outcome.changedPathsOrigin !== "observed") {
             for (const change of event.outcome.changedPaths) {
@@ -462,7 +496,14 @@ export class ContextHandoffController {
             if (!this.changed.has(change.path)) this.observed.set(change.path, change.operation);
           }
         } else if (event.outcome.status === "succeeded") {
-          for (const change of event.outcome.changedPaths) {
+          const verifiedChanges = event.outcome.changedPaths;
+          if (verifiedChanges.length > 0) {
+            // Count every verified change, even when the path was already in
+            // `changed`; any one of them starts a new read-only series.
+            this.contextChanges += verifiedChanges.length;
+            this.previousReadOnlyContexts.length = 0;
+          }
+          for (const change of verifiedChanges) {
             this.changed.set(change.path, change.operation);
             this.observed.delete(change.path);
           }
@@ -482,8 +523,10 @@ export class ContextHandoffController {
     afterRefusal = false,
     request: HandoffRequest = { style: "handoff" },
   ): string {
+    this.noteContextSize = usage.contextSize;
     if (request.style === "compact") return compactInstruction(usage, afterRefusal, request);
     const percent = Math.round((usage.used / usage.contextSize) * 100);
+    const words = handoffNoteWords(usage.contextSize);
     return [
       HANDOFF_MARKER,
       (afterRefusal
@@ -492,18 +535,23 @@ export class ContextHandoffController {
         : `This conversation is ${percent}% of the context window and`) +
         " will continue in a fresh " +
         "context that starts from a note you write now. Do not call any tool.",
-      "Write the note in plain words, at most about 300 words. Do not include code, file " +
+      `Write the note in plain words, at most about ${words} words. Do not include code, file ` +
         "contents or long quotes: every file will be read again before it is edited. Use " +
         "these headings:",
       "Goal: what the user asked for.",
       "Done: what has been changed so far, one line per file, and what was verified and how.",
+      HANDOFF_MAP_INSTRUCTION,
       "Next: the remaining steps, in order, starting with the very next one.",
       "Watch out: decisions made, dead ends already tried, anything the next context must not redo.",
     ].join("\n");
   }
 
   /** Asked once, of a model whose first answer was not a note. */
-  retryInstruction(problem: string, style: ContextHandoffStyle = "handoff"): string {
+  retryInstruction(
+    problem: string,
+    style: ContextHandoffStyle = "handoff",
+    contextSize?: number,
+  ): string {
     if (style === "compact") {
       return [
         COMPACTION_MARKER,
@@ -512,12 +560,14 @@ export class ContextHandoffController {
         ...COMPACT_HEADINGS,
       ].join("\n");
     }
+    const words = handoffNoteWords(contextSize ?? this.noteContextSize);
     return [
       HANDOFF_MARKER,
       `That was not a usable note: ${problem}. Nothing you call will be executed now.`,
-      "Reply with the note itself and nothing else, in plain words, under these headings:",
+      `Reply with the note itself and nothing else, in plain words, at most about ${words} words, under these headings:`,
       "Goal: what the user asked for.",
       "Done: what has been changed so far, and what was verified.",
+      HANDOFF_MAP_INSTRUCTION,
       "Next: the remaining steps, in order.",
       "Watch out: decisions made and dead ends already tried.",
     ].join("\n");
@@ -602,13 +652,14 @@ export class ContextHandoffController {
       "",
       NOTE_HEADING,
       trimmedNote
-        ? clip(trimmedNote, MAX_NOTE_CHARS)
+        ? clip(trimmedNote, handoffNoteWords(usage.contextSize) * NOTE_CHARS_PER_WORD)
         : "(the previous context could not write one; rely on the requests, files" +
           `${steps.length > 0 ? " and plan" : ""} above)`,
+      ...this.noChangeSection(),
       "",
       CONTINUE_HEADING,
       (trimmedNote
-        ? "Carry on from the next step in the note."
+        ? "Carry on from the next step in the note, reading only the files that step needs."
         : steps.length > 0
           ? "Carry on from the first plan item that is not done."
           : "Work out what remains from the requests.") +
@@ -685,6 +736,7 @@ export class ContextHandoffController {
             ),
           ]
         : []),
+      ...this.noChangeSection(),
       "",
       CONTINUE_HEADING,
       request.manual
@@ -699,6 +751,37 @@ export class ContextHandoffController {
             ? "Carry on from the first plan item that is not done."
             : "Work out what remains from the requests.",
     ].join("\n");
+  }
+
+  /**
+   * The host's own account of a run of contexts that read a lot without
+   * changing anything. A file is repeated only when it occurs in two or more
+   * different contexts; repeated reads within one context do not count.
+   */
+  private noChangeSection(): string[] {
+    if (this.contextChanges > 0) return [];
+    const contexts = [...this.previousReadOnlyContexts, this.contextReads];
+    const files = new Map<string, number>();
+    for (const reads of contexts) {
+      for (const path of reads) files.set(path, (files.get(path) ?? 0) + 1);
+    }
+    if (files.size < MIN_READ_ONLY_FILES) return [];
+
+    const count = contexts.length;
+    const repeated = [...files.values()].filter((contextsRead) => contextsRead > 1).length;
+    const fileWord = files.size === 1 ? "file" : "files";
+    const heading = count === 1
+      ? "## No file changed in the last context (counted by the host)"
+      : `## No file changed in the last ${count} contexts (counted by the host)`;
+    const read = count === 1
+      ? `It read ${files.size} different ${fileWord}.`
+      : `They read ${files.size} different ${fileWord}, ${repeated} of them more than once across contexts.`;
+    return [
+      "",
+      heading,
+      `${read} The files this work needs do not fit in one context together, so reading them all before changing any will not end.`,
+      "If the request asks for changes: take the first step of the note, read only the files that step changes, make the change, check it, then go to the next step. If it asks only for an answer: write it now from the note.",
+    ];
   }
 
   private commandSection(): string[] {
@@ -717,6 +800,13 @@ export class ContextHandoffController {
 
   /** Count one handoff; returns its 1-based number in the session. */
   record(): number {
+    if (this.contextChanges === 0) {
+      this.previousReadOnlyContexts.push(new Set(this.contextReads));
+    } else {
+      this.previousReadOnlyContexts.length = 0;
+    }
+    this.contextReads = new Set();
+    this.contextChanges = 0;
     this.handoffs += 1;
     this.lastUsage = undefined;
     this.fitSinceHandoff = false;
