@@ -359,17 +359,20 @@ describe("searchTextTool", () => {
   });
 
   // Regression: in a benchmark campaign an agent burned its whole
-  // turn budget re-issuing "interface.*Repository" style searches. The pattern
-  // was matched literally and the empty result gave it no way to know.
-  it("flags a metacharacter query that was matched literally", async () => {
+  // turn budget re-issuing "interface.*Repository" style searches. A literal
+  // miss now retries the same bounded scan as a regex in the same call.
+  it("retries a metacharacter query as a regex after a literal miss", async () => {
     const workspace = await fixture();
     const raw = await searchTextTool(workspace).execute({
       query: "def.*hello",
     });
     const result = JSON.parse(raw.observations[0]!.message);
-    expect(result.totalMatches).toBe(0);
-    expect(result.hints.join(" ")).toContain("regex: true");
-    // The same query with the flag set does find the line.
+    expect(result.totalMatches).toBe(1);
+    expect(result.regex).toBe(true);
+    expect(result.hints.join(" ")).toContain(
+      "No line contains this text literally, so the query was read as a regular expression: these are its matches.",
+    );
+    // Explicit regex searches keep their existing result and hints.
     const withRegex = await searchTextTool(workspace).execute({
       query: "def.*hello",
       regex: true,
@@ -377,6 +380,189 @@ describe("searchTextTool", () => {
     const found = JSON.parse(withRegex.observations[0]!.message);
     expect(found.totalMatches).toBe(1);
     expect(found.hints).toBeUndefined();
+  });
+
+  describe("automatic regex fallback", () => {
+    const matchHint =
+      "No line contains this text literally, so the query was read as a regular expression: these are its matches.";
+    const emptyHint =
+      "No line contains this text literally, and the query did not match as a regular expression either.";
+
+    async function workspaceWith(files: Record<string, string>): Promise<string> {
+      const workspace = await mkdtemp(join(tmpdir(), "localharness-search-regex-"));
+      for (const [name, content] of Object.entries(files)) {
+        await writeFile(join(workspace, name), content, "utf8");
+      }
+      return workspace;
+    }
+
+    it("falls back for alternation with regex omitted or false", async () => {
+      const workspace = await workspaceWith({ "alternation.txt": "alpha\nbeta\n" });
+      for (const query of ["a|b", "(a|b)"]) {
+        for (const regex of [undefined, false]) {
+          const raw = await searchTextTool(workspace).execute({
+            query,
+            ...(regex === undefined ? {} : { regex }),
+          });
+          expect(raw.error).toBeUndefined();
+          const result = JSON.parse(raw.observations[0]!.message);
+          expect(result.regex).toBe(true);
+          expect(result.totalMatches).toBe(2);
+          expect(result.results.map((match: { text: string }) => match.text)).toEqual([
+            "alpha",
+            "beta",
+          ]);
+          expect(result.hints).toContain(matchHint);
+          expect(result.filesScanned).toBe(1);
+        }
+      }
+    });
+
+    it("keeps a literal alternation match literal", async () => {
+      const workspace = await workspaceWith({
+        "literal.txt": "a|b\nalpha\nbeta\n",
+      });
+      const raw = await searchTextTool(workspace).execute({ query: "a|b" });
+      const result = JSON.parse(raw.observations[0]!.message);
+      expect(result.regex).toBe(false);
+      expect(result.totalMatches).toBe(1);
+      expect(result.results).toHaveLength(1);
+      expect(result.results[0].text).toBe("a|b");
+      expect(result.hints).toBeUndefined();
+    });
+
+    it.each([
+      ["foo\\.bar", "foo.bar"],
+      ["^import", "import { value } from 'pkg';"],
+      ["[A-Z]+Service", "ABCService"],
+    ] as const)("falls back for %s", async (query, expected) => {
+      const workspace = await workspaceWith({
+        "syntax.txt": "foo.bar\nimport { value } from 'pkg';\nABCService\n",
+      });
+      const raw = await searchTextTool(workspace).execute({ query });
+      expect(raw.error).toBeUndefined();
+      const result = JSON.parse(raw.observations[0]!.message);
+      expect(result.regex).toBe(true);
+      expect(result.totalMatches).toBe(1);
+      expect(result.results[0].text).toBe(expected);
+      expect(result.hints).toContain(matchHint);
+    });
+
+    it.each([
+      ["call\\(", "call("],
+      ["\\[abc\\]", "[abc]"],
+      ["\\{foo\\}", "{foo}"],
+      ["a\\|b", "a|b"],
+      ["(?:call)", "call("],
+      ["(?=call)call", "call("],
+      ["(?!foo)call", "call("],
+    ] as const)("falls back for escaped metacharacters and groups %s", async (query, expected) => {
+      const workspace = await workspaceWith({
+        "escaped.txt": "call(\n[abc]\n{foo}\na|b\n",
+      });
+      const raw = await searchTextTool(workspace).execute({ query });
+      expect(raw.error).toBeUndefined();
+      const result = JSON.parse(raw.observations[0]!.message);
+      expect(result.regex).toBe(true);
+      expect(result.totalMatches).toBe(1);
+      expect(result.results[0].text).toBe(expected);
+      expect(result.hints).toContain(matchHint);
+    });
+
+    it.each([
+      "x || y",
+      "(x || y)",
+      "a||b",
+      "(|a)",
+      "(a|)",
+      "call(",
+      "call()",
+      "a.b",
+      "[]",
+    ] as const)(
+      "does not fall back for %s",
+      async (query) => {
+        const workspace = await workspaceWith({ "negative.txt": "axb\nnothing\n" });
+        const raw = await searchTextTool(workspace).execute({ query });
+        expect(raw.error).toBeUndefined();
+        const result = JSON.parse(raw.observations[0]!.message);
+        expect(result.regex).toBe(false);
+        expect(result.totalMatches).toBe(0);
+        expect(result.hints.join(" ")).not.toContain(matchHint);
+        expect(result.hints.join(" ")).not.toContain(
+          "Retry the same query with regex: true",
+        );
+      },
+    );
+
+    it("leaves an invalid regex query as a literal miss", async () => {
+      const workspace = await workspaceWith({ "invalid.txt": "nothing\n" });
+      const raw = await searchTextTool(workspace).execute({ query: "foo(|" });
+      expect(raw.error).toBeUndefined();
+      const result = JSON.parse(raw.observations[0]!.message);
+      expect(result.regex).toBe(false);
+      expect(result.totalMatches).toBe(0);
+      expect(result.hints.join(" ")).not.toContain(
+        "Retry the same query with regex: true",
+      );
+    });
+
+    it("reports a double miss with one-pass counts and respects filters", async () => {
+      const workspace = await workspaceWith({
+        "keep.ts": "nothing\n",
+        "wrong.py": "alpha\n",
+        "excluded.ts": "beta\n",
+      });
+      const raw = await searchTextTool(workspace).execute({
+        query: "a|b",
+        extensions: ["ts"],
+        exclude: ["excluded.ts"],
+      });
+      expect(raw.error).toBeUndefined();
+      const result = JSON.parse(raw.observations[0]!.message);
+      expect(result.regex).toBe(true);
+      expect(result.totalMatches).toBe(0);
+      expect(result.results).toEqual([]);
+      expect(result.filesScanned).toBe(1);
+      expect(result.filesExcluded).toBe(1);
+      expect(result.hints).toContain(emptyHint);
+    });
+
+    it("returns the literal result when the regex fallback times out", async () => {
+      const workspace = await workspaceWith({
+        "bait.txt": `${"a".repeat(600)}b\n`,
+      });
+      const raw = await searchTextTool(workspace, { regexBudgetMs: 400 }).execute({
+        query: "(a+)+$",
+      });
+      expect(raw.error).toBeUndefined();
+      const result = JSON.parse(raw.observations[0]!.message);
+      expect(result.regex).toBe(false);
+      expect(result.totalMatches).toBe(0);
+      expect(result.filesScanned).toBe(1);
+      expect(result.hints.join(" ")).toContain("timed out");
+      expect(result.hints.join(" ")).toContain("literal search result");
+    }, 15_000);
+
+    it("does not run conceptual retrieval after a successful regex fallback", async () => {
+      const workspace = await workspaceWith({ "conceptual.txt": "alpha beta\n" });
+      const raw = await searchTextTool(workspace).execute({
+        query: "alpha beta|gamma delta",
+      });
+      const result = JSON.parse(raw.observations[0]!.message);
+      expect(result.totalMatches).toBe(1);
+      expect(result.conceptualFallback).toBeUndefined();
+    });
+
+    it("allows conceptual retrieval after a regex fallback miss", async () => {
+      const workspace = await workspaceWith({ "conceptual.txt": "unrelated\n" });
+      const raw = await searchTextTool(workspace).execute({
+        query: "alpha beta|gamma delta",
+      });
+      const result = JSON.parse(raw.observations[0]!.message);
+      expect(result.totalMatches).toBe(0);
+      expect(result.conceptualFallback).toBeDefined();
+    });
   });
 
   it("does not cry regex for an ordinary literal code query", async () => {

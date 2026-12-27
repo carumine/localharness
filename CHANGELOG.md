@@ -709,6 +709,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Fixed
+- **search_text automatically retries regex-looking literal misses in the same call.** The fallback uses the same filters, limits and regex time budget, and reports whether it found matches.
 - **Context handoff notes now include a map and host-counted read history.** The note budget scales with the context window, and repeated read-only contexts direct the next context to change only the files required by its next step.
 - **Compact hand-offs shrink the retained tail and files instead of stopping an automatic turn when the replacement exceeds the estimated context budget.**
 - **An edit of an already-generated picture is declared generated, not

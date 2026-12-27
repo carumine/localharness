@@ -71,6 +71,17 @@ interface TextMatch {
   text: string;
 }
 
+interface ScanResult {
+  filesExcluded: number;
+  filesWithheld: number;
+  scanTruncated: boolean;
+  filesScanned: number;
+  filesMatched: number;
+  totalMatches: number;
+  matches: TextMatch[];
+  conceptualCandidates: ConceptualCandidate[];
+}
+
 export function searchTextTool(
   workspaceRoot: string,
   options: SearchTextOptions = {},
@@ -158,15 +169,15 @@ export function searchTextTool(
             `search path must be an existing file or directory: ${relRoot}`,
           );
         }
-        let literalMatcher: ((line: string) => number) | undefined;
+        const literalMatcher = useRegex
+          ? undefined
+          : buildLiteralMatcher(query, caseSensitive);
         if (useRegex) {
           scanner = new RegexLineScanner(
             query,
             validateRegexFlags(query, caseSensitive),
             regexBudgetMs,
           );
-        } else {
-          literalMatcher = buildLiteralMatcher(query, caseSensitive);
         }
 
         /**
@@ -175,9 +186,7 @@ export function searchTextTool(
          * proof of absence, so the result says how much it dropped: files
          * one by one, and directories skipped whole without being entered.
          */
-        let filesExcluded = 0;
         let directoriesExcluded = 0;
-        let filesWithheld = 0;
         const walk =
           rootKind === "directory"
             ? await walkWorkspace(absoluteRoot, {
@@ -204,81 +213,124 @@ export function searchTextTool(
                 },
               ]
             : walk!.entries;
-        let scanTruncated = walk?.truncated ?? false;
-        let bytesRead = 0;
-        let filesScanned = 0;
-        let filesMatched = 0;
-        let totalMatches = 0;
-        const matches: TextMatch[] = [];
-        const conceptualCandidates: ConceptualCandidate[] = [];
 
-        for (const entry of entries) {
-          // Per file, not per walk: the scan of a large tree is the second
-          // long wait here, and Stop must not have to wait for it to finish.
-          throwIfCancelled(context?.signal, "the text scan");
-          if (entry.kind !== "file") continue;
-          if (excluded?.file(entry.relative)) {
-            filesExcluded += 1;
-            continue;
-          }
-          // A file named directly was ruled on by the policy, by its path.
-          // Judged by the path from the workspace root: `config` under `.kube`.
-          if (
-            rootKind === "directory" &&
-            options.withholdFile?.(relRoot === "." ? entry.relative : `${relRoot.replaceAll("\\", "/")}/${entry.relative}`)
-          ) {
-            filesWithheld += 1;
-            continue;
-          }
-          if (extensions && !extensions.has(extensionOf(entry.relative))) continue;
-          if (bytesRead >= MAX_TOTAL_BYTES) {
-            scanTruncated = true;
-            break;
-          }
-          const content = await readScannableText(entry.absolute, MAX_FILE_BYTES);
-          if (content === undefined) continue; // binary or oversized: skipped
-          bytesRead += content.length;
-          filesScanned += 1;
-          const prefix =
-            rootKind === "directory" && relRoot !== "."
-              ? `${relRoot.replaceAll("\\", "/")}/`
-              : "";
-          const file = `${prefix}${entry.relative}`;
-          conceptualCandidates.push({ absolute: entry.absolute, file });
-          let matchedThisFile = false;
-          const lines = content
-            .split(/\r?\n/)
-            .map((line) => (line.length > MAX_LINE_CHARS ? line.slice(0, MAX_LINE_CHARS) : line));
-          // One batch per file: literal matching stays in-process, regex
-          // matching runs in the killable worker under the scan-wide budget.
-          const offsets = scanner
-            ? await scanner.matchLines(lines)
-            : lines.map(literalMatcher!);
-          for (let index = 0; index < lines.length; index += 1) {
-            const character = offsets[index]!;
-            if (character === -1) continue;
-            matchedThisFile = true;
-            totalMatches += 1;
-            if (matches.length < limit) {
-              matches.push({
-                file,
-                line: index + 1,
-                character,
-                text: boundedText(lines[index]!.trim(), MAX_MATCH_TEXT_CHARS),
-              });
+        /**
+         * Scan the same entries with either a literal matcher or a regex
+         * scanner. Every counter belongs to this invocation: a fallback
+         * replaces the literal result instead of adding a second pass to it.
+         */
+        const scanFiles = async (
+          literal: ((line: string) => number) | undefined,
+          regexScanner: RegexLineScanner | undefined,
+        ): Promise<ScanResult> => {
+          let filesExcluded = 0;
+          let filesWithheld = 0;
+          let scanTruncated = walk?.truncated ?? false;
+          let bytesRead = 0;
+          let filesScanned = 0;
+          let filesMatched = 0;
+          let totalMatches = 0;
+          const matches: TextMatch[] = [];
+          const conceptualCandidates: ConceptualCandidate[] = [];
+
+          for (const entry of entries) {
+            // Per file, not per walk: the scan of a large tree is the second
+            // long wait here, and Stop must not have to wait for it to finish.
+            throwIfCancelled(context?.signal, "the text scan");
+            if (entry.kind !== "file") continue;
+            if (excluded?.file(entry.relative)) {
+              filesExcluded += 1;
+              continue;
             }
+            // A file named directly was ruled on by the policy, by its path.
+            // Judged by the path from the workspace root: `config` under `.kube`.
+            if (
+              rootKind === "directory" &&
+              options.withholdFile?.(relRoot === "." ? entry.relative : `${relRoot.replaceAll("\\", "/")}/${entry.relative}`)
+            ) {
+              filesWithheld += 1;
+              continue;
+            }
+            if (extensions && !extensions.has(extensionOf(entry.relative))) continue;
+            if (bytesRead >= MAX_TOTAL_BYTES) {
+              scanTruncated = true;
+              break;
+            }
+            const content = await readScannableText(entry.absolute, MAX_FILE_BYTES);
+            if (content === undefined) continue; // binary or oversized: skipped
+            bytesRead += content.length;
+            filesScanned += 1;
+            const prefix =
+              rootKind === "directory" && relRoot !== "."
+                ? `${relRoot.replaceAll("\\", "/")}/`
+                : "";
+            const file = `${prefix}${entry.relative}`;
+            conceptualCandidates.push({ absolute: entry.absolute, file });
+            let matchedThisFile = false;
+            const lines = content
+              .split(/\r?\n/)
+              .map((line) => (line.length > MAX_LINE_CHARS ? line.slice(0, MAX_LINE_CHARS) : line));
+            // One batch per file: literal matching stays in-process, regex
+            // matching runs in the killable worker under the scan-wide budget.
+            const offsets = regexScanner
+              ? await regexScanner.matchLines(lines)
+              : lines.map(literal!);
+            for (let index = 0; index < lines.length; index += 1) {
+              const character = offsets[index]!;
+              if (character === -1) continue;
+              matchedThisFile = true;
+              totalMatches += 1;
+              if (matches.length < limit) {
+                matches.push({
+                  file,
+                  line: index + 1,
+                  character,
+                  text: boundedText(lines[index]!.trim(), MAX_MATCH_TEXT_CHARS),
+                });
+              }
+            }
+            if (matchedThisFile) filesMatched += 1;
           }
-          if (matchedThisFile) filesMatched += 1;
-        }
+          return {
+            filesExcluded,
+            filesWithheld,
+            scanTruncated,
+            filesScanned,
+            filesMatched,
+            totalMatches,
+            matches,
+            conceptualCandidates,
+          };
+        };
 
-        const bounded = boundJsonBytes(matches, MAX_RESULT_JSON_BYTES);
+        let scan = await scanFiles(literalMatcher, scanner);
+        let regexFallback = false;
+        let regexFallbackTimedOut = false;
+        if (!useRegex && scan.totalMatches === 0 && looksLikeRegex(query)) {
+          const fallbackScanner = new RegexLineScanner(
+            query,
+            validateRegexFlags(query, caseSensitive),
+            regexBudgetMs,
+          );
+          scanner = fallbackScanner;
+          try {
+            scan = await scanFiles(undefined, fallbackScanner);
+            regexFallback = true;
+          } catch (error) {
+            if (!(error instanceof RegexScanTimeoutError)) throw error;
+            regexFallbackTimedOut = true;
+          }
+        }
+        const effectiveUseRegex = useRegex || regexFallback;
+
+        const bounded = boundJsonBytes(scan.matches, MAX_RESULT_JSON_BYTES);
         const conceptualReport =
-          totalMatches === 0 &&
+          scan.totalMatches === 0 &&
           !useRegex &&
           options.conceptual !== false &&
           looksConceptual(query)
             ? await conceptualCodeSearch(
-                conceptualCandidates,
+                scan.conceptualCandidates,
                 query,
                 Math.min(limit, 10),
                 options.conceptual,
@@ -292,30 +344,48 @@ export function searchTextTool(
           ({ sha256: _sha256, ...result }) => result,
         );
         const hints = explainEmptyResult({
-          query,
-          useRegex,
-          totalMatches,
-          filesScanned,
-          scanTruncated,
+          totalMatches: scan.totalMatches,
+          filesScanned: scan.filesScanned,
+          scanTruncated: scan.scanTruncated,
           relRoot,
           hasExtensionFilter: extensions !== undefined,
-          filesExcluded,
+          filesExcluded: scan.filesExcluded,
           directoriesExcluded,
           conceptualRan: conceptualReport !== undefined,
-          conceptualResultCount: conceptualResults?.length ?? 0,
+          conceptualResultCount: conceptualResults.length,
         });
+        if (regexFallback) {
+          hints.unshift(
+            scan.totalMatches > 0
+              ? "No line contains this text literally, so the query was read as a regular expression: these are its matches."
+              : "No line contains this text literally, and the query did not match as a regular expression either.",
+          );
+        }
+        if (regexFallbackTimedOut) {
+          hints.unshift(
+            `The regular-expression fallback timed out after its ${regexBudgetMs}ms budget; showing the literal search result instead.`,
+          );
+        }
         const result = {
           query,
-          regex: useRegex,
+          regex: effectiveUseRegex,
           caseSensitive,
           results: bounded,
-          totalMatches,
-          filesScanned,
-          filesMatched,
-          ...(excluded ? { filesExcluded, directoriesExcluded } : {}),
-          ...(filesWithheld > 0 ? { filesWithheld, withheldReason: "environment, key or credential files are not searched in this profile (tools.sensitiveFiles)" } : {}),
-          truncated: totalMatches > bounded.length,
-          scanTruncated,
+          totalMatches: scan.totalMatches,
+          filesScanned: scan.filesScanned,
+          filesMatched: scan.filesMatched,
+          ...(excluded
+            ? { filesExcluded: scan.filesExcluded, directoriesExcluded }
+            : {}),
+          ...(scan.filesWithheld > 0
+            ? {
+                filesWithheld: scan.filesWithheld,
+                withheldReason:
+                  "environment, key or credential files are not searched in this profile (tools.sensitiveFiles)",
+              }
+            : {}),
+          truncated: scan.totalMatches > bounded.length,
+          scanTruncated: scan.scanTruncated,
           ...(conceptualReport
             ? {
                 conceptualFallback: {
@@ -533,19 +603,107 @@ function extensionOf(relative: string): string {
 }
 
 /**
- * Quantifiers, character-class escapes, alternation and anchors: constructs a
- * literal code search almost never contains by accident. Bare "." and "(" are
- * deliberately excluded — they are ordinary in identifiers and call sites.
+ * Quantifiers, character-class escapes and anchors: constructs a literal code
+ * search almost never contains by accident. Alternation, classes, groups and
+ * escaped metacharacters are recognized below. Bare ".", "(" and "||" are
+ * deliberately excluded — they are ordinary in code.
  */
-const REGEX_INTENT_PATTERN = /\.[*+?]|\\[sdwSDWbB]|\((?:[^)]*\|)+[^)]*\)|^\^|\$$/;
+const REGEX_INTENT_PATTERN = /\.[*+?]|\\[sdwSDWbB]|^\^|\$$/;
+const REGEX_METACHARACTERS = new Set([
+  "\\",
+  "^",
+  "$",
+  ".",
+  "|",
+  "?",
+  "*",
+  "+",
+  "(",
+  ")",
+  "[",
+  "]",
+  "{",
+  "}",
+]);
+
+function isEscaped(query: string, index: number): boolean {
+  let backslashes = 0;
+  for (let cursor = index - 1; cursor >= 0 && query[cursor] === "\\"; cursor -= 1) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 1;
+}
+
+function hasEscapedMetacharacter(query: string): boolean {
+  for (let index = 0; index < query.length - 1; index += 1) {
+    if (query[index] === "\\" && REGEX_METACHARACTERS.has(query[index + 1]!)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasAlternation(query: string): boolean {
+  for (let index = 0; index < query.length; index += 1) {
+    if (query[index] !== "|" || isEscaped(query, index)) continue;
+    // A logical OR is not a regex alternation. Empty alternatives do not
+    // provide the two non-empty pieces that make the intent unambiguous.
+    if (query[index - 1] === "|" || query[index + 1] === "|") continue;
+    const left = query.slice(0, index).trimEnd();
+    const right = query.slice(index + 1).trimStart();
+    if (
+      left === "" ||
+      right === "" ||
+      left.endsWith("(") ||
+      left.endsWith("|") ||
+      right.startsWith(")") ||
+      right.startsWith("|")
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function hasNonEmptyCharacterClass(query: string): boolean {
+  for (let start = 0; start < query.length; start += 1) {
+    if (query[start] !== "[" || isEscaped(query, start)) continue;
+    let hasContent = false;
+    for (let index = start + 1; index < query.length; index += 1) {
+      const char = query[index]!;
+      if (char === "\\") {
+        if (index + 1 < query.length) {
+          hasContent = true;
+          index += 1;
+        }
+        continue;
+      }
+      if (char === "]") {
+        if (hasContent) return true;
+        break;
+      }
+      hasContent = true;
+    }
+  }
+  return false;
+}
 
 function looksLikeRegex(query: string): boolean {
-  if (!REGEX_INTENT_PATTERN.test(query)) return false;
+  const hasIntent =
+    REGEX_INTENT_PATTERN.test(query) ||
+    query.includes("(?:") ||
+    query.includes("(?=") ||
+    query.includes("(?!") ||
+    hasNonEmptyCharacterClass(query) ||
+    hasAlternation(query) ||
+    hasEscapedMetacharacter(query);
+  if (!hasIntent) return false;
   try {
     new RegExp(query);
     return true;
   } catch {
-    return false; // never advise regex=true for a pattern that would not compile
+    return false; // an invalid pattern stays a literal search
   }
 }
 
@@ -557,8 +715,6 @@ function looksLikeRegex(query: string): boolean {
  * small workspace never contained. State which of the two happened.
  */
 function explainEmptyResult(input: {
-  query: string;
-  useRegex: boolean;
   totalMatches: number;
   filesScanned: number;
   scanTruncated: boolean;
@@ -582,13 +738,6 @@ function explainEmptyResult(input: {
     input.relRoot === "."
       ? "the workspace root"
       : `"${input.relRoot.replaceAll("\\", "/")}"`;
-
-  if (!input.useRegex && looksLikeRegex(input.query)) {
-    hints.push(
-      "The query contains regular-expression syntax but regex=false, so it was matched literally. " +
-        "Retry the same query with regex: true before concluding the text is absent.",
-    );
-  }
 
   if (input.filesScanned === 0) {
     const filtered =
