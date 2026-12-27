@@ -25,7 +25,6 @@ export function configWithSessionPermissions(
       terminalPolicy: sessionPolicy(tools.terminalPolicy, mode),
       mcpPolicy: sessionPolicy(tools.mcpPolicy, mode),
       delegationPolicy: sessionPolicy(tools.delegationPolicy, mode),
-      browserPolicy: sessionPolicy(tools.browserPolicy, mode),
       // Stated in the profile, it follows the mode like mcpPolicy; absent, it
       // already does. destructiveCommands is not a session mode.
       ...(tools.mcpReadOnlyPolicy === undefined
@@ -95,7 +94,6 @@ export function permissionsSummary(config: LocalHarnessConfig): string {
     `shell ${config.tools.terminalPolicy}`,
     `ssh ${config.tools.sshPolicy}`,
     config.mcp ? `mcp ${config.tools.mcpPolicy}` : undefined,
-    config.browser ? `browser ${config.tools.browserPolicy}` : undefined,
     (config.tools.webPolicy ?? "allow") === "allow" ? undefined : `web ${config.tools.webPolicy}`,
     (config.tools.sensitiveFiles ?? "allow") === "allow" ? undefined : `secrets ${config.tools.sensitiveFiles}`,
   ]

@@ -35,7 +35,6 @@ export const TOOLS_KEYS = [
   "delegationPolicy",
   "webPolicy",
   "sensitiveFiles",
-  "browserPolicy",
   "mcpReadOnlyPolicy",
   "destructiveCommands",
   "destructiveCommandPatterns",
@@ -153,9 +152,6 @@ export function buildPolicies(
     sensitiveFiles:
       optionalLiteral(tools, "tools", "sensitiveFiles", ADMISSION_POLICIES) ??
       defaults.sensitiveFiles,
-    browserPolicy:
-      optionalLiteral(tools, "tools", "browserPolicy", ADMISSION_POLICIES) ??
-      defaults.browserPolicy,
     sshPolicy:
       optionalLiteral(tools, "tools", "sshPolicy", SSH_POLICIES) ??
       defaults.sshPolicy,

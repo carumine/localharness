@@ -47,7 +47,6 @@
       "DEFAULT_WEB_CONFIG",
       "DegenerateOutputError",
       "LEGACY_DEFAULT_PROFILE_NAME",
-      "LOOPBACK_ORIGIN",
       "LocalHarnessError",
       "LoopBudget",
       "LspSelfCorrection",
@@ -123,7 +122,6 @@
       "ArtifactHubClient",
       "ArtifactHubConfigError",
       "BackgroundProcessManager",
-      "BrowserSessionManager",
       "CodeIndex",
       "DEFAULT_RESTART_BACKOFF_MS",
       "EXCLUDED_DIRECTORIES",
@@ -156,7 +154,6 @@
       "artifactsIndexPath",
       "artifactsPromptBlock",
       "autoCommitAppliesTo",
-      "browserPromptBlock",
       "capturePatchReviewSnapshots",
       "changePassphrase",
       "codeIndexPath",
@@ -171,7 +168,6 @@
       "consultPrompt",
       "createArtifactTools",
       "createBackgroundProcessTools",
-      "createBrowserTools",
       "createChatRecorder",
       "createChatStorage",
       "createConsultAudit",
@@ -269,7 +265,6 @@
       "runGit",
       "runsDirectory",
       "searchTextTool",
-      "secretNamesSync",
       "serializeKeys",
       "startArtifactServer",
       "statKind",
@@ -312,7 +307,6 @@
       "artifactBuildId",
       "artifactLocation",
       "artifactNoticeLine",
-      "browserManagerFor",
       "chatCommandHelpText",
       "chatCommandReference",
       "chatCommands",
@@ -344,7 +338,6 @@
       "modelReadiness",
       "nonSensitiveConfigSummary",
       "observeProviderFailure",
-      "optInBlocks",
       "parseChatCommand",
       "parseCompactCommand",
       "parseRecordCommand",
@@ -421,6 +414,6 @@
     "markdown": []
   },
   "bundles": {
-    "apps/vscode-extension/dist/extension.js": 2383
+    "apps/vscode-extension/dist/extension.js": 2254
   }
 }

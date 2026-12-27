@@ -35,7 +35,6 @@ import {
 } from "./privacy.js";
 import { DELEGATE_KEYS, buildDelegate } from "./delegate.js";
 import { ARTIFACTS_KEYS, buildArtifacts } from "./artifacts.js";
-import { BROWSER_KEYS, buildBrowser } from "./browser.js";
 import { MEMORY_KEYS, buildMemory } from "./memory.js";
 import { HISTORY_KEYS, buildHistory } from "./history.js";
 import { validateLspServers, validateMcpServers } from "./servers.js";
@@ -88,7 +87,6 @@ const ROOT_KEYS = [
   "privacy",
   "delegate",
   "artifacts",
-  "browser",
   "systemMessage",
   "storage",
 ];
@@ -176,12 +174,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     section(cleanedRoot, "artifacts", ARTIFACTS_KEYS),
     cleanedRoot.artifacts !== undefined,
   );
-  // Opened even when absent, like artifacts: a typo inside `browser:` fails
-  // whether or not the profile means to drive a browser.
-  const browser = buildBrowser(
-    section(cleanedRoot, "browser", BROWSER_KEYS),
-    cleanedRoot.browser !== undefined,
-  );
   // Opened even when absent, like the services above.
   const storage = buildStorage(
     section(cleanedRoot, "storage", STORAGE_KEYS),
@@ -238,7 +230,6 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
     ...(privacy === undefined ? {} : { privacy }),
     ...(delegate === undefined ? {} : { delegate }),
     ...(artifacts === undefined ? {} : { artifacts }),
-    ...(browser === undefined ? {} : { browser }),
     systemMessage:
       optionalString(cleanedRoot, "config", "systemMessage") ??
       DEFAULT_CONFIG.systemMessage,

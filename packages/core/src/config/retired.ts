@@ -11,6 +11,8 @@ export const RETIRED_KEYS: readonly string[] = [
   "agent.reanchorPolicy",
   "agent.maxToolDepth",
   "agent.maxReadOnlyDepth",
+  "browser",
+  "tools.browserPolicy",
   "tools.extendedCodeIntelligence",
 ];
 

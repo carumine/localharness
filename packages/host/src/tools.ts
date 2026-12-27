@@ -31,7 +31,6 @@ import {
   autoCommitAppliesTo,
   consultExpertTool,
   createArtifactTools,
-  createBrowserTools,
   createConsultAudit,
   isSensitiveEnvironmentName,
   createBackgroundProcessTools,
@@ -45,7 +44,6 @@ import {
   withVerifiedMutationCommit,
   privateConsultTool,
   type BackgroundProcessManager,
-  type BrowserSessionManager,
   type ConsultApprovalFn,
   type ConsultTransport,
   type EditorConsultant,
@@ -63,12 +61,6 @@ export interface HostToolComposition {
    * a configuration flag, but the lifecycle owner is the host.
    */
   processManager?: BackgroundProcessManager;
-  /**
-   * The chat's browser session (browserManagerFor). Required before the
-   * browser tools can be offered, like the process manager: the `browser:`
-   * section is the opt-in, the lifecycle owner is the host.
-   */
-  browserManager?: BrowserSessionManager;
   /**
    * Adapters no other host can build — the MCP runtime's, or tools that exist
    * only inside an editor. They come last so a host extension can never
@@ -211,11 +203,6 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
     // into the host-owned folder; the read-only server starts on the first
     // publish, on the one address the profile names, else on loopback.
     ...(config.artifacts ? createArtifactTools(artifactToolOptions(workspaceRoot, config.artifacts)) : []),
-    // Only with a `browser:` section, a host that owns the session, and a
-    // policy that is not deny: a tool the model never sees is a page it never opens.
-    ...(config.browser && input.browserManager && config.tools.browserPolicy !== "deny"
-      ? createBrowserTools(input.browserManager)
-      : []),
     ...(input.hostTools ?? []),
   ];
   if (!input.autoCommitVerifiedMutations) return tools;

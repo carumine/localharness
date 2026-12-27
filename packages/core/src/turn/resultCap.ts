@@ -145,8 +145,6 @@ const REST_HINTS: Readonly<Record<string, string>> = {
     "it is not stored: the process output that is still buffered can be read again in smaller steps",
   await_process_output:
     "it is not stored: the process output that is still buffered can be read again in smaller steps",
-  browser_snapshot: "call browser_snapshot again with scope (a ref) or filter (text) for the part that is needed",
-  browser_logs: "call browser_logs again with a filter, or kind/level narrower",
 };
 
 const DEFAULT_REST_HINT =

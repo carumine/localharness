@@ -10,11 +10,6 @@
       "label": "minimal host",
       "tools": 7,
       "bytes": 5969
-    },
-    {
-      "label": "with browser tools",
-      "tools": 18,
-      "bytes": 13302
     }
   ]
 }

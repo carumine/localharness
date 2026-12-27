@@ -21,13 +21,12 @@ export * from "./config/types.js";
 export * from "./config/defaults.js";
 export { ConfigError } from "./config/primitives.js";
 export { resolveProfile, validateConfig } from "./config/validate.js";
-export * from "./config/retired.js";
+// Keep retired settings recognizable so old profiles can load and report them.
+export { RETIRED_KEYS, stripRetiredKeys } from "./config/retired.js";
 // The root-level machine settings (mirror, remote, webHost), readable without
 // resolving a profile: the editor in remote mode and the web host need only these.
 export { validateHostSettings } from "./config/hostSettings.js";
 export { policyFromConfig } from "./config/policy.js";
-// The word the browser guard reads as localhost, 127.0.0.1 and [::1].
-export { LOOPBACK_ORIGIN } from "./config/browser.js";
 export {
   defaultPrivacy,
   privacyForWorkspace,

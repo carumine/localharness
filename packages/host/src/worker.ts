@@ -217,12 +217,10 @@ export async function runWorker(run: WorkerRun): Promise<WorkerReport> {
   const tools = all.filter((tool) => {
     const spec = tool.spec;
     if (NEVER_FOR_WORKERS.has(spec.name)) return false;
-    // The browser is the parent's session: a worker never drives it.
     if (
       spec.category === "network" ||
       spec.category === "memory" ||
-      spec.category === "mcp" ||
-      spec.category === "browser"
+      spec.category === "mcp"
     ) {
       return false;
     }

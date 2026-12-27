@@ -44,15 +44,14 @@ export {
   profileOrchestratorOptions,
   type ProfileOrchestratorOptions,
 } from "./orchestration.js";
+export { retiredKeysNotice } from "./retiredKeysNotice.js";
 export {
   HostMemory,
   memoryOpenOptions,
-  optInBlocks,
   sessionPromptOptions,
   type OpenedMemory,
   type SessionPromptInput,
 } from "./memory.js";
-export { browserManagerFor } from "./browser.js";
 export {
   artifactLocation,
   artifactNoticeLine,

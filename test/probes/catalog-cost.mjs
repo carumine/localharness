@@ -28,8 +28,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { toToolDefinition } from "../../packages/protocol/dist/index.js";
 import {
-  BrowserSessionManager,
-  createBrowserTools,
   createDefaultTools,
   resolveShell,
   runCommandTool,
@@ -49,31 +47,9 @@ const schemaBytes = (adapters) =>
 const shared = createDefaultTools(WORKSPACE);
 const minimal = [...shared, runCommandTool(WORKSPACE, SHELL)];
 
-// The eleven browser tools with the default section: loopback only and no
-// secret names, so the descriptions do not depend on the machine.
-const browser = createBrowserTools(
-  new BrowserSessionManager({
-    workspaceRoot: WORKSPACE,
-    config: {
-      headless: true,
-      allowedOrigins: ["loopback"],
-      allowLiteralPasswords: false,
-      ignoreHttpsErrors: false,
-      outputDir: "artifacts/browser",
-      snapshotMaxChars: 6000,
-      settleMs: 300,
-      settleMaxMs: 3000,
-      idleCloseMs: 600000,
-      extraInteractive: [],
-    },
-  }),
-  { secretNames: [] },
-);
-
 const configurations = [
   { label: "shared catalogue (without run_command)", adapters: shared },
   { label: "minimal host", adapters: minimal },
-  { label: "with browser tools", adapters: [...minimal, ...browser] },
 ];
 
 const rows = configurations.map(({ label, adapters }) => ({

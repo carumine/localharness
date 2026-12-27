@@ -32,7 +32,6 @@ interface SessionPolicies extends AdmissionPolicies {
   mcpPolicy?: Policy;
   mcpReadOnlyPolicy?: Policy;
   delegationPolicy?: Policy;
-  browserPolicy?: Policy;
 }
 
 /**
@@ -69,13 +68,11 @@ export function initialPermissionMode(tools: AdmissionPolicies): ChatPermissionM
 export function toolsUnderMode<T extends SessionPolicies>(tools: T, mode: ChatPermissionMode): T {
   if (mode === "profile") return tools;
   const keep = (policy: Policy | undefined): Policy => (policy === "deny" ? "deny" : mode);
-  // The browser follows the session mode like file writes and the terminal: its effects are outside the workspace.
-  const browser = tools.browserPolicy === undefined ? {} : { browserPolicy: mode === "deny" ? ("deny" as const) : keep(tools.browserPolicy) };
   if (mode === "deny") {
-    return { ...tools, fileWritesPolicy: "deny", terminalPolicy: "deny", mcpPolicy: "deny", delegationPolicy: "deny", ...browser };
+    return { ...tools, fileWritesPolicy: "deny", terminalPolicy: "deny", mcpPolicy: "deny", delegationPolicy: "deny" };
   }
   const readOnlyMcp = mode === "allow" ? { mcpReadOnlyPolicy: keep(tools.mcpReadOnlyPolicy) } : {};
-  return { ...tools, fileWritesPolicy: keep(tools.fileWritesPolicy), terminalPolicy: keep(tools.terminalPolicy), ...browser, ...readOnlyMcp };
+  return { ...tools, fileWritesPolicy: keep(tools.fileWritesPolicy), terminalPolicy: keep(tools.terminalPolicy), ...readOnlyMcp };
 }
 
 /**

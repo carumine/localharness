@@ -263,17 +263,6 @@ describe("unstructured tool policy and precedence", () => {
     }
   });
 
-  it("denies the browser tools, readonly ones included: their effects are outside the workspace", async () => {
-    await writePolicy("version: 1\nrules: []\n");
-    for (const [name, isReadonly] of [
-      ["browser_snapshot", true],
-      ["browser_click", false],
-    ] as const) {
-      const spec: ToolSpec = { ...mutation, name, readonly: isReadonly, category: "browser" };
-      expect(await decision(request(name, {}), spec)).toMatchObject({ ruling: "denied" });
-    }
-  });
-
   it("lets readonly tools through and can explicitly inherit unstructured decisions", async () => {
     await writePolicy("version: 1\nrules: []\nunstructuredTools: inherit\n");
     expect(await decision(request("read_file", { path: "x" }), readonly)).toEqual({

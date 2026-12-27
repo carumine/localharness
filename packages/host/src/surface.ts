@@ -170,20 +170,6 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     },
   },
   {
-    id: "browser_tools",
-    meaning: "Model-driven tests in a local Chrome or Edge, one session per chat, closed with the chat.",
-    byHost: {
-      vscode: { state: "conditional", note: "config opt-in (browser:); the extension owns the session" },
-      cli: { state: "conditional", note: "config opt-in (browser:); also in localharness run with browserPolicy allow" },
-      web: { state: "conditional", note: "config opt-in (browser:); only in workspace mode, closed with the web session" },
-    },
-    evidence: {
-      vscode: { file: "apps/vscode-extension/src/view/chatView.ts", mustContain: ["BrowserSessionManager"] },
-      cli: { file: "apps/cli/src/app.ts", mustContain: ["BrowserSessionManager"] },
-      web: { file: "apps/web/src/host/session.ts", mustContain: ["BrowserSessionManager"] },
-    },
-  },
-  {
     id: "mcp",
     meaning: "Tools served by configured MCP servers.",
     byHost: {

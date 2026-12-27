@@ -39,7 +39,6 @@ import {
 import {
   applyRecordCommand,
   artifactBuildId,
-  browserManagerFor,
   chatCommandHelpText,
   composeHostTools,
   composeUserTurn,
@@ -125,7 +124,6 @@ import type { PlanSnapshot } from "@localharness/protocol";
 import { LlamaCppClient } from "@localharness/provider-llamacpp";
 import {
   BackgroundProcessManager,
-  type BrowserSessionManager,
   createChatStorage,
   resolveRecording,
   connectLspServers,
@@ -651,9 +649,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       }
     },
   });
-  // The chat's browser (browser: section): matched to the profile at every
-  // rebuild, closed with the chat like the background processes.
-  let browserManager: BrowserSessionManager | undefined;
   // Host-commit notices belong to this CLI chat, not to one orchestrator
   // rebuild; profile and permission changes keep the same map, while /new and
   // /resume replace it with the new chat.
@@ -722,12 +717,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
         printedAny = false;
       }
     };
-    browserManager = browserManagerFor(browserManager, workspaceRoot, config);
     // LOCALHARNESS.md and the memory index, composed again at every
     // handoff or compaction so what changed in the session reaches it.
     const promptOptions = sessionPromptOptions({
       config,
-      browserTools: browserManager !== undefined,
       context: { workspaceRoot, terminalShell: resolveShell(config.tools.shell).label },
       ...(instructions ? { instructions } : {}),
       loadInstructions: () => loadProjectInstructions(workspaceRoot),
@@ -749,7 +742,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       workspaceRoot,
       config,
       processManager,
-      ...(browserManager ? { browserManager } : {}),
       // MCP adapters are the CLI's alone: it is the host that runs the
       // servers, so nothing shared can build them.
       hostTools: mcpRuntime.adapters,
@@ -995,8 +987,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     const lost = unsavedWarning(writer);
     if (lost) stdout.write(statusLine("warning", lost.replace(" will be lost", " were not saved"), stdout));
     await chats.startNew(activeProfileIdentity());
-    // A new chat starts without the old chat's browser.
-    await browserManager?.closeAll();
     writer = chats.writer;
     transcript = chats.transcript;
     commitNoticeMemory = new Map<string, string>();
@@ -1212,7 +1202,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     }
     void Promise.allSettled([
       processManager.closeAll(),
-      browserManager?.closeAll(),
       mcpRuntime.close(),
       lspRuntime.close(),
       writer.flush(),
@@ -1411,7 +1400,6 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   lineInput.close();
   await Promise.allSettled([
     processManager.closeAll(),
-    browserManager?.closeAll(),
     mcpRuntime.close(),
     lspRuntime.close(),
   ]);

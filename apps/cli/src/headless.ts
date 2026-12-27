@@ -12,12 +12,11 @@ import {
 } from "@localharness/core";
 import {
   artifactBuildId,
-  browserManagerFor,
   composeHostTools,
   contextWindow,
   createGenerateFn,
-  optInBlocks,
   profileOrchestratorOptions,
+  retiredKeysNotice,
   createRunProjectionState,
   probeRuntime,
   projectTranscriptEvent,
@@ -33,8 +32,6 @@ import { LlamaCppClient } from "@localharness/provider-llamacpp";
 import {
   BackgroundProcessManager,
   artifactsPromptBlock,
-  browserPromptBlock,
-  secretNamesSync,
   composeCodingSystemPrompt,
   createChatStorage,
   resolveRecording,
@@ -281,6 +278,8 @@ export async function runHeadless(options: RunOptions): Promise<number> {
   const loaded = catalog.active;
   const config = loaded.config;
   stages.mark("config");
+  const retiredNotice = retiredKeysNotice(config);
+  if (retiredNotice) process.stderr.write(`${retiredNotice}\n`);
   const apiBase = env.LOCALHARNESS_API_BASE ?? config.model.apiBase;
   const client = new LlamaCppClient({
     apiBase,
@@ -365,18 +364,9 @@ export async function runHeadless(options: RunOptions): Promise<number> {
   let measuredGenerations = 0;
   let cachedPromptGenerations = 0;
   let processedPromptGenerations = 0;
-  let contextEpochsApplied = 0;
-  let reasoningBytesRemoved = 0;
-  let reclaimedContextBytes = 0;
   // Fresh-context handoffs (agent.contextHandoff): counted so a campaign can
   // tell a run that continued past a full window from one that never filled it.
   let contextHandoffs = 0;
-  // First-emission observation projection (P2). Counted apart from the epoch
-  // numbers above on purpose: an epoch REWRITES history the provider already
-  // read, this narrows a message before it is ever sent. Summing them would
-  // hide the one difference that decides whether a saving costs re-prefill.
-  let observationsProjected = 0;
-  let observationBytesReclaimed = 0;
   let firstTokenMs: number | undefined;
   const transcript = new Transcript((event) => {
     if (event.type === "generation_metrics") {
@@ -399,30 +389,14 @@ export async function runHeadless(options: RunOptions): Promise<number> {
     if (event.type === "context_handoff") {
       contextHandoffs += 1;
     }
-    if (event.type === "context_epoch") {
-      contextEpochsApplied += 1;
-      reasoningBytesRemoved += event.reasoningBytesRemoved;
-      reclaimedContextBytes += event.reclaimedContextBytes;
-    }
-    if (event.type === "observation_projected") {
-      observationsProjected += 1;
-      observationBytesReclaimed += event.reclaimedBytes;
-    }
     projectTranscriptEvent(event, stream, projection);
   });
-  // The run's browser, when the profile has one and does not deny it: with
-  // browserPolicy ask a run fails closed at the first browser_open, like every
-  // other consent prompt; allow is what a run needs.
-  const browserManager = browserManagerFor(undefined, workspaceRoot, config);
   const systemPrompt = composeCodingSystemPrompt(
     config.systemMessage,
     { workspaceRoot, terminalShell: resolveShell(config.tools.shell).label },
     instructions,
     undefined,
-    optInBlocks(
-      artifactsPromptBlock(config.artifacts),
-      browserManager ? browserPromptBlock(config.browser, secretNamesSync(config.browser?.secretsFile)) : undefined,
-    ),
+    artifactsPromptBlock(config.artifacts),
   );
   // n_ctx, when the endpoint reports it, or the window the profile declares.
   // Without either the context-pressure stop and a profile's context handoff
@@ -441,9 +415,7 @@ export async function runHeadless(options: RunOptions): Promise<number> {
   const generate = createGenerateFn(client, config, { getContextSize: () => contextSize });
   // A profile with tools.backgroundProcesses gets the same four tools here as
   // in the chat surfaces. Without a manager they were silently left out of
-  // the catalogue, and a profile whose observationProjection named
-  // await_process_output failed validation in `localharness run` only. The
-  // processes are the run's: closeAll() below ends them with it.
+  // the catalogue. The processes are the run's: closeAll() below ends them with it.
   const processManager = config.tools.backgroundProcesses
     ? new BackgroundProcessManager()
     : undefined;
@@ -456,7 +428,6 @@ export async function runHeadless(options: RunOptions): Promise<number> {
       config,
       autoCommitVerifiedMutations: true,
       ...(processManager ? { processManager } : {}),
-      ...(browserManager ? { browserManager } : {}),
     }),
     transcript,
     systemMessage: systemPrompt.message,
@@ -547,16 +518,9 @@ export async function runHeadless(options: RunOptions): Promise<number> {
         },
         input: { source: prompt.source, sha256: inputSha256, chars: prompt.text.length },
         context: {
-          epochPolicy: config.agent.contextEpoch ?? "disabled",
-          epochsApplied: contextEpochsApplied,
-          reasoningBytesRemoved,
-          reclaimedContextBytes,
           handoffPolicy: config.agent.contextHandoff ?? "disabled",
           handoffsApplied: contextHandoffs,
           contextSize: contextSize ?? UNAVAILABLE,
-          observationProjection: config.agent.observationProjection ?? "disabled",
-          observationsProjected,
-          observationBytesReclaimed,
         },
         transcript: sink
           ? {
@@ -634,7 +598,6 @@ export async function runHeadless(options: RunOptions): Promise<number> {
     stopMemorySampler();
     // Nothing a headless run started may outlive it.
     await processManager?.closeAll();
-    await browserManager?.closeAll();
     // Flush before validating: a validation error must not be the reason the
     // tail of the transcript never reached disk.
     await sink?.flush();

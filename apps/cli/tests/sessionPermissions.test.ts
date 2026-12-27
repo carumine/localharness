@@ -18,15 +18,6 @@ describe("configWithSessionPermissions", () => {
     expect(profile.tools.fileWritesPolicy).toBe("ask");
   });
 
-  it("moves browserPolicy with the session, but never lifts a profile deny", () => {
-    const profile = validateConfig({ browser: { enabled: true } });
-    expect(configWithSessionPermissions(profile, "allow").tools.browserPolicy).toBe("allow");
-    expect(permissionsSummary(configWithSessionPermissions(profile, "allow"))).toContain("browser allow");
-    const denied = validateConfig({ browser: { enabled: true }, tools: { browserPolicy: "deny" } });
-    expect(configWithSessionPermissions(denied, "allow").tools.browserPolicy).toBe("deny");
-    expect(permissionsSummary(validateConfig({}))).not.toContain("browser");
-  });
-
   it("returns the profile unchanged for profile mode", () => {
     const profile = validateConfig(undefined);
     expect(configWithSessionPermissions(profile, "profile")).toBe(profile);

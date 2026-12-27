@@ -100,7 +100,6 @@ export const DEFAULT_CONFIG: LocalHarnessConfig = {
     delegationPolicy: "ask",
     webPolicy: "allow",
     sensitiveFiles: "allow",
-    browserPolicy: "ask",
     destructiveCommands: "ask",
     destructiveCommandPatterns: [],
     shell: "auto",

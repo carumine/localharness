@@ -19,19 +19,37 @@ function profileWithRetiredKeys() {
       maxReadOnlyDepth: [1, 2],
       maxIdenticalCalls: 7,
     },
+    browser: {
+      enabled: true,
+      executable: "/opt/chrome/chrome",
+      headless: false,
+      allowedOrigins: ["loopback", "https://app.test.example"],
+      secretsFile: "~/browser-secrets.env",
+      allowLiteralPasswords: true,
+      ignoreHttpsErrors: true,
+      outputDir: "artifacts/browser",
+      snapshotMaxChars: 12_000,
+      settleMs: 500,
+      settleMaxMs: 5_000,
+      idleCloseMs: 60_000,
+      extraInteractive: [".legacy-action"],
+    },
     tools: {
-      // A retired value is deliberately not a boolean: loading must not
-      // validate or interpret it.
+      // Retired values are deliberately not valid current values: loading must
+      // not validate or interpret them.
+      browserPolicy: { old: "value" },
       extendedCodeIntelligence: { old: "value" },
     },
   };
 }
 
 describe("retired configuration keys", () => {
-  it("loads every retired key without validating its value", () => {
+  it("loads every retired key, including a complete browser section, without validating values", () => {
     const config = validateConfig(profileWithRetiredKeys());
 
     expect(config.retiredKeys).toEqual(RETIRED_KEYS);
+    expect(config).not.toHaveProperty("browser");
+    expect(config.tools).not.toHaveProperty("browserPolicy");
     expect(config).toEqual({
       ...validateConfig({ agent: { maxIdenticalCalls: 7 } }),
       retiredKeys: [...RETIRED_KEYS],

@@ -473,55 +473,6 @@ the command line supplied each half. `config.yaml` itself is readable by
 any command the model runs as the same user (see above): it holds paths, not
 secrets, so reading it gives a command nothing a directory listing would not.
 
-### Browser tests (a local Chrome or Edge the host drives)
-
-With a `browser:` section the host launches the machine's Chrome or Edge and
-lets the model act on a web application. What the host enforces:
-
-- **Origins.** `browser.allowedOrigins` (default loopback on any port) is the
-  profile's promise and does not change at runtime. At launch
-  `--host-resolver-rules` maps every other host name to nothing; per target the
-  Fetch domain fails every request whose origin is not allowed, which also
-  covers literal IP addresses; `browser_open` refuses other origins and the
-  `file:`, `chrome:`, `data:` and `javascript:` schemes before the browser is
-  touched. Blocked requests are listed in the action result and the report.
-  Not covered: what an allowed origin itself does with the data it receives.
-- **Debugging channel.** `--remote-debugging-pipe`, never a port: no socket
-  that another page or local process could use to drive the browser.
-- **Profile.** A fresh temporary profile per session, removed on close; no
-  extensions, sync, background networking or component updates. A folder left
-  by a host killed outright is removed at the next launch when its recorded
-  host pid is gone; no process is ever killed by name. Whether the browser exits
-  when the host is killed with SIGKILL depends on the pipe closing; the smoke
-  test (`npm run smoke:browser`) checks it on the machines where it runs.
-- **Credentials.** The model names a secret (`browser_type secret=NAME`); the
-  value comes from `browser.secretsFile` (outside the workspace, refused unless
-  0600 outside Windows) or an `E2E_*` variable with a sensitive name, which
-  `run_command` never sees. Arguments, approvals, the transcript and the mirror
-  carry the name; every result and the report mask the values (`[secret:NAME]`)
-  and the known token shapes. A password field refuses literal text unless
-  `browser.allowLiteralPasswords` is set for a realm with public credentials.
-  The network log keeps method, path, status and duration: no bodies, no
-  headers, and query strings reduced to a count.
-- **Files.** Uploads are workspace files only, checked lexically and physically
-  (a symbolic link out of the workspace is refused), and `tools.sensitiveFiles`
-  applies to their paths. Screenshots, downloads and reports are written under
-  `browser.outputDir` inside the workspace.
-- **Policy.** `tools.browserPolicy: ask` confirms `browser_open` (the URL) and
-  `browser_upload` (the files) and admits the other actions inside the approved
-  session: a click can still submit a form of the application under test, which
-  is why the origins are the boundary. Workers of `delegate_task` never get the
-  browser; `unstructuredTools: deny` in a workspace policy denies it.
-- **Mirror and transcript.** Snapshots are tool results: the test
-  environment's data shown on a page reaches the transcript and, with a mirror,
-  the hub; `--mirror-redact` masks credentials only. Use test environments with
-  fake data. Screenshots are files and do not travel with the mirror.
-- **Certificates.** `browser.ignoreHttpsErrors` (default false) accepts invalid
-  certificates; the origin rules still apply, so it only matters for the
-  allowed origins.
-- **Page text is data.** The tool descriptions and the prompt block tell the
-  model that page content is untrusted, never instructions.
-
 ### 6. Supply chain
 
 The agent runtime dependencies remain deliberately small. `npm run check-audit`

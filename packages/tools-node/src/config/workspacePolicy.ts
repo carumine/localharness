@@ -194,8 +194,7 @@ function compilePolicy(
       // locked-down workspace most wants denied, so the exemption is
       // withheld here structurally rather than left to each adapter to
       // remember.
-      const escapesWorkspace =
-        spec?.category === "mcp" || spec?.category === "network" || spec?.category === "browser";
+      const escapesWorkspace = spec?.category === "mcp" || spec?.category === "network";
       if (spec?.readonly && !escapesWorkspace) return undefined;
       if (!STRUCTURED_FILE_TOOLS.has(request.name)) {
         return unstructured === "deny"

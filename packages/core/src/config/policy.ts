@@ -12,9 +12,6 @@ import { isReadOnlyCommandRequest } from "./readOnlyCommand.js";
 import { sensitiveFileInRequest } from "./sensitiveFiles.js";
 import type { AdmissionPolicy, ToolsConfig } from "./types.js";
 
-/** The browser calls `browserPolicy: ask` confirms: a new URL, files handed to the page. */
-const BROWSER_CONFIRMED_TOOLS: ReadonlySet<string> = new Set(["browser_open", "browser_upload"]);
-
 export function policyFromConfig(tools: ToolsConfig, context: DestructiveContext = {}): PolicyFn {
   return (request, spec) => {
     // Credential files first, before every fast-path: `read_file .env` is a
@@ -84,20 +81,6 @@ export function policyFromConfig(tools: ToolsConfig, context: DestructiveContext
     if (spec?.category === "artifacts") {
       if (tools.fileWritesPolicy === "deny") return ruling("deny", "fileWritesPolicy");
       return { ruling: "allowed", reason: "artifacts tool" };
-    }
-    // The browser acts on a web application outside the workspace: a click
-    // can submit a form. Ruled before the readonly fast-path, like MCP. With
-    // `ask` only the two calls that widen what the session touches are
-    // confirmed — opening a URL and handing files to the page — because the
-    // other actions stay inside the approved session and inside the origins
-    // the host enforces, and a prompt before every click is a prompt nobody
-    // reads.
-    if (spec?.category === "browser") {
-      const browser = tools.browserPolicy ?? "ask";
-      if (browser === "ask" && !BROWSER_CONFIRMED_TOOLS.has(request.name)) {
-        return { ruling: "allowed", reason: "browser action inside the approved session" };
-      }
-      return ruling(browser, "browserPolicy");
     }
     if (spec?.readonly) {
       return { ruling: "allowed", reason: "readonly tool" };

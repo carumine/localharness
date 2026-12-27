@@ -35,13 +35,9 @@ export interface ToolSpec {
    * reasoning as memory — the profile offering the tool IS the consent, and
    * the destination is host-computed, never model-named. Ruled by category
    * before the readonly fast-path, so the ones that write need not pretend
-   * to be readonly. "browser" tools drive a local Chromium the host launched:
-   * their effects land in a web application outside the workspace (a form
-   * submitted, a record created), so like MCP they are ruled by their own
-   * policy (tools.browserPolicy) before the readonly fast-path, and a
-   * snapshot that is readonly for the budget is never readonly for admission.
+   * to be readonly.
    */
-  category?: "terminal" | "mcp" | "network" | "memory" | "artifacts" | "browser";
+  category?: "terminal" | "mcp" | "network" | "memory" | "artifacts";
   /**
    * An MCP server's own statement that the tool only reads (`readOnlyHint`
    * in its annotations). Not `readonly`: the host cannot verify it, so it

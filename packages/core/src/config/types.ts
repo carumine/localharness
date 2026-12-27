@@ -433,16 +433,6 @@ export interface ToolsConfig {
    * consultants refuse them whatever this says.
    */
   sensitiveFiles: AdmissionPolicy;
-  /**
-   * How the browser tools (ToolSpec.category === "browser") are admitted.
-   * "ask" (default) confirms only `browser_open` (the URL) and
-   * `browser_upload` (the files): the other actions run inside the session
-   * that was approved and inside the origins the host enforces, and a prompt
-   * before every click would make the tools useless. "allow" admits every
-   * call (what `localharness run` needs); "deny" refuses them and keeps them
-   * out of the catalogue. Ruled before the readonly fast-path.
-   */
-  browserPolicy: AdmissionPolicy;
   /** Shell identity; "auto" resolves per platform (PowerShell on Windows). */
   shell: ShellChoice;
   /** Register long-running process tools. Off by default to keep the model surface small. */
@@ -541,45 +531,6 @@ export interface WebConfig {
    * genuinely need to read an intranet page.
    */
   allowPrivateNetwork: boolean;
-}
-
-/**
- * The `browser:` section: model-driven tests in a local Chromium (Chrome or
- * Edge) the host launches over a CDP pipe. Opt-in like artifacts: a profile
- * without it offers no browser tool and adds nothing to the prompt.
- *
- * Every field is resolved at validation, so the tools read one value and
- * never repeat a default.
- */
-export interface BrowserConfig {
-  /** Absolute path (or `~/…`) of the browser; absent: searched per platform. */
-  executable?: string;
-  /** Run without a window. Default true. */
-  headless: boolean;
-  /**
-   * Origins the browser may reach: `"loopback"` (localhost, 127.0.0.1, [::1],
-   * any port) or an absolute http(s) origin with no credentials, path or
-   * query. Default `["loopback"]`.
-   */
-  allowedOrigins: string[];
-  /** Dotenv file of test credentials, outside the workspace, mode 0600. */
-  secretsFile?: string;
-  /** Let `browser_type text=` fill a password field. Default false. */
-  allowLiteralPasswords: boolean;
-  /** Accept invalid certificates, only for the allowed origins. Default false. */
-  ignoreHttpsErrors: boolean;
-  /** Workspace-relative folder for reports and screenshots. Default `artifacts/browser`. */
-  outputDir: string;
-  /** Default size of a snapshot, in characters. Default 6,000. */
-  snapshotMaxChars: number;
-  /** Quiet network time that ends the wait after an action. Default 300 ms. */
-  settleMs: number;
-  /** Longest wait after an action. Default 3,000 ms. */
-  settleMaxMs: number;
-  /** Idle time after which the browser is closed. Default 600,000 ms. */
-  idleCloseMs: number;
-  /** Project CSS selectors of clickable elements with no role. Default none. */
-  extraInteractive: string[];
 }
 
 /**
@@ -768,8 +719,6 @@ export interface LocalHarnessConfig {
   history?: HistoryConfig;
   /** Absent means no artifact publishing: no tool, no server. */
   artifacts?: ArtifactsConfig;
-  /** Absent means no browser tools and no browser prompt block. */
-  browser?: BrowserConfig;
   /** Absent means no consultant and no consult_expert tool. */
   consult?: ConsultConfig;
   /** Absent means `dataClass: internal` with the defaults (see `privacyOf`). */

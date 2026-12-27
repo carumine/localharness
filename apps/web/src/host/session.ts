@@ -39,7 +39,6 @@ import {
 } from "@localharness/core";
 import {
   artifactBuildId,
-  browserManagerFor,
   composeHostTools,
   composeUserTurn,
   createGenerateFn,
@@ -96,7 +95,6 @@ import {
 import { LlamaCppClient } from "@localharness/provider-llamacpp";
 import {
   BackgroundProcessManager,
-  type BrowserSessionManager,
   connectLspServers,
   connectMcpServers,
   formatConsultPreview,
@@ -302,7 +300,6 @@ function configWithPermissions(
       terminalPolicy: keep(tools.terminalPolicy),
       mcpPolicy: keep(tools.mcpPolicy),
       delegationPolicy: keep(tools.delegationPolicy),
-      browserPolicy: keep(tools.browserPolicy),
       // As in the CLI: stated, it follows the mode; destructiveCommands never does.
       ...(tools.mcpReadOnlyPolicy === undefined ? {} : { mcpReadOnlyPolicy: keep(tools.mcpReadOnlyPolicy) }),
     },
@@ -583,11 +580,6 @@ export class WebSession {
   }
 
   private config: LocalHarnessConfig;
-  /**
-   * The chat's browser (browser: section), only in workspace mode like MCP
-   * and LSP; matched to the profile at every rebuild, closed with the chat.
-   */
-  private browserManager: BrowserSessionManager | undefined;
   private profileName: string;
   private client: LlamaCppClient;
   private orchestrator: TurnOrchestrator;
@@ -761,8 +753,6 @@ export class WebSession {
     await this.writer.flush().catch(() => undefined);
     await this.writer.close?.().catch(() => undefined);
     this.persistedPrefix = [];
-    // A new chat starts without the old chat's browser.
-    await this.browserManager?.closeAll();
     this.writer = this.storage.openWriter(this.workspaceRoot);
     this.transcript = new Transcript((event) => this.recordEvent(event));
     this.commitNoticeMemory = new Map<string, string>();
@@ -1513,7 +1503,6 @@ export class WebSession {
     await this.turnPromise?.catch(() => undefined);
     await Promise.allSettled([
       this.processManager.closeAll(),
-      this.browserManager?.closeAll(),
       this.mcpRuntime.close(),
       this.lspRuntime.close(),
       this.writer.flush().then(() => this.writer.close?.()),
@@ -1537,7 +1526,6 @@ export class WebSession {
         ...configured.tools,
         mcpPolicy: "deny",
         delegationPolicy: "deny",
-        browserPolicy: "deny",
         backgroundProcesses: false,
       },
     };
@@ -1586,14 +1574,9 @@ export class WebSession {
     initialHistory?: ReturnType<typeof historyFromEvents>,
     initialPlan?: ReturnType<typeof latestPlanFromEvents>,
   ): TurnOrchestrator {
-    this.browserManager =
-      this.mode === "workspace"
-        ? browserManagerFor(this.browserManager, this.workspaceRoot, this.effectiveConfig())
-        : undefined;
     // Composed again at every handoff or compaction: LOCALHARNESS.md as it
     // is then, and the memory saved in the meantime.
     const promptOptions = sessionPromptOptions({
-      browserTools: this.browserManager !== undefined,
       config: {
         ...this.config,
         systemMessage:
@@ -1619,7 +1602,6 @@ export class WebSession {
       config: this.effectiveConfig(),
       commitNoticeMemory: this.commitNoticeMemory,
       processManager: this.processManager,
-      ...(this.browserManager ? { browserManager: this.browserManager } : {}),
       ...(this.memory.memory ? { memory: this.memory.memory } : {}),
       recording: () => this.writer.recording,
       // The private consultant's preview: a correlated card with the exact

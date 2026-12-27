@@ -22,12 +22,10 @@ import {
 } from "@localharness/core";
 import type { SystemPromptSourceBytes } from "@localharness/protocol";
 import type { TranscriptEvent } from "@localharness/protocol";
-import { browserManagerFor, HostMemory, memoryOpenOptions, missingConfigText, sessionPromptOptions, type OpenedMemory } from "@localharness/host";
+import { HostMemory, memoryOpenOptions, missingConfigText, retiredKeysNotice, sessionPromptOptions, type OpenedMemory } from "@localharness/host";
 import {
   BackgroundProcessManager,
-  type BrowserSessionManager,
   composeCodingSystemPrompt,
-  createBrowserTools,
   connectMcpServers,
   createBackgroundProcessTools,
   createWebTools,
@@ -125,7 +123,6 @@ interface SessionResources {
   mcpRuntime: McpRuntime | undefined;
   processAdapters: readonly ToolAdapter[];
   webAdapters: readonly ToolAdapter[];
-  browserAdapters: readonly ToolAdapter[];
 }
 
 export class ChatViewProvider
@@ -194,13 +191,6 @@ export class ChatViewProvider
   private processAdapters: readonly ToolAdapter[] = [];
   /** Empty unless the profile declares a `web:` section. */
   private webAdapters: readonly ToolAdapter[] = [];
-  /**
-   * The browser (browser: section) lives with the provider like the
-   * background processes: shared by the extension's chats, closed when the
-   * view shuts down or after browser.idleCloseMs without a call.
-   */
-  private browserManager: BrowserSessionManager | undefined;
-  private browserAdapters: readonly ToolAdapter[] = [];
   private shutdownPromise: Promise<void> | undefined;
   /** The resolved sidebar view, kept so a change of mode can rebuild it in place. */
   private view: vscode.WebviewView | undefined;
@@ -374,6 +364,8 @@ export class ChatViewProvider
         "LocalHarness: encrypted storage is required and the key is not unlocked — chats will not be written to disk.",
       );
     }
+    const retiredNotice = retiredKeysNotice(config);
+    if (retiredNotice) void vscode.window.showWarningMessage(`LocalHarness: ${retiredNotice}`);
     try {
       // The mirror is installed always and lit only when asked for. A gate that
       // is off costs one boolean per event and holds nothing; what it buys is
@@ -964,7 +956,6 @@ export class ChatViewProvider
       mcpRuntime: this.mcpRuntime,
       processAdapters: this.processAdapters,
       webAdapters: this.webAdapters,
-      browserAdapters: this.browserAdapters,
     };
     let session: ChatSurface | undefined;
     session = new ChatSession(
@@ -1007,7 +998,6 @@ export class ChatViewProvider
         ...(this.instructions ? { instructions: this.instructions } : {}),
         loadInstructions: () => loadProjectInstructions(workspaceRoot),
         ...(memory ? { memory } : {}),
-        browserTools: this.browserAdapters.length > 0,
       }),
       ...(memory ? { memory } : {}),
     };
@@ -1026,7 +1016,6 @@ export class ChatViewProvider
       this.mcpRuntime = resources.mcpRuntime;
       this.processAdapters = resources.processAdapters;
       this.webAdapters = resources.webAdapters;
-      this.browserAdapters = resources.browserAdapters;
     }
     this.postBackgroundActivity();
   }
@@ -1355,8 +1344,6 @@ export class ChatViewProvider
     if (this.memory.problem) void vscode.window.showWarningMessage(`LocalHarness: ${this.memory.problem}`);
     // Web tools own no process or connection, so rebuilding is sufficient.
     this.webAdapters = createWebTools(config.web);
-    this.browserManager = browserManagerFor(this.browserManager, workspaceRoot, config);
-    this.browserAdapters = this.browserManager ? createBrowserTools(this.browserManager) : [];
     if (config.tools.backgroundProcesses) {
       if (!this.processManager) {
         this.processManager = new BackgroundProcessManager({
@@ -1391,7 +1378,6 @@ export class ChatViewProvider
       ...(resources.mcpRuntime?.adapters ?? []),
       ...resources.processAdapters,
       ...resources.webAdapters,
-      ...resources.browserAdapters,
     ];
   }
 
@@ -1455,10 +1441,7 @@ export class ChatViewProvider
     const processClose = this.processManager?.closeAll();
     this.processManager = undefined;
     this.processAdapters = [];
-    const browserClose = this.browserManager?.closeAll();
-    this.browserManager = undefined;
-    this.browserAdapters = [];
-    await Promise.allSettled([this.liveChats.disposeAll(), mcpClose, processClose, browserClose]);
+    await Promise.allSettled([this.liveChats.disposeAll(), mcpClose, processClose]);
   }
 }
 

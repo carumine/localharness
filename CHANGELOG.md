@@ -30,24 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name the `webHost` keys it used.
 - `localharness --no-mirror` starts a session without the mirror that
   `config.yaml` or the environment asks for; `/mirror on` can still start one.
-- **Browser tests.** With a `browser:` section a profile gets eleven tools
-  (`browser_open`, `browser_snapshot`, `browser_click`, `browser_type`,
-  `browser_select`, `browser_upload`, `browser_wait`, `browser_logs`,
-  `browser_screenshot`, `browser_report`, `browser_close`) that drive the Chrome
-  or Edge already on the machine over the DevTools protocol on a pipe, written
-  by hand: no new dependency, no debugging port. The host decides what the model
-  sees — a reduced accessibility view with stable refs, and after each action
-  only what changed, the requests it caused and the console errors, once the
-  network has settled. `tools.browserPolicy` (default `ask`) confirms only
-  opening a URL and uploading files; `browser.allowedOrigins` (default loopback)
-  is enforced by host resolver rules at launch and by the Fetch domain per
-  request; passwords are typed by secret name from `browser.secretsFile` or
-  `E2E_*` variables and masked everywhere; uploads are confined to the
-  workspace. `browser_report` writes `report.md` and a self-contained
-  `report.html` with an outcome computed from the steps and checks, the model's
-  verdict shown apart. One browser per chat, kept across Stop, closed with the
-  chat or after `browser.idleCloseMs`. `npm run smoke:browser` exercises it
-  against two loopback pages and exits 2 when no browser is installed.
 - **Watch a chat that runs elsewhere (mirror).** A machine that runs a chat can
   push a read-only copy of it to a `localharness-web` hub, so a phone or a second
   machine follows the work while the work, the approvals and the tools stay where
@@ -709,6 +691,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **The integrated browser is removed.** The tool catalogue, host session lifecycle, configuration section and smoke tests are gone. A complete legacy `browser` section and `tools.browserPolicy` are ignored with a startup warning through `retiredKeys`; existing transcripts with retired browser calls still validate and replay as generic tool calls. `web_search`, `web_fetch`, artifacts and the web UI are unchanged.
 - **The desktop application is removed from the source tree and installers.** It is no longer built or installed. An application already installed on a machine is not uninstalled automatically; uninstall it through the operating system (for example, Windows Settings > Apps > Installed apps, or the application's uninstall command).
 - **Language-server model tools are removed.** The catalogue no longer offers LSP navigation, symbol or rename operations, and `tools.extendedCodeIntelligence` is retired. `LspBridge` now serves only automatic post-edit diagnostics; `lsp.servers`, server startup and `--lsp-doctor` remain. Old transcripts stay readable. No new rename execution or undo path is added: legacy rename undo is not available, and a change without saved snapshots is reported as not reversible.
 - **Removed the unused Git, dependency and change-impact tools.** The catalogue no longer offers `git_status`, `git_diff`, `git_log`, `git_blame`, `get_dependencies` or `analyze_change`. Existing transcripts with those calls still validate and replay as generic tool calls; internal Git support for automatic commits and changed-file reporting remains.
@@ -719,11 +702,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gone.
 - **Retired settings are ignored instead of rejected.** `agent.maxToolDepth`
   and `agent.maxReadOnlyDepth` are no longer unknown keys. When present, all
-  nine retired settings (`agent.contextEpoch`, `agent.toolRouting`,
+  eleven retired settings (`agent.contextEpoch`, `agent.toolRouting`,
   `agent.observationProjection`, `agent.stagnation`, `agent.progressNudge`,
-  `agent.reanchorPolicy`, `agent.maxToolDepth`, `agent.maxReadOnlyDepth` and
-  `tools.extendedCodeIntelligence`) are ignored with a startup warning and can
-  be deleted.
+  `agent.reanchorPolicy`, `agent.maxToolDepth`, `agent.maxReadOnlyDepth`,
+  `browser`, `tools.browserPolicy` and `tools.extendedCodeIntelligence`) are
+  ignored with a startup warning and can be deleted.
 
 ### Fixed
 - **Retired-key notices reach the CLI and web startup.** The CLI prints the

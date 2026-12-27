@@ -16,8 +16,6 @@
 import type { LocalHarnessConfig, OrchestratorOptions } from "@localharness/core";
 import {
   artifactsPromptBlock,
-  browserPromptBlock,
-  secretNamesSync,
   composeCodingSystemPrompt,
   memoryDatabasePath,
   SessionMemory,
@@ -115,12 +113,6 @@ export interface SessionPromptInput {
   historyBlock?: string;
   /** Called with every compaction or handoff summary (the shared history's entries). */
   onSummary?: (summary: string) => Promise<unknown>;
-  /**
-   * Whether this chat offers the browser tools (the host has a session
-   * manager for the profile). The browser block goes in only then, so the
-   * prompt never names tools the catalogue does not have.
-   */
-  browserTools?: boolean;
 }
 
 /**
@@ -128,12 +120,6 @@ export interface SessionPromptInput {
  * block sizes, and the two hooks a handoff or compaction calls — compose the
  * prompt again, and keep the summary in the memory's journal.
  */
-/** The opt-in tool blocks, joined; undefined when there are none. */
-export function optInBlocks(...blocks: Array<string | undefined>): string | undefined {
-  const present = blocks.filter((block): block is string => block !== undefined && block.trim() !== "");
-  return present.length === 0 ? undefined : present.join("\n\n");
-}
-
 export function sessionPromptOptions(
   input: SessionPromptInput,
 ): Pick<
@@ -148,13 +134,8 @@ export function sessionPromptOptions(
     ].filter((block): block is string => block !== undefined && block.trim() !== "");
     return blocks.length > 0 ? blocks.join("\n\n") : undefined;
   };
-  // Only with artifacts enabled, like the artifact_publish tool itself; the
-  // browser block only where the browser tools are offered. Both are the
-  // profile's opt-in tool rules and share the slot after the memory.
-  const artifactsBlock = optInBlocks(
-    artifactsPromptBlock(config.artifacts),
-    input.browserTools ? browserPromptBlock(config.browser, secretNamesSync(config.browser?.secretsFile)) : undefined,
-  );
+  // Only with artifacts enabled, like the artifact_publish tool itself.
+  const artifactsBlock = artifactsPromptBlock(config.artifacts);
   const initial = composeCodingSystemPrompt(
     config.systemMessage,
     context,

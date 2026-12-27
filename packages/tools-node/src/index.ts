@@ -220,11 +220,6 @@ export {
   type HubFetchReply,
 } from "./artifacts/hubClient.js";
 export { ARTIFACTS_PROMPT_BLOCK, artifactsPromptBlock } from "./artifacts/prompt.js";
-// Browser tests: the tools, the host-owned session lifecycle and the prompt block.
-export { createBrowserTools, type BrowserToolOptions } from "./browser/tools.js";
-export { BrowserSessionManager, type BrowserSessionOptions } from "./browser/session.js";
-export { browserPromptBlock } from "./browser/prompt.js";
-export { secretNamesSync } from "./browser/secrets.js";
 export {
   ARTIFACT_PAGE_CSP,
   ARTIFACT_STATIC_CSP,

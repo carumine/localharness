@@ -114,7 +114,7 @@ profiles:
 ```
 
 Unknown keys are refused at startup. Everything else — remote endpoints and API keys, voice,
-images, memory, consultants, browser tests — is optional: see
+images, memory, consultants — is optional: see
 [Configuration in depth](#configuration-in-depth) and the
 [configuration reference](#configuration-reference).
 
@@ -154,7 +154,6 @@ the full list is under [Using LocalHarness](#using-localharness)).
 | CLI (`install:all`) | yes | yes | no installer, untested |
 | VS Code extension | yes | yes | untested |
 | Web UI (`localharness-web`) | from a checkout | from a checkout | untested |
-| Browser tests | Chrome or Chromium, to install | Edge, already there | untested |
 
 The memory (`memory:`) needs a runtime with `node:sqlite` (Node 22.13 or later). An encrypted store
 (`storage.encryption: required`) needs a runtime whose SQLite can serialize a database, which
@@ -206,7 +205,7 @@ for local models that loop or overflow their context.
 - [Configuration in depth](#configuration-in-depth): [confidential code](#profiles-for-confidential-code) · [API keys and environment variables](#api-keys-and-environment-variables)
 - [Using LocalHarness](#using-localharness): [VS Code](#vs-code) · [web UI](#local-web-ui) · [serving it to another machine](#serving-it-to-another-machine) · [remote host](#remote-host) · [run as a service](#run-as-a-service) · [phone notifications](#phone-notifications) · [watching a chat that runs elsewhere](#watching-a-chat-that-runs-elsewhere)
 - [Command reference](#command-reference): [CLI](#cli) · [localharness-web](#localharness-web) · [chat commands](#session-commands)
-- [Recording and encryption at rest](#recording-and-encryption-at-rest) · [Memory and project instructions](#memory-and-project-instructions) · [Artifacts](#artifacts) · [Browser tests](#browser-tests)
+- [Recording and encryption at rest](#recording-and-encryption-at-rest) · [Memory and project instructions](#memory-and-project-instructions) · [Artifacts](#artifacts)
 - [Configuration reference](#configuration-reference) · [Installing from a release](#installing-from-a-release) · [How it is verified](#how-it-is-verified) · [Core guarantees](#core-guarantees) · [Data and privacy](#data-and-privacy) · [Responsible use](#responsible-use-and-the-eu-ai-act) · [Documentation](#documentation) · [How it is built](#how-it-is-built)
 
 Every surface has its own help: `localharness --help`,
@@ -1574,66 +1573,6 @@ refused, or a body it rejected, is not retried), and the turn never fails
 because of it. The local artifacts server is not started when a hub is
 configured.
 
-## Browser tests
-
-The model can test a web application the way a person would: open a page, read
-it, click, type, choose, upload, wait for what should happen, and leave a report.
-The host drives the **Chrome or Edge already installed** over the DevTools
-protocol on a pipe (no debugging port, no new dependency) and decides what the
-model sees: a reduced view of the page with references `eN`, and after each
-action only what changed, the requests it caused and the console errors.
-
-**Turning it on** — per profile, off by default; a separate profile is best,
-because eleven tools in the schema are paid at every generation:
-
-```yaml
-profiles:
-  qwen-browser:
-    # ...the model section of your usual profile...
-    tools:
-      browserPolicy: ask          # confirms browser_open and browser_upload only
-      backgroundProcesses: true   # to start the app with start_process
-    browser:
-      enabled: true
-      headless: false             # watch it work (default true)
-      # allowedOrigins: [loopback, "https://sso.test.example"]   # default: loopback only
-      secretsFile: ~/.localharness/browser-secrets.env          # chmod 600
-      # executable: /opt/chrome-for-testing/chrome              # when it is not found
-```
-
-**The browser** — Windows: Edge is there by default. Linux: install Google
-Chrome (`google-chrome-stable`) or Chromium from a package, or point
-`browser.executable` at Chrome for Testing unpacked in your home (no root).
-macOS (untested): Chrome or Edge in `/Applications`. Firefox is not supported.
-
-**Credentials** — the model knows only names: `browser_type secret=E2E_PASSWORD`
-and the host types the value. Values come from `browser.secretsFile`
-(`NAME=value` lines, mode 0600) or from `E2E_*` environment variables with a
-sensitive name (`E2E_PASSWORD`, `E2E_ADMIN_TOKEN`); they are masked in every
-result and in the report.
-
-**Where things go** — `artifacts/browser/<YYYYMMDD-HHMM>-<slug>/` in the
-workspace (`browser.outputDir`): screenshots, downloads, `report.md` and a
-self-contained `report.html` you can publish with `artifact_publish`. Add the
-folder to the project's `.gitignore`.
-
-**A recipe in `LOCALHARNESS.md`** saves the model from rediscovering the start
-every chat:
-
-```markdown
-## Browser tests
-- Infrastructure: `docker compose up -d --wait` (run_command).
-- Backend: start_process `./mvnw spring-boot:run`, ready on `Started .* in [0-9.]+ seconds` (regex, 300 s).
-- Frontend: start_process `npm start`, ready on `Local:\s+http`.
-- If http://localhost:4200 already answers (browser_open wait_ready_ms 3000), start nothing.
-- Entry: http://localhost:4200/login; users: secret E2E_USER / E2E_PASSWORD.
-- Typical scenarios: create a case with an attachment; filter the list by state.
-```
-
-`localharness run` needs `browserPolicy: allow` (a run fails closed on any
-question). `npm run smoke:browser` checks the whole chain against two local
-pages; without a browser it exits 2, not verified.
-
 ## Configuration reference
 
 `~/.localharness/config.yaml` (or `LOCALHARNESS_CONFIG`) is the one place a
@@ -1651,7 +1590,7 @@ a token is the path of a private file (`tokenFile`, `authTokenFile`; mode
 with `~`.
 
 A complete file for a laptop that works on a local model, publishes pages to
-a hub, tests in a browser and lets the phone watch its chats:
+a hub and lets the phone watch its chats:
 
 ```yaml
 defaultProfile: local
@@ -1678,15 +1617,6 @@ profiles:
       hub:
         url: https://pi.example-tailnet.ts.net/api/published
         tokenFile: ~/.localharness/published-token
-  local-browser:
-    model: *qwen
-    artifacts: *pages
-    tools:
-      browserPolicy: ask
-      backgroundProcesses: true
-    browser:
-      enabled: true
-      secretsFile: ~/.localharness/browser-secrets.env
 ```
 
 **Machine sections**
@@ -1727,7 +1657,6 @@ A profile accepts the sections below.
 | `mcpReadOnlyPolicy` | follows `mcpPolicy` | MCP tools whose server declares `readOnlyHint`; VS Code's Allow sets it to `allow` |
 | `delegationPolicy` | `ask` | `consult_expert` and `delegate_task` |
 | `webPolicy` | `allow` | `web_search` and `web_fetch` |
-| `browserPolicy` | `ask` | the browser tools; `ask` confirms `browser_open` and `browser_upload` only |
 | `sensitiveFiles` | `allow` | credential and key files |
 | `sshPolicy` | `blocked` | `blocked` · `allow` |
 | `shell` | `auto` | `auto` (PowerShell on Windows) · `powershell` · `cmd` · `sh` · `bash` |

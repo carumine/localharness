@@ -137,6 +137,8 @@ describe("transcript validate", () => {
     const calls = [
       { callId: "old-git", tool: "git_status", arguments: { path: "src" } },
       { callId: "old-deps", tool: "get_dependencies", arguments: { file: "src/a.ts" } },
+      { callId: "old-browser-open", tool: "browser_open", arguments: { url: "https://app.test.example" } },
+      { callId: "old-browser-shot", tool: "browser_screenshot", arguments: { name: "dashboard" } },
     ] as const;
     for (const call of calls) {
       stream.append("tool_proposed", { generationId: "generation-1", ...call });
@@ -184,6 +186,8 @@ describe("transcript validate", () => {
     const shown = replayConsole.out.join("");
     expect(shown).toContain('"tool":"git_status"');
     expect(shown).toContain('"tool":"get_dependencies"');
+    expect(shown).toContain('"tool":"browser_open"');
+    expect(shown).toContain('"tool":"browser_screenshot"');
     expect(shown).toContain('"path":"src"');
     expect(shown).toContain('"file":"src/a.ts"');
   });

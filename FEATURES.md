@@ -27,7 +27,6 @@ crash reporting.
 - [Consultation and delegation](#consultation-and-delegation)
 - [Artifacts](#artifacts)
 - [Artifacts hub](#artifacts-hub)
-- [Browser tests](#browser-tests)
 - [Serving the web host to other devices](#serving-the-web-host-to-other-devices)
 - [Remote host: one chat on several devices](#remote-host-one-chat-on-several-devices)
 - [Mirror: watch a chat that runs elsewhere](#mirror-watch-a-chat-that-runs-elsewhere)
@@ -105,7 +104,6 @@ policies decide which are registered and which ask first.
 | Memory | `memory_save`, `memory_search`, `memory_forget`, `codebase_search` | With `memory:`; `codebase_search` with `memory.codeIndex: true` |
 | Other hosts | `consult_expert`, `delegate_task` | See [Consultation and delegation](#consultation-and-delegation) |
 | Artifacts | `artifact_publish` | With `artifacts:`; see [Artifacts](#artifacts) |
-| Browser | `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_select`, `browser_upload`, `browser_wait`, `browser_logs`, `browser_screenshot`, `browser_report`, `browser_close` | With `browser:`; `tools.browserPolicy` decides; see [Browser tests](#browser-tests) |
 | MCP | servers from `mcp.servers.<name>` | stdio servers, `tools.mcpPolicy` |
 
 Guards around tool use: a repetition loop, identical calls (`agent.maxIdenticalCalls`),
@@ -117,7 +115,7 @@ a refusal is answered as a refusal, not as a malformed call.
 ## Policies and permissions
 
 - **Per-profile policies** (`tools:`): `fileWritesPolicy`, `terminalPolicy`,
-  `mcpPolicy`, `mcpReadOnlyPolicy`, `delegationPolicy`, `webPolicy`, `browserPolicy`,
+  `mcpPolicy`, `mcpReadOnlyPolicy`, `delegationPolicy`, `webPolicy`,
   `sensitiveFiles`, `sshPolicy`, `destructiveCommands`, `destructiveCommandPatterns`,
   `backgroundProcesses`, `shell`, `commandTimeouts`.
 - **Destructive command lines are confirmed under an allowed terminal**
@@ -252,44 +250,6 @@ before.
   same id with other bytes is `409`; writes are confined and go through a temp
   file and a rename; retention runs on the hub's clock; the public address is
   named by the operator, never derived from `Host`.
-
-## Browser tests
-
-The model drives the Chrome or Edge already on the machine to test a web
-application the way a person would, and the host writes the report.
-
-- **Driver**: CDP over `--remote-debugging-pipe`, written by hand, no new
-  dependency and no debugging port; launched through the one process seam with
-  a temporary profile removed on close. Edge is found on Windows by default; a
-  Linux machine needs Chrome or Chromium, or `browser.executable`.
-- **What the model sees**: the accessibility tree reduced by the host to
-  interactive elements, named containers and messages (6,000 characters by
-  default; an open modal shows alone; tables show 5 rows, lists 30) with stable
-  refs `eN`; after an action only what changed, the requests it caused and the
-  console errors, after the host waited for the network to settle.
-- **Policy**: `tools.browserPolicy` (default `ask`) confirms `browser_open` and
-  `browser_upload` only; `allow` is what `localharness run` needs; `deny`
-  removes the tools. It follows `/permissions`; a profile `deny` stays.
-- **Origins**: `browser.allowedOrigins` (default loopback, any port), enforced
-  at launch by the host resolver rules and per request by the Fetch domain;
-  everything else is blocked and listed in the report.
-- **Credentials**: `browser_type secret=NAME`; values from `browser.secretsFile`
-  (0600) or `E2E_*` variables, never in arguments, results, transcript or
-  report; a password field refuses literal text.
-- **Uploads**: workspace files only (symlinks checked), at most 10 and 50 MB.
-- **Report**: `browser_report` writes `report.md` and a self-contained
-  `report.html` under `artifacts/browser/<date>-<slug>/`; the outcome is
-  computed from the steps and checks, the model's verdict is shown apart.
-- **Lifecycle**: one browser and one tab per chat; Stop cancels the action and
-  leaves the browser open; closed by `browser_close`, a new chat, the end of the
-  session or `browser.idleCloseMs` (10 minutes) without a call.
-- **Gate**: `npm run smoke:browser` against two loopback pages; exit 2 (not
-  verified) when no browser is installed.
-- **Angular + PrimeNG**: `npm run smoke:primeng` drives a real PrimeNG order
-  page (select and multi-select overlays, date picker, autocomplete, table with
-  sort, filter and paginator, dialog, toast, upload) only through snapshot refs
-  and checks what the server received; the app is outside the repository
-  (`LOCALHARNESS_PRIMENG_URL`), exit 2 without it.
 
 ## Serving the web host to other devices
 

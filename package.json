@@ -53,8 +53,6 @@
     "smoke:cli": "node test/cli-smoke/run.mjs",
     "smoke:headless": "node test/headless/run.mjs",
     "smoke:durability": "node test/headless/durability.mjs",
-    "smoke:browser": "node test/browser-e2e/run.mjs",
-    "smoke:primeng": "node test/browser-e2e/primeng.mjs",
     "test:kat": "node test/kat/run.mjs",
     "kat:gpu": "node test/kat-gpu/run.mjs",
     "kat:gpu:dry": "node test/kat-gpu/dry-run.mjs",

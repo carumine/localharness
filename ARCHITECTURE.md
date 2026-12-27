@@ -85,7 +85,6 @@ the cycle.
 | batch order and recovery | `packages/core/src/turn/toolBatchCoordinator.ts` | the `next_generation/recover/stop` result | `toolBatchCoordinator.test.ts` |
 | tool policy/execution | `packages/core/src/turn/toolCallPipeline.ts` | Intent → Policy → Execute → Verify | `toolCallPipeline.test.ts` |
 | a Node tool implementation | the domain folder under `packages/tools-node/src/` | confinement, typed outcome and `verify()` | the domain's tests |
-| browser tools | `packages/tools-node/src/browser/` (`tools.ts`, `session.ts`) | origins enforced by the host, secrets by name only, uploads confined; `snapshot.ts` and `actions.ts` see only the CDP send/listen seam | `browser*.test.ts` (scripted CDP browser) + `npm run smoke:browser` on a machine with Chrome or Edge |
 | VS Code session | `apps/vscode-extension/src/chat/session.ts` | host events and recovery barrier; a chat gets its file with its first event, not when the view opens | `firstChatTurn.test.ts` + extension tests |
 | VS Code remote mode | `apps/vscode-extension/src/remote/remoteChat.ts` | one configured origin, no redirects; the web host keeps the policy | `remote*.test.ts` |
 | webview messages and controls | `apps/vscode-extension/src/webview/main.ts` | no success inferred from the UI; the starting page is a view, never a chat, and no host message may leave it over its own output | `check-webview.cjs` |
@@ -264,7 +263,6 @@ send a choice; the host keeps the policy, the hash and the final decision.
 
 | Folder | Responsibility |
 |---|---|
-| `browser/` | CDP over a pipe, browser discovery, origin guard, session lifecycle, page snapshot, actions, secrets, journal, report and the browser tool adapters |
 | `chat/` | mentions, transcript, retention and chat archive |
 | `config/` | global config, project instructions and workspace policy |
 | `editing/` | patches, review, journal and transactional recovery |
