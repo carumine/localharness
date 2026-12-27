@@ -7,7 +7,6 @@ install_dir="${LOCALHARNESS_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/lo
 bin_dir="${LOCALHARNESS_BIN_DIR:-$HOME/.local/bin}"
 modify_path=1
 with_vscode=0
-all=0
 dry_run=0
 
 while [ "$#" -gt 0 ]; do
@@ -16,7 +15,7 @@ while [ "$#" -gt 0 ]; do
     --install-dir) install_dir="${2:?--install-dir requires a directory}"; shift 2 ;;
     --bin-dir) bin_dir="${2:?--bin-dir requires a directory}"; shift 2 ;;
     --no-path) modify_path=0; shift ;;
-    --all) all=1; with_vscode=1; shift ;;
+    --all) with_vscode=1; shift ;;
     --with-vscode) with_vscode=1; shift ;;
     --dry-run) dry_run=1; shift ;;
     --help|-h)
@@ -154,9 +153,6 @@ if [ "$dry_run" -eq 1 ]; then
   if [ "$with_vscode" -eq 1 ]; then
     printf '  vscode  : %s -> localharness.localharness-vscode\n' "$(find_release_asset 'localharness-vscode-*.vsix')"
   fi
-  if [ "$all" -eq 1 ]; then
-    printf '%s\n' "  desktop : unsupported (the desktop app is packaged for Windows only)"
-  fi
   printf '%s\n' "Only SHA256SUMS was downloaded; nothing was installed."
   exit 0
 fi
@@ -215,9 +211,6 @@ if [ "$modify_path" -eq 1 ]; then
 fi
 
 printf 'LocalHarness installed in %s\n' "$install_dir"
-if [ "$all" -eq 1 ]; then
-  printf '%s\n' "The desktop app is packaged for Windows only; it was not installed here."
-fi
 if [ "$with_vscode" -eq 1 ]; then
   install_vscode_extension
 fi

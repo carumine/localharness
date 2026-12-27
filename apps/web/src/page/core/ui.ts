@@ -31,7 +31,7 @@ export function showToast(message: string, kind: "info" | "error" = "info"): { d
  * Put text on the clipboard, with a fallback for surfaces that refuse the API.
  *
  * The async clipboard is refused on plain-HTTP pages that are not loopback and
- * may be refused by a desktop shell's permission policy; a selected, hidden
+ * may be refused by the host's permission policy; a selected, hidden
  * textarea and `execCommand` still work there.
  */
 export async function copyText(text: string): Promise<boolean> {

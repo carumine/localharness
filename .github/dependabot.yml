@@ -1,6 +1,6 @@
 # Weekly dependency updates, grouped so a week's bumps arrive as one pull
 # request per ecosystem instead of a dozen. npm major versions are not
-# proposed: they change APIs (TypeScript, Electron, undici, happy-dom) and are
+# proposed: they change APIs (TypeScript, undici, happy-dom) and are
 # upgraded by hand, one at a time, with the tests. Advisories still show under
 # Security -> Dependabot alerts.
 version: 2

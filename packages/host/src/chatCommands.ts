@@ -43,7 +43,7 @@ export const COMMAND_GROUPS = [
 
 export type CommandGroup = (typeof COMMAND_GROUPS)[number];
 
-/** Where a chat command is typed: the CLI, VS Code (local or remote mode), the web host's page and the desktop app. */
+/** Where a chat command is typed: the CLI, VS Code (local or remote mode), and the web host's page. */
 export type ChatCommandSurface = "cli" | "vscode" | "remote" | "web";
 
 /**
@@ -80,7 +80,7 @@ const SURFACE_LABEL: Record<ChatCommandSurface, string> = {
   cli: "CLI",
   vscode: "VS Code",
   remote: "VS Code remote mode",
-  web: "web and desktop",
+  web: "web",
 };
 
 const MODES_RESET =
@@ -116,7 +116,7 @@ export const CHAT_COMMAND_REFERENCE: readonly ChatCommandReference[] = [
       cli: "Also the workspace, the effective permissions with the session mode, how many chats are stored and their size, and services that did not start; /verbose adds the chat file.",
       vscode: "Also the permission mode, SSH, the chat file and the workspace.",
       remote: "The host answers: its profile, its model and endpoint, and its private artifact area.",
-      web: "Also the mode: private artifact area, or the workspace the desktop app opened.",
+      web: "Also the mode: private artifact area or workspace.",
     },
   },
   {
@@ -299,7 +299,7 @@ export const CHAT_COMMAND_REFERENCE: readonly ChatCommandReference[] = [
       cli: "The whole git diff, coloured.",
       vscode: "git diff --stat, then the Source Control view opens.",
       remote: "Not available: each change made on the host has its own card with View diff and Undo.",
-      web: "Not available, also in the desktop app's workspace mode: use the CLI or VS Code.",
+      web: "Not available in workspace mode: use the CLI or VS Code.",
     },
   },
   {

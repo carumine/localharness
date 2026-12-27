@@ -29,7 +29,7 @@ The browser never attaches its launch directory. Normal chat instead uses
 creation, one-shot script execution and web search/fetch use the active
 profile's policies; MCP and LSP project services stay disabled. Files created
 by verified tools appear as authenticated, bounded download links. The browser
-carries no workspace picker; project selection belongs to the desktop app.
+carries no workspace picker.
 
 The sidebar lists earlier chats. A chat is its JSONL transcript under
 `~/.localharness/transcripts/`, so the list is the audit log rather than a separate
@@ -90,7 +90,7 @@ folder of the side that runs it.
 
 | Folder | Runs in | Holds |
 |---|---|---|
-| `src/` | — | `main.ts` (the `localharness-web` binary), `index.ts` (what the desktop app imports), `options.ts` |
+| `src/` | — | `main.ts` (the `localharness-web` binary), `index.ts` (public server and session adapter), `options.ts` |
 | `src/host/` | Node | the HTTP adapter (`server.ts`), the session (`session.ts`), approval bridge and presentation, the startup chat (`startupChat.ts`) and the app icons |
 | `src/notify/` | Node | phone notifications: Web Push encryption and VAPID (`webPush.ts`), keys and subscriptions (`pushStore.ts`), when to notify and the channels (`notifier.ts`) |
 | `src/page/` | browser | `main.ts`, which wires the page and is bundled to `dist/client.js`; the markup and styles (`assets.ts`) and the strings (`i18n.ts`); the manifest, service worker and token form served as strings (`pwa.ts`) |

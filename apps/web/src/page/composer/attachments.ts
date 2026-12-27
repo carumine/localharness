@@ -326,7 +326,7 @@ export function attachmentAllowed(): boolean {
   return !session.busy;
 }
 
-/** Browser and Electron expose external file drags through either collection. */
+/** Browsers and webviews expose external file drags through either collection. */
 function hasDraggedFiles(transfer: DataTransfer | null): boolean {
   if (!transfer) return false;
   return Array.from(transfer.types).includes("Files") ||
@@ -339,7 +339,7 @@ export function resetFileDrop(): void {
 }
 
 /**
- * The browser UI and Electron desktop shell run this same client. Listening on
+ * The browser UI and webview run this same client. Listening on
  * the window makes the full chat a target on both surfaces, while cancelling
  * every file drop prevents the browser from navigating away to a local file.
  */

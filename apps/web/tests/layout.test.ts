@@ -43,12 +43,4 @@ describe("the web app's folders", () => {
     ).toEqual([]);
   });
 
-  it("keep the page from asking for anything a browser cannot ask for", () => {
-    // The page is shared with the desktop shell, which keeps mode and workspace
-    // on its native menu. Nothing here reaches for an Electron bridge, which is
-    // what let the unused one be removed rather than wired up.
-    for (const file of sourcesUnder("page")) {
-      expect(readFileSync(join(src, file), "utf8"), file).not.toContain("localHarnessDesktop");
-    }
-  });
 });

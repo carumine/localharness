@@ -137,9 +137,8 @@ Keep these boundaries in mind:
   Deleting plain files after `storage migrate --delete-plain` does not scrub
   SSD blocks or existing backups;
 - the standalone browser UI confines file and process tools to an app-owned
-  artifact workspace; the desktop shell can explicitly reopen the same HTTP
-  surface on a selected project, so its endpoint is bound to `127.0.0.1` by
-  default; API access additionally requires an
+  artifact workspace; its endpoint is bound to `127.0.0.1` by default; API
+  access additionally requires an
   HttpOnly `SameSite=Strict` process-scoped cookie, a recognized `Host`, and a
   matching `Origin` for every mutation. Local malware running as the same OS
   user remains outside this boundary;
@@ -152,7 +151,7 @@ Keep these boundaries in mind:
   purpose and prints a warning, and then whoever reaches the port can use the
   chat and request any tool action admitted by the active policy. Even with the
   token, keep the port behind a network restriction (a VPN such as Tailscale, a
-  firewall rule); the desktop shell never uses these flags;
+  firewall rule);
 - phone notifications (`localharness-web`, off until a page enables them) are
   Web Push from the host's own process. The VAPID key pair
   (`~/.localharness/web-push/vapid.json`, or `--vapid-key-file`) and the
@@ -184,9 +183,6 @@ Keep these boundaries in mind:
   leaves: no entries, no request for the category list at the end of a chat,
   and `inject` asks only for `history.category`, never the folder or project
   name. A profile for client or confidential code keeps `share: false`;
-- the desktop app loads only that loopback origin in a sandboxed Electron
-  renderer with Node integration disabled and rejects popup/external
-  navigation;
 - a `LOCALHARNESS.md` file is project-provided instruction text and cannot
   override host verification or policy.
 
@@ -199,10 +195,9 @@ For the complete trust-boundary design, see
 
 ## Threat model
 
-Rev. 3 — the loopback Web host and its Electron desktop shell are first-class
-surfaces. They add browser-origin and renderer boundaries, but no
-operating-system isolation: every tool process still runs `host-filtered` with
-the permissions of the LocalHarness process.
+Rev. 3 — the loopback Web host is a first-class surface. It adds browser-origin
+boundaries, but no operating-system isolation: every tool process still runs
+`host-filtered` with the permissions of the LocalHarness process.
 Scope: what LocalHarness trusts, what it does not, and which controls enforce
 each boundary. This section states limits; it is not a certification.
 
@@ -308,7 +303,7 @@ sets to `allow`. A `deny` in `mcpPolicy` refuses such tools whatever the claim
 or the mode says. A server that lies about the hint gets, under Allow, what
 every command line already gets there.
 
-### 5. Local browser and desktop renderer
+### 5. Local web host and browser
 
 The Web host listens only on loopback by default; leaving it requires both an
 explicit bind and an exact allowed host. DNS-rebinding and cross-site requests
@@ -342,14 +337,11 @@ clients; a file is served only for a path that change recorded, Undo never
 overwrites a newer edit or writes through a symbolic link, and a binary
 (non-UTF-8) file is listed without diff or Undo. File and process tools in normal chat are confined to an app-owned
 artifact directory, but approved commands still run with the LocalHarness
-process's OS permissions. The Electron renderer has `sandbox` and
-`contextIsolation` enabled and Node integration off. Project switching remains
-in the native menu; the main process validates any isolated bridge request.
-Residual: another process running as the
-same OS user can act with that user's authority; loopback authentication is not
-a kernel boundary. The Windows CLI executable and Desktop installer are not
-Authenticode-signed, so Windows may show a reputation warning; release
-checksums provide integrity verification but not publisher identity.
+process's OS permissions. Residual: another process running as the same OS user can act with that user's
+authority; loopback authentication is not a kernel boundary. The Windows CLI
+executable is not Authenticode-signed, so Windows may show a reputation
+warning; release checksums provide integrity verification but not publisher
+identity.
 
 ### Artifacts server and previews
 
@@ -532,20 +524,16 @@ lets the model act on a web application. What the host enforces:
 
 ### 6. Supply chain
 
-The agent runtime dependencies remain deliberately small; the desktop
-distribution additionally embeds Electron/Chromium. `npm run check-audit` runs
-`npm audit` over the whole dependency graph: an advisory in anything that
-ships — the production graph, plus Electron, which is declared as a
-development dependency and embedded all the same — fails the run; one in the
-build, test or packaging toolchain is listed in the same run and does not
-(advisories under electron-builder have sat without a compatible fix, and a
-gate red for reasons nobody can act on is a gate nobody reads). The CI
+The agent runtime dependencies remain deliberately small. `npm run check-audit`
+runs `npm audit` over the whole dependency graph: an advisory in a production
+dependency fails the run; one in the build, test or packaging toolchain is
+listed in the same run and does not fail it. The CI
 (`.github/workflows/ci.yml`) runs this gate together with lint, build, the
 full test suite, the contract and parity tests and the documentation checks on
 Linux with Node 22 and 24, for every push to `main` and every pull request;
 packaging gates are run locally before anything is packaged; the VSIX is limited by an exact allow-list; every package in
 `package-lock.json` is pinned to its npm registry tarball by `integrity`;
-vendored grammars are sha256-checked at build time; Electron ships its upstream license files.
+vendored grammars are sha256-checked at build time.
 Residual: build-time dependencies still execute scripts during `npm ci`.
 
 ### 7. Verification itself

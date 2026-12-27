@@ -2,26 +2,14 @@
 /**
  * Install every LocalHarness surface an end user needs, in one command.
  *
- * Downloading this repository used to mean three separate procedures: build and
- * copy the standalone CLI, package the VSIX and install it by hand, package the
- * desktop app and click through its wizard. Each had its own directory and its
- * own way of failing halfway. This script runs them in one pass and verifies
- * each postcondition before it reports anything:
+ * This script builds and copies the standalone CLI, packages the VSIX and
+ * installs it by hand, then verifies each postcondition before it reports
+ * anything:
  *
  *   - the CLI is installed through the same helpers `install:cli` uses, then
  *     executed with `--help` to prove the installed binary really runs;
  *   - the extension is installed with `code --install-extension --force` and
- *     then looked for in `code --list-extensions --show-versions`;
- *   - the desktop app is installed silently into a directory of its own.
- *
- * That last point is a correction, not a preference. The NSIS default is
- * `%LOCALAPPDATA%\Programs\LocalHarness`, which is also the CLI's directory, and
- * Windows file names are case-insensitive: the desktop `LocalHarness.exe` and the
- * CLI `localharness.exe` are the same file, so installing both products with their
- * defaults silently replaced one with the other. The desktop app therefore goes
- * to `...\Programs\LocalHarness Desktop` and is installed *first*, because its
- * upgrade path uninstalls the previous copy and would otherwise take the CLI
- * directory with it.
+ *     then looked for in `code --list-extensions --show-versions`.
  *
  * A surface that cannot be installed is reported as not installed and the exit
  * code is non-zero. Nothing here claims a success it did not verify.
@@ -34,9 +22,7 @@ import {
   dirname,
   join,
   posix as posixPath,
-  relative,
   resolve,
-  sep,
   win32 as win32Path,
 } from "node:path";
 import process from "node:process";
@@ -53,24 +39,21 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPOSITORY_ROOT = resolve(HERE, "..");
 
 /** Every surface, and the order they are installed in. */
-export const SURFACES = ["cli", "vscode", "desktop"];
-export const INSTALL_ORDER = ["desktop", "cli", "vscode"];
+export const SURFACES = ["cli", "vscode"];
+export const INSTALL_ORDER = ["cli", "vscode"];
 
-export const INSTALL_ALL_USAGE = `Install the LocalHarness CLI, the VS Code extension and the desktop app in one pass.
+export const INSTALL_ALL_USAGE = `Install the LocalHarness CLI and the VS Code extension in one pass.
 Usage: npm run install:all -- [options]
 
-  --only <list>        Surfaces to install: cli, vscode, desktop (default: all)
+  --only <list>        Surfaces to install: cli, vscode (default: all)
   --skip-build         Reuse the artifacts already built; run no npm build
   --install-dir <dir>  CLI directory (default: the per-user LocalHarness directory)
-  --desktop-dir <dir>  Desktop app directory (Windows only)
   --bin-dir <dir>      Linux command directory (default: ~/.local/bin)
   --no-path            Do not modify PATH or a shell startup file
   --dry-run            Print every command and change nothing
   --help, -h           Show this help
 
-The desktop app is built for Windows; on Linux it is reported as unsupported
-without failing an otherwise complete CLI + VS Code installation. Exit code: 0
-only when every supported requested surface is installed and verified.`;
+Exit code: 0 only when every requested surface is installed and verified.`;
 
 function readManifest(relativePath) {
   return JSON.parse(readFileSync(join(REPOSITORY_ROOT, relativePath), "utf8"));
@@ -116,24 +99,25 @@ export function assertStandaloneNodeLicense({ installable, build, nodeVersion, l
 export function productContext() {
   const root = readManifest("package.json");
   const extension = readManifest(join("apps", "vscode-extension", "package.json"));
-  const desktop = readManifest(join("apps", "desktop", "package.json"));
-  const productName = desktop.build?.productName ?? desktop.productName;
-  const artifactTemplate = desktop.build?.artifactName ?? "LocalHarness-Setup-${version}-${arch}.${ext}";
   return {
     version: root.version,
     extensionId: `${extension.publisher}.${extension.name}`,
     extensionVersion: extension.version,
     vsixName: `${extension.name}-${extension.version}.vsix`,
     vsixPattern: /^localharness-vscode-.+\.vsix$/u,
-    desktopProductName: productName,
-    desktopExecutableName: `${productName}.exe`,
-    desktopUninstallerName: `Uninstall ${productName}.exe`,
-    setupName: artifactTemplate
-      .replace("${version}", desktop.version)
-      .replace("${arch}", "x64")
-      .replace("${ext}", "exe"),
-    setupPattern: /^LocalHarness-Setup-.+-x64\.exe$/u,
   };
+}
+
+/** Refuse a directory swap that could delete an older application. */
+export function assertCliDirectorySafe(cliDirectory) {
+  const hasLegacyUninstaller = existsSync(join(cliDirectory, "Uninstall LocalHarness.exe"));
+  const hasCliManifest = existsSync(join(cliDirectory, "localharness-standalone.manifest.json"));
+  if (hasLegacyUninstaller && !hasCliManifest) {
+    throw new Error(
+      `${cliDirectory} holds an existing LocalHarness application without the CLI manifest.\n`
+      + "Choose another --install-dir; the existing application will not be removed.",
+    );
+  }
 }
 
 function takeValue(args, index, name) {
@@ -155,7 +139,9 @@ export function parseSurfaceList(value) {
   }
   for (const surface of requested) {
     if (!SURFACES.includes(surface)) {
-      throw new Error(`unknown surface "${surface}"; expected one of: ${SURFACES.join(", ")}`);
+      throw new Error(
+        `unknown surface "${surface}"; retired surfaces are no longer available; expected one of: ${SURFACES.join(", ")}`,
+      );
     }
   }
   return [...new Set(requested)];
@@ -179,68 +165,23 @@ export function parseInstallAllArgs(args) {
       options.dryRun = true;
       continue;
     }
-    if (argument === "--only" || argument === "--install-dir" || argument === "--desktop-dir"
-      || argument === "--bin-dir") {
+    if (argument === "--only" || argument === "--install-dir" || argument === "--bin-dir") {
       const value = takeValue(args, index, argument);
       if (argument === "--only") options.only = parseSurfaceList(value);
       else if (argument === "--install-dir") options.installDirectory = value;
-      else if (argument === "--desktop-dir") options.desktopDirectory = value;
       else options.binDirectory = value;
       index += 1;
       continue;
     }
-    throw new Error(`unknown option ${argument}`);
+    throw new Error(`unknown option ${argument}; retired options are no longer available`);
   }
   return options;
 }
 
-/** What this platform can install, in the order it must run. */
-export function resolveSurfaces({ platform, only }) {
+/** The requested surfaces, in the order they must run. */
+export function resolveSurfaces({ only }) {
   const requested = only ?? SURFACES;
-  const installable = [];
-  const unsupported = [];
-  for (const surface of INSTALL_ORDER) {
-    if (!requested.includes(surface)) continue;
-    if (surface === "desktop" && platform !== "win32") {
-      unsupported.push(surface);
-      continue;
-    }
-    installable.push(surface);
-  }
-  return { installable, unsupported };
-}
-
-function samePath(left, right, platform) {
-  return platform === "win32"
-    ? left.toLocaleLowerCase() === right.toLocaleLowerCase()
-    : left === right;
-}
-
-/** Whether `child` is `parent` or lives inside it (platform path semantics). */
-function containsDirectory(parent, child) {
-  const difference = relative(parent, child);
-  return difference === "" || (difference !== ".." && !difference.startsWith(`..${sep}`));
-}
-
-/**
- * The two products must not share a directory: `LocalHarness.exe` and
- * `localharness.exe` are the same file name on Windows, and each installer
- * replaces its whole directory.
- */
-export function assertSeparateDirectories({ cliDirectory, desktopDirectory, platform }) {
-  const cli = resolve(cliDirectory);
-  const desktop = resolve(desktopDirectory);
-  if (samePath(cli, desktop, platform)) {
-    throw new Error(
-      `the desktop app and the CLI cannot share one directory: ${cli}\n`
-      + "Pass --desktop-dir (or --install-dir) so each product has its own.",
-    );
-  }
-  if (containsDirectory(cli, desktop, platform) || containsDirectory(desktop, cli, platform)) {
-    throw new Error(
-      `the desktop directory ${desktop} and the CLI directory ${cli} must not contain one another`,
-    );
-  }
+  return INSTALL_ORDER.filter((surface) => requested.includes(surface));
 }
 
 /** The most recently built artifact matching a pattern, or undefined. */
@@ -298,16 +239,8 @@ export function codeCliCandidates({ platform, env, pathValue }) {
   return candidates;
 }
 
-/** The desktop app's own directory, a sibling of the CLI's. */
-export function defaultDesktopDirectory({ env, homeDirectory = homedir() }) {
-  const localAppData = env.LOCALAPPDATA ?? join(homeDirectory, "AppData", "Local");
-  return join(localAppData, "Programs", "LocalHarness Desktop");
-}
-
 export function exitCodeFor(results) {
-  const unfinished = results.filter(
-    (result) => result.status !== "installed" && result.status !== "unsupported",
-  );
+  const unfinished = results.filter((result) => result.status !== "installed");
   return unfinished.length === 0 ? 0 : 1;
 }
 
@@ -324,18 +257,13 @@ export function formatSummary(results) {
   return lines.join("\n");
 }
 
-/**
- * The closing hint, naming only what was actually installed on this platform:
- * a `--only cli` run has no reason to hear about VS Code, and a Linux user
- * has no Start menu to find a desktop app in.
- */
-export function nextStepMessage({ results, platform }) {
+/** The closing hint names only what was actually installed. */
+export function nextStepMessage({ results }) {
   const installed = (surface) =>
     results.some((result) => result.surface === surface && result.status === "installed");
   const steps = [];
   if (installed("cli")) steps.push("open a new terminal and run `localharness` inside your project");
   if (installed("vscode")) steps.push("restart VS Code to load the extension");
-  if (platform === "win32" && installed("desktop")) steps.push("find the desktop app in the Start menu");
   if (steps.length === 0) return "";
   return `\nNext: ${steps.join("; ")}.\n`;
 }
@@ -446,42 +374,11 @@ function capture(command, args, env) {
   }
 }
 
-function runPowerShell(script, env) {
-  return execFileSync(
-    "powershell.exe",
-    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-    {
-      cwd: REPOSITORY_ROOT,
-      stdio: "inherit",
-      windowsHide: true,
-      env: { ...process.env, ...env },
-    },
-  );
-}
-
-/** Paths of the running processes carrying this name (empty when none). */
-function runningProcessPaths(productName) {
-  const result = capture(
-    "powershell.exe",
-    [
-      "-NoLogo",
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      "Get-Process -Name $env:LOCALHARNESS_PROCESS_NAME -ErrorAction SilentlyContinue"
-      + " | ForEach-Object { $_.Path } | Where-Object { $_ }",
-    ],
-    { LOCALHARNESS_PROCESS_NAME: productName },
-  );
-  return result.stdout.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean);
-}
-
 // --- surfaces ---------------------------------------------------------------
 
 function buildPhase({ surfaces, build }) {
   if (!build) return;
   runNpm("run", "build");
-  if (surfaces.includes("desktop")) runNpm("run", "package", "-w", "localharness-desktop");
   if (surfaces.includes("cli")) runNpm("run", "build:standalone");
   if (surfaces.includes("vscode")) runNpm("run", "package", "-w", "localharness-vscode");
 }
@@ -503,55 +400,7 @@ function resolveArtifacts(context) {
       expectedName: context.vsixName,
       pattern: context.vsixPattern,
     }),
-    desktop: locateArtifact({
-      directory: join(REPOSITORY_ROOT, "release", "desktop"),
-      expectedName: context.setupName,
-      pattern: context.setupPattern,
-    }),
   };
-}
-
-function installDesktop({ context, artifact, desktopDirectory, cliDirectory, dryRun }) {
-  const uninstaller = join(cliDirectory, context.desktopUninstallerName);
-  const legacy = existsSync(uninstaller)
-    ? `the previous desktop app inside ${cliDirectory} is uninstalled by the upgrade, `
-    : "";
-  if (dryRun) {
-    return `would run "${artifact}" /S /D=${desktopDirectory} (${legacy}then verify ${join(desktopDirectory, context.desktopExecutableName)})`;
-  }
-
-  // A running app locks the files its own uninstaller has to remove.
-  const directories = [cliDirectory, desktopDirectory]
-    .filter((directory) => existsSync(join(directory, context.desktopUninstallerName)));
-  const blocking = runningProcessPaths(context.desktopProductName)
-    .filter((path) => directories.some((directory) => containsDirectory(directory, dirname(path))));
-  if (blocking.length > 0) {
-    throw new Error(
-      `close the running LocalHarness desktop app before installing: ${blocking.join(", ")}`,
-    );
-  }
-
-  // NSIS reads /D= from the raw command line tail: it must stay last and
-  // unquoted, so the whole argument string is handed over verbatim.
-  runPowerShell(
-    "$ErrorActionPreference = 'Stop';"
-    + " $process = Start-Process -FilePath $env:LOCALHARNESS_INSTALLER"
-    + " -ArgumentList $env:LOCALHARNESS_INSTALLER_ARGS -Wait -PassThru;"
-    + " exit $process.ExitCode",
-    {
-      LOCALHARNESS_INSTALLER: artifact,
-      LOCALHARNESS_INSTALLER_ARGS: `/S /D=${desktopDirectory}`,
-    },
-  );
-
-  const executable = join(desktopDirectory, context.desktopExecutableName);
-  if (!existsSync(executable)) {
-    throw new Error(
-      `the desktop installer finished but ${executable} does not exist; `
-      + "the installation is not verified",
-    );
-  }
-  return executable;
 }
 
 function installCli({ layout, options, cliDirectory, dryRun }) {
@@ -637,23 +486,14 @@ function main() {
   if (platform !== "win32" && platform !== "linux") {
     throw new Error(`install:all supports Windows and Linux, not ${platform}`);
   }
-  if (platform !== "win32" && options.desktopDirectory !== undefined) {
-    throw new Error("--desktop-dir is available only on Windows");
-  }
-
   const context = productContext();
   const layout = defaultInstallLayout({ platform });
   const cliDirectory = resolve(options.installDirectory ?? layout.installDirectory);
-  const desktopDirectory = resolve(
-    options.desktopDirectory ?? defaultDesktopDirectory({ env: process.env }),
-  );
-  const { installable, unsupported } = resolveSurfaces({ platform, only: options.only });
-  if (installable.length === 0 && unsupported.length === 0) {
+  const installable = resolveSurfaces({ only: options.only });
+  if (installable.length === 0) {
     throw new Error(`nothing to install; --only accepts: ${SURFACES.join(", ")}`);
   }
-  if (installable.includes("desktop")) {
-    assertSeparateDirectories({ cliDirectory, desktopDirectory, platform });
-  }
+  if (installable.includes("cli")) assertCliDirectorySafe(cliDirectory);
   // Before any compiling: the standalone build would refuse this Node only
   // after every workspace had been built.
   assertStandaloneNodeLicense({
@@ -665,23 +505,10 @@ function main() {
 
   let artifacts = resolveArtifacts(context);
 
-  // Refuse before touching anything: a desktop app sitting in the CLI directory
-  // would be deleted by the CLI's atomic directory swap.
-  if (installable.includes("cli") && !installable.includes("desktop")
-    && existsSync(join(cliDirectory, context.desktopUninstallerName))) {
-    throw new Error(
-      `${cliDirectory} currently holds the LocalHarness desktop app.\n`
-      + "Install both together (npm run install:all) or choose another CLI directory"
-      + " with --install-dir, so the desktop app is not deleted.",
-    );
-  }
-
   if (options.dryRun) {
     const lines = [`install:all dry run (${platform})`, `  surfaces : ${installable.join(", ") || "(none)"}`];
-    if (unsupported.length > 0) lines.push(`  unsupported : ${unsupported.join(", ")} (Windows only)`);
     if (options.build) {
       lines.push("  build    : npm run build"
-        + (installable.includes("desktop") ? ", npm run package -w localharness-desktop" : "")
         + (installable.includes("cli") ? ", npm run build:standalone" : "")
         + (installable.includes("vscode") ? ", npm run package -w localharness-vscode" : ""));
     } else {
@@ -695,7 +522,6 @@ function main() {
       lines.push(`  ${surface.padEnd(8, " ")}: ${artifact ?? "(no artifact found)"} [${state}]`);
     }
     lines.push(`  cli directory      : ${cliDirectory}`);
-    if (platform === "win32") lines.push(`  desktop directory  : ${desktopDirectory}`);
     process.stdout.write(`${lines.join("\n")}\n`);
     return;
   }
@@ -716,35 +542,12 @@ function main() {
       ["run", "package", "-w", "localharness-vscode"],
     );
   }
-  if (installable.includes("desktop")) {
-    artifacts.desktop = requireArtifact(
-      artifacts.desktop,
-      "desktop",
-      ["run", "package", "-w", "localharness-desktop"],
-    );
-  }
-
   const results = [];
-  for (const surface of unsupported) {
-    results.push({
-      surface,
-      status: "unsupported",
-      detail: "the desktop app is packaged for Windows only",
-    });
-  }
   for (const surface of installable) {
     process.stdout.write(`\n=== ${surface} ===\n`);
     try {
       let detail;
-      if (surface === "desktop") {
-        detail = installDesktop({
-          context,
-          artifact: artifacts.desktop,
-          desktopDirectory,
-          cliDirectory,
-          dryRun: false,
-        });
-      } else if (surface === "cli") {
+      if (surface === "cli") {
         detail = installCli({ layout, options, cliDirectory, dryRun: false });
       } else {
         detail = installVsCode({ context, artifact: artifacts.vscode, dryRun: false });
@@ -762,7 +565,7 @@ function main() {
   process.stdout.write(`${formatSummary(results)}\n`);
   const exitCode = exitCodeFor(results);
   if (exitCode === 0) {
-    process.stdout.write(nextStepMessage({ results, platform }));
+    process.stdout.write(nextStepMessage({ results }));
   } else {
     process.stdout.write(
       "\nAt least one requested surface is not installed. The lines above say which"

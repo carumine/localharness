@@ -1,7 +1,7 @@
 /**
  * Markdown for model output, shared by every surface that draws an answer.
  *
- * The web and desktop page and the VS Code webview render the same answers,
+ * The web page and the VS Code webview render the same answers,
  * and until this package each had its own reading of them: the page a full
  * dialect with tables, lists and coloured code, the webview fenced code and
  * bold only. One parser, one highlighter and one renderer now serve both, so an

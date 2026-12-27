@@ -267,7 +267,7 @@ describe("web HTTP server: presence and phone notifications", () => {
     expect((await post(port, cookie, "/api/push/test", {}, { origin: "http://evil.example" })).status).toBe(403);
   });
 
-  it("answers 404 on the push routes of a host without notifications (the desktop shell)", async () => {
+  it("answers 404 on the push routes of a host without notifications", async () => {
     expect((await call(barePort, "/api/push", { headers: { cookie: bareCookie } })).status).toBe(404);
     expect((await call(barePort, "/api/push/key", { headers: { cookie: bareCookie } })).status).toBe(404);
     expect((await post(barePort, bareCookie, "/api/push/test", {})).status).toBe(404);

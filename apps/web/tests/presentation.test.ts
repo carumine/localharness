@@ -17,13 +17,11 @@ describe("web image boundary", () => {
   });
 });
 
-describe("desktop-capable web chrome", () => {
+describe("web chrome", () => {
   it("provides collapsible navigation and private artifact controls", () => {
     expect(WEB_HTML).toContain('id="sidebarToggle"');
     expect(WEB_HTML).toContain('id="sidebarClose"');
     expect(WEB_HTML).toContain('id="sidebarReopen"');
-    expect(WEB_HTML).not.toContain('id="chooseWorkspace"');
-    expect(WEB_HTML).not.toContain('id="normalChat"');
     expect(WEB_HTML).toContain("Private AI workspace");
     expect(WEB_HTML).toContain('data-ai-interaction="true"');
     expect(WEB_HTML).toContain("Assistant messages marked AI are AI-generated");

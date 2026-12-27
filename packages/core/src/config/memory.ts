@@ -8,7 +8,7 @@
  *
  * The store is a SQLite file on the machine LocalHarness runs on — by
  * default beside the global config — so it is shared by the CLI, the web
- * chat, the desktop app and the editor of that machine, and by no other: each
+ * chat and the editor of that machine, and by no other: each
  * device keeps its own memory. Semantic search needs
  * an embedding model the host will not choose: without `embeddings`, search
  * is full-text.

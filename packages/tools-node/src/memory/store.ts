@@ -1,7 +1,7 @@
 /**
  * The memory store: one SQLite file on the machine LocalHarness runs on.
  *
- * Every host of that machine — CLI, web chat, desktop app, editor — opens the
+ * Every host of that machine — CLI, web chat and editor — opens the
  * same file, so a fact saved in one session is there for the next wherever it
  * runs. WAL and a busy timeout let them do it at the same time.
  *
@@ -12,8 +12,8 @@
  * made them. Vectors are compared in JavaScript rather than through the
  * sqlite-vec extension: for the thousands of records a memory holds an
  * exhaustive scan is what sqlite-vec would do too, and a native extension
- * cannot be loaded from inside the standalone executable, the VS Code
- * extension and the desktop app alike.
+ * cannot be loaded from inside the standalone executable or the VS Code
+ * extension alike.
  *
  * `node:sqlite` arrived unflagged in Node 22.13; on a runtime without it the
  * store cannot open, and the caller runs the session without memory.

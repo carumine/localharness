@@ -3,8 +3,8 @@
 **A coding agent for local models, built so that a run cannot record a success the host did not verify.**
 
 LocalHarness runs an agent loop against a local `llama-server` (llama.cpp or ik_llama) or any
-OpenAI-compatible endpoint, from a CLI, a VS Code extension, a local web UI and a Windows desktop
-app. The model only proposes. The host decides by policy whether a tool call runs, executes it,
+OpenAI-compatible endpoint, from a CLI, a VS Code extension or a local web UI. The model only
+proposes. The host decides by policy whether a tool call runs, executes it,
 checks the resulting state of the workspace, and writes every step to an append-only record that
 a validator can reject.
 
@@ -76,8 +76,8 @@ npm run install:all -- --only cli          # or: --only cli,vscode
 This builds a standalone `localharness` executable, installs it for the current user
 (`~/.local/share/localharness` with a link in `~/.local/bin` on Linux,
 `%LOCALAPPDATA%\Programs\LocalHarness` on Windows), adds it to `PATH` and checks that it runs.
-Open a new terminal afterwards. Without `--only`, every supported surface is installed: on Windows
-that includes the Desktop app, and both platforms need the VS Code CLI (`code`) on `PATH`.
+Open a new terminal afterwards. Without `--only`, the CLI and VS Code extension are installed on
+both platforms; both need the VS Code CLI (`code`) on `PATH` for the extension step.
 `npm run install:all -- --help` lists the options.
 
 On another Node version, skip the install and run the CLI from the checkout:
@@ -154,7 +154,6 @@ the full list is under [Using LocalHarness](#using-localharness)).
 | CLI (`install:all`) | yes | yes | no installer, untested |
 | VS Code extension | yes | yes | untested |
 | Web UI (`localharness-web`) | from a checkout | from a checkout | untested |
-| Desktop app | no | yes | no |
 | Browser tests | Chrome or Chromium, to install | Edge, already there | untested |
 
 The memory (`memory:`) needs a runtime with `node:sqlite` (Node 22.13 or later). An encrypted store
@@ -338,7 +337,7 @@ navigation, sidebars and footers out unless asked for the full page, and hands
 a long document over in parts the model continues by offset.
 
 The `transcription:` section is optional too, and it is what puts a microphone
-in the browser and desktop composer. It names a [whisper.cpp
+in the browser composer. It names a [whisper.cpp
 server](https://github.com/ggml-org/whisper.cpp) — `whisper-server -m
 ggml-small.bin --port 8100` — and the surface records, converts to 16 kHz mono
 WAV in the page, uploads through the host, and puts the transcript **in the
@@ -352,7 +351,7 @@ wrong transcription instead.
 The `speech:` section is the same idea in the other direction: it names a local
 text-to-speech server — [Piper](https://github.com/OHF-Voice/piper1-gpl)'s
 `python3 -m piper.http_server -m en_US-lessac-medium --port 8101` — and lets the
-browser and desktop chat read answers aloud. With `autoplay: voice` (the
+browser chat read answers aloud. With `autoplay: voice` (the
 default) an answer is spoken when the message that asked for it was dictated;
 `always` speaks every answer and `never` leaves only the 🔊 control each answer
 carries. The host turns the Markdown into speakable prose first (code blocks and
@@ -360,8 +359,8 @@ tables are announced, not read) and stops at `maxChars` (default 1500) on a
 sentence boundary.
 
 Without a `speech:` section the chat can still read answers aloud with a voice
-**installed on the device** — Siri's voices on an iPhone, the Windows voices in
-the desktop app — through the browser's speech synthesis. Only on-device voices
+**installed on the device** — Siri's voices on an iPhone or the Windows voices
+available to the browser — through the browser's speech synthesis. Only on-device voices
 are used, so the text goes nowhere; the page's settings choose the voice, its
 speed and when answers are read (the profile's rule, only after dictation,
 always, never), or turn the voice off entirely.
@@ -534,8 +533,7 @@ profile serves as a worker or a consultant; the chat model of the hosts still
 goes through the OpenAI-compatible provider.
 
 The memory stays on the machine LocalHarness runs on: each device keeps its
-own store, shared by the CLI, the web chat, the desktop app and the editor of
-that machine. How to turn it on, seed it and write project instructions is in
+own store, shared by the CLI, the web chat and the editor of that machine. How to turn it on, seed it and write project instructions is in
 [Memory and project instructions](#memory-and-project-instructions).
 
 With `memory.codeIndex: true` the memory keeps a **code index** of the
@@ -613,8 +611,8 @@ $key = Read-Host "OPENAI_API_KEY"
 Remove-Variable key
 ```
 
-Then fully restart the terminal, VS Code and LocalHarness Desktop: GUI applications
-read user environment variables when their process starts. For only the current
+Then fully restart the terminal and VS Code: GUI applications read user
+environment variables when their process starts. For only the current
 PowerShell session use `$env:OPENAI_API_KEY = Read-Host "OPENAI_API_KEY"`.
 
 On Linux, for the current shell:
@@ -625,7 +623,7 @@ export OPENAI_API_KEY
 ```
 
 Put an equivalent `export` in the shell profile or, preferably, inject it with
-your desktop session or secret manager when it must persist.
+your login session or secret manager when it must persist.
 
 Common optional overrides are:
 
@@ -1003,25 +1001,7 @@ closed **Reasoning** block (Italian: *Ragionamento*) in a reopened chat and in
 the copy of a chat from another machine, its start and end kept when it is
 long; a reasoning that streamed live is not drawn twice.
 
-Windows desktop app:
-
-```powershell
-npm run package:desktop
-```
-
-The installer is produced as
-`release/desktop/LocalHarness-Setup-0.1.0-x64.exe`. It installs LocalHarness into the
-Start menu and, if requested, onto the desktop. It opens directly as a normal,
-private artifact workspace without asking for a folder. It can search the web,
-execute scripts and create downloadable files there. Use **File → Open
-Workspace…** when you want LocalHarness to inspect or change a real project;
-**File → Normal Chat** returns to the private artifact area. The sidebar has no
-workspace card, carries the same chat history as the web UI and can be
-collapsed and reopened from the top bar. In workspace mode the history is that
-workspace's own chats. The last valid folder is remembered only as the next
-folder picker's default.
-
-The Windows CLI executable and Desktop installer are **not
+The Windows CLI executable is **not
 Authenticode-signed**, so Windows SmartScreen may show a "Windows protected
 your PC" warning on first run: choose *More info* → *Run anyway* only after
 verifying the file against `SHA256SUMS` on the Releases page. Signing requires
@@ -1264,7 +1244,7 @@ start behind Tailscale is in [Remote host](#remote-host).
 one: its forms, what it changes in the session and the permissions, where it
 works and examples. The answer is shown to you only.
 
-| Command | Effect | CLI | VS Code | VS Code remote | Web and desktop |
+| Command | Effect | CLI | VS Code | VS Code remote | Web |
 |---|---|---|---|---|---|
 | `/help` · `/help <command>` | This list · the full help of one command | yes | yes | yes | yes |
 | `/status` | Profile, model, endpoint, context, recording, encryption, memory; the CLI adds permissions and services | yes | yes | yes | yes |
@@ -1328,7 +1308,7 @@ Two settings in the profile's `storage:` section, independent of each other:
 - **Unlocking, by surface:**
   - **CLI:** reads the passphrase from the variable named in `storage.keyEnv`, otherwise asks without echo. Unlocking takes about 0.4 s by design.
   - **VS Code:** asks for the passphrase in a password box, then keeps the unlocked key in the editor's secret storage (the OS keychain). It asks again only after the key was rotated or imported elsewhere. On a device without a key it offers **Create key**, the same as `storage init`, and shows the recovery key once with a copy button.
-  - **Web and desktop:** the page cannot ask, so they unlock only through `storage.keyEnv`.
+  - **Web:** the page cannot ask, so they unlock only through `storage.keyEnv`.
   - `keyEnv` must name a variable with `KEY`, `SECRET`, `TOKEN`, `PASSWORD` or `PASSPHRASE` in it: variables with such names are left out of the environment of the commands the model runs. That is hygiene, not isolation: a command running as the same user can still read the host process's own environment (`/proc/<pid>/environ` on Linux).
 - **No plain fallback:** while the key is locked, nothing is written. A profile with encryption required never falls back to plain text.
 - **Existing history:** `storage migrate --dry-run` lists what would change, `storage migrate` encrypts and verifies, and `storage migrate --delete-plain` removes the verified plain originals. Deleting does not scrub SSD blocks or older backups.
@@ -1797,9 +1777,9 @@ No binary release has been published yet: until the first `v0.1.0` exists,
 the installers below stop with "No LocalHarness release has been published
 yet" and print the source commands of the [quick start](#quick-start).
 
-When a release exists, the recommended Windows command installs all three
-surfaces in one pass: the standalone CLI, the VS Code extension and the Desktop
-app. It needs neither Node.js nor a cloned repository, installs only for the
+When a release exists, the recommended Windows command installs the standalone
+CLI and the VS Code extension in one pass. It needs neither Node.js nor a cloned
+repository, installs only for the
 current user, downloads the ready-made release files and verifies every SHA-256
 before running or copying them.
 
@@ -1811,13 +1791,11 @@ Invoke-WebRequest https://github.com/carumine/localharness/releases/latest/downl
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -All
 ```
 
-Close LocalHarness Desktop first if upgrading. When the command finishes, open a
-new terminal and restart VS Code. The applications are then available as
-`localharness`, the LocalHarness icon in VS Code's Activity Bar, and **LocalHarness** in
-the Windows Start menu. Re-running the same command upgrades all three.
+When the command finishes, open a new terminal and restart VS Code. The CLI is
+available as `localharness`, and the extension appears in VS Code's Activity
+Bar. Re-running the same command upgrades both.
 
-On Linux x64 the all-in-one command installs the CLI and VS Code extension; the
-Desktop package is currently Windows-only:
+On Linux x64 the all-in-one command installs the CLI and VS Code extension:
 
 ```bash
 curl -fL https://github.com/carumine/localharness/releases/latest/download/install-localharness.sh -o /tmp/install-localharness.sh
@@ -1829,20 +1807,19 @@ The same scripts are in this repository as `scripts/install-release.ps1` and
 API whether the requested release exists, and stop with the source-install
 commands of the quick start when it does not.
 
-Use `-WithVsCode` or `-WithDesktop` instead of `-All` on Windows when only one
-additional surface is wanted. Running the Windows script without those flags,
-or the Linux script without `--all`, installs only the CLI. `-DryRun` /
-`--dry-run` resolves the release assets and prints the plan without installing.
+Use `-WithVsCode` instead of `-All` on Windows when only the extension is wanted
+in addition to the CLI. Running the Windows script without those flags, or the
+Linux script without `--all`, installs only the CLI. `-DryRun` / `--dry-run`
+resolves the release assets and prints the plan without installing.
 
 You can read the installer before running it, or download
 `localharness-windows-x64.zip` / `localharness-linux-x64.tar.gz` by hand and compare
 it against `SHA256SUMS` on the same release page. No administrative
 privileges are required. The installer:
 
-- on Windows copies LocalHarness into `%LOCALAPPDATA%\Programs\LocalHarness` and
-  updates the user `PATH`, installs Desktop separately under
-  `%LOCALAPPDATA%\Programs\LocalHarness Desktop`, and installs the verified VSIX
-  through the VS Code CLI;
+- on Windows copies LocalHarness into `%LOCALAPPDATA%\Programs\LocalHarness`,
+  updates the user `PATH`, and installs the verified VSIX through the VS Code
+  CLI;
 - on Linux copies LocalHarness into `~/.local/share/localharness`, creates
   `~/.local/bin/localharness` and configures `PATH` for Bash, Zsh or the current
   POSIX shell.
@@ -1860,7 +1837,7 @@ needs exits with code 2 and reports "not verified", which is not a success.
 | Gate | What it proves |
 |---|---|
 | `npm test` | the full suite (unit, integration and host contracts) |
-| `test:contract` | the same scenarios on CLI, Web and VS Code; desktop embeds Web |
+| `test:contract` | the same scenarios on CLI, Web and VS Code |
 | `test:parity` | the RunEventV1 files the hosts actually emitted, compared |
 | `test:kat` | 16 declared cases, three repetitions each: 13 executable here, 3 declared non-executable, identical canonical form |
 | `smoke:durability` | SIGINT, SIGTERM and a hard kill against real child processes |

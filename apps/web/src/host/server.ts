@@ -71,7 +71,7 @@ export interface WebServerBinding {
   allowedHosts: readonly string[];
   /** The shared token of `--auth-token-file`; absent, the surface authenticates no one. */
   authToken?: string;
-  /** Phone notifications; absent (the desktop shell), the `/api/push` routes answer 404. */
+  /** Phone notifications; absent, the `/api/push` routes answer 404. */
   notifications?: WebNotificationRoutes;
   /**
    * Copies of chats running on other machines, shown here. Absent, this hub
@@ -429,7 +429,7 @@ export const mirrorHttpHelpers: MirrorHttp = { json, text, readJson };
  * The bundled page script, `client.js`.
  *
  * esbuild writes it to the package's `dist/`. Under `tsc` this module lives one
- * level down, in `dist/host/`; in a bundle (the desktop app, a deployed host) the server
+ * level down, in `dist/host/`; in a bundle (a deployed host) the server
  * is flattened into a file that sits right next to it. Next to this module is
  * tried first, then one level up.
  */

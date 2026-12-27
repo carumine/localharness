@@ -5,7 +5,7 @@
  *
  *   node scripts/artifact-identity.mjs [--out <file>] [--kat <dir>]
  *
- * A VSIX, standalone binary, and desktop installer carrying the same version number can come
+ * A VSIX and standalone binary carrying the same version number can come
  * from different trees, and usually the way anyone finds out is by installing
  * one and being surprised. This records the commit, whether the tree was
  * clean, and a SHA-256 for every artifact that ships — so "which build is
@@ -93,20 +93,10 @@ const vsix = (existsSync(extensionDirectory)
 
 const standaloneDirectory = join(ROOT, "dist-standalone");
 const executable = process.platform === "win32" ? "localharness.exe" : "localharness";
-const desktopDirectory = join(ROOT, "release", "desktop");
-const desktopInstaller = (existsSync(desktopDirectory)
-  ? (await readdir(desktopDirectory)).filter((name) => /^LocalHarness-Setup-.*\.exe$/u.test(name)).sort()
-  : []
-).at(-1);
-
 const artifacts = [
   identify("vsix", vsix === undefined ? join(extensionDirectory, "<none>.vsix") : join(extensionDirectory, vsix)),
   identify("standalone", join(standaloneDirectory, executable)),
   identify("standalone-manifest", join(standaloneDirectory, "localharness-standalone.manifest.json")),
-  identify(
-    "desktop-installer",
-    desktopInstaller === undefined ? join(desktopDirectory, "<none>.exe") : join(desktopDirectory, desktopInstaller),
-  ),
 ];
 
 // A KAT campaign's own files, so a set of numbers can be traced to a build.

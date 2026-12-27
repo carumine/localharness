@@ -35,7 +35,6 @@ if (workflow !== undefined) {
     "localharness-windows-x64.zip",
     "localharness-linux-x64.tar.gz",
     "localharness-vscode-*.vsix",
-    "LocalHarness-Setup-*.exe",
     "SHA256SUMS",
   ]) {
     if (!workflow.includes(asset)) throw new Error(`release workflow does not publish ${asset}`);
@@ -44,9 +43,9 @@ if (workflow !== undefined) {
 
 const powershellInstaller = readFileSync(powershell, "utf8");
 const shellInstaller = readFileSync(shell, "utf8");
-for (const required of ["[switch]$All", "[switch]$WithVsCode", "[switch]$WithDesktop"]) {
+for (const required of ["[switch]$All", "[switch]$WithVsCode"]) {
   if (!powershellInstaller.includes(required)) {
-    throw new Error(`Windows release installer is missing the all-surface option ${required}`);
+    throw new Error(`Windows release installer is missing the installation option ${required}`);
   }
 }
 for (const required of ["--all", "--with-vscode"]) {

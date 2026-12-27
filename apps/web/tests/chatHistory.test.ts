@@ -28,27 +28,27 @@ async function transcriptsWith(names: readonly string[]): Promise<string> {
 }
 
 describe("chat history", () => {
-  it("keeps the browser and desktop lists apart", async () => {
+  it("keeps the browser and other lists apart", async () => {
     const directory = await transcriptsWith([
       `${STAMP}-web-chat.jsonl`,
-      `${STAMP}-desktop-chat.jsonl`,
+      `${STAMP}-other-chat.jsonl`,
     ]);
 
     const web = await listChats("/anywhere/web-chat", directory);
-    const desktop = await listChats("/anywhere/desktop-chat", directory);
+    const other = await listChats("/anywhere/other-chat", directory);
 
     expect(web.map((chat) => chat.id)).toEqual([`${STAMP}-web-chat.jsonl`]);
-    expect(desktop.map((chat) => chat.id)).toEqual([`${STAMP}-desktop-chat.jsonl`]);
+    expect(other.map((chat) => chat.id)).toEqual([`${STAMP}-other-chat.jsonl`]);
   });
 
-  it("would list the browser's chats if the desktop stored under a bare 'chat'", async () => {
-    // Regression guard for why the desktop's storage directory is named
-    // "desktop-chat": "-chat.jsonl" is a suffix of "-web-chat.jsonl", so a bare
-    // "chat" root silently adopts the browser surface's conversations.
+  it("would list the browser's chats if another surface stored under a bare 'chat'", async () => {
+    // Regression guard for suffix matching: "-chat.jsonl" is a suffix of
+    // "-web-chat.jsonl", so a bare "chat" root silently adopts the browser
+    // surface's conversations, while a distinct "other-chat" root does not.
     const directory = await transcriptsWith([`${STAMP}-web-chat.jsonl`]);
 
     expect(await listChats("/anywhere/chat", directory)).toHaveLength(1);
-    expect(await listChats("/anywhere/desktop-chat", directory)).toHaveLength(0);
+    expect(await listChats("/anywhere/other-chat", directory)).toHaveLength(0);
   });
 
   it("names a chat after its first user message", async () => {
@@ -72,7 +72,7 @@ describe("chat history", () => {
     // A path, rather than a basename: the id arrives from the page.
     expect(() => resolveChatPath(root, `../${STAMP}-web-chat.jsonl`)).toThrow();
     // Another surface's transcript, correctly shaped but not ours.
-    expect(() => resolveChatPath(root, `${STAMP}-desktop-chat.jsonl`)).toThrow();
+    expect(() => resolveChatPath(root, `${STAMP}-other-chat.jsonl`)).toThrow();
     // Not a transcript at all.
     expect(() => resolveChatPath(root, "config.yaml")).toThrow();
 

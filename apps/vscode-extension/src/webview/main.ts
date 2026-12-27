@@ -360,7 +360,7 @@ function imageAttachmentAllowed(): boolean {
   return supportsImages && !uiBusy && !profileSwitching && !chatReadOnly;
 }
 
-/** Browser and Electron expose external file drags through either collection. */
+/** Browsers and webviews expose external file drags through either collection. */
 function hasDraggedFiles(transfer: DataTransfer | null): boolean {
   if (!transfer) return false;
   return Array.from(transfer.types).includes("Files") ||
@@ -395,7 +395,7 @@ input.addEventListener("paste", (e) => {
 });
 
 // Listen on the whole webview so images dropped over either the transcript or
-// composer behave identically in VS Code for the Web and desktop Electron.
+// composer behave identically in VS Code and in the Web client.
 // Every file drop is cancelled to prevent the webview navigating to the file;
 // the visual target is shown only when the current model can accept images.
 window.addEventListener("dragenter", (event) => {

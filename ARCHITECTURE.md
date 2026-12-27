@@ -29,11 +29,7 @@ the model history.
   other, and off loopback a token is required unless `--no-auth` says
   otherwise — SSE protocol and a responsive chat whose file and process tools are
   confined to an app-owned artifact workspace; reuses the shared composition,
-  transcript and RunEventV1. Its session adapter also powers desktop project
-  mode.
-- `apps/desktop`: installable Electron shell; it introduces no second agent
-  loop, but starts `apps/web` in-process inside a sandboxed `BrowserWindow` and
-  exposes a minimal isolated bridge for native workspace selection.
+  transcript and RunEventV1.
 
 The benchmark is external infrastructure and is not required to build or
 package it.
@@ -101,7 +97,6 @@ the cycle.
 | CLI undo | `packages/tools-node/src/git/autoCommit.ts` | after-state comparison and compare-and-swap update-ref | `gitAutoCommit.test.ts` |
 | Web session and API | `apps/web/src/host/session.ts`, `server.ts` | loopback by default, explicit Host allowlist, Host/Origin/cookie, optional shared token (`host/authToken.ts`); transcript is authoritative | Web tests + `test:contract` |
 | browser rendering | `apps/web/src/page/` (wired by `main.ts`) | safe DOM; no inferred success | `apps/web/tests/page/` |
-| desktop shell and installer | `apps/desktop/src/main.ts`, `package.json` | sandboxed `BrowserWindow`; shared Web host | desktop tests + NSIS package |
 
 File size is a signal, not an automatic violation. An extraction is acceptable
 when it introduces a nameable contract, a clear lifetime or a direct gate.
@@ -112,8 +107,8 @@ navigation, not modularity.
 
 Each app is a small program of its own: its entry points stay at the top of
 `src/`, so the paths its bundles and binaries are built from never move, and
-everything else sits in the folder of the concern it serves. The web, CLI and
-desktop READMEs carry their own maps; the extension's is here, because its
+everything else sits in the folder of the concern it serves. The web and CLI
+READMEs carry their own maps; the extension's is here, because its
 README is its Marketplace page.
 
 `apps/vscode-extension`:

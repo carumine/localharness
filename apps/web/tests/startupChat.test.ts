@@ -37,7 +37,7 @@ describe("choosing the startup chat", () => {
     expect(await chooseStartupChat(ROOT, { resume: OLD }, undefined, directory)).toEqual({ id: OLD });
     await expect(chooseStartupChat(ROOT, { resume: NEW }, undefined, directory)).rejects.toThrow(/no such chat/);
     await expect(
-      chooseStartupChat(ROOT, { resume: "2026-01-01T09-00-00-000Z-desktop-chat.jsonl" }, undefined, directory),
+      chooseStartupChat(ROOT, { resume: "2026-01-01T09-00-00-000Z-other-chat.jsonl" }, undefined, directory),
     ).rejects.toBeInstanceOf(StartupChatError);
   });
 

@@ -109,7 +109,7 @@ describe("/help <command>", () => {
     const text = chatHelpText(ALL, "record");
     expect(text.split("\n")[0]).toBe("/record — show or change whether this chat is written to disk");
     for (const form of ["/record on", "/record off", "/record save", "/record discard"]) expect(text).toContain(form);
-    expect(text).toContain("Available in: CLI, VS Code, VS Code remote mode, web and desktop.");
+    expect(text).toContain("Available in: CLI, VS Code, VS Code remote mode, web.");
     expect(text).toContain("Examples: /record");
     expect(chatHelpText(ALL, "/record")).toBe(text);
   });
@@ -117,7 +117,7 @@ describe("/help <command>", () => {
   it("explains a command this chat does not offer, and says so", () => {
     const text = chatHelpText(WEB, "diff");
     expect(text).toContain("Available in: CLI, VS Code.");
-    expect(text).toContain("- web and desktop: Not available");
+    expect(text).toContain("- web: Not available");
     expect(text).toContain("Not offered in this chat.");
     expect(chatHelpText(WEB, "permissions")).toContain("A deny written in the profile holds under every mode");
     expect(unknownChatCommandText("undo", WEB)).toContain("/help undo says where it works.");

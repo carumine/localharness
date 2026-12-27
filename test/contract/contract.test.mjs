@@ -27,8 +27,7 @@ import { VSCODE } from "./hosts/vscode.mjs";
 import { WEB } from "./hosts/web.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
 
-// Desktop embeds the Web adapter, so the contract runs once for that shared
-// host plus the independently composed CLI and VS Code adapters.
+// The contract runs once for each independently composed host adapter.
 const HOSTS = [CLI, WEB, VSCODE];
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DRIVER_ROOT = join(REPO_ROOT, "test", "contract", ".driver");

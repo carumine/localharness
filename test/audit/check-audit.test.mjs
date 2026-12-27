@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classify, SHIPPED_ALTHOUGH_DEV } from "../../scripts/check-audit.mjs";
+import { classify } from "../../scripts/check-audit.mjs";
 
 const entry = (name, severity = "high") => ({
   name,
@@ -32,15 +32,6 @@ test("an advisory in a production dependency blocks", () => {
   );
   assert.deepEqual(blocking.map((item) => item.name), ["yaml"]);
   assert.deepEqual(reported.map((item) => item.name), ["vitest"]);
-});
-
-// `npm audit --omit=dev` does not see it: Electron is a devDependency of the
-// desktop app, and it is what the desktop app is made of.
-test("Electron blocks although it is declared as a development dependency", () => {
-  assert.ok(SHIPPED_ALTHOUGH_DEV.includes("electron"));
-  const { blocking, reported } = classify(report(entry("electron"), entry("got")), report());
-  assert.deepEqual(blocking.map((item) => item.name), ["electron"]);
-  assert.deepEqual(reported.map((item) => item.name), ["got"]);
 });
 
 test("a package only the production report names still blocks", () => {

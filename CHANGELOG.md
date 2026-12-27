@@ -709,6 +709,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **The desktop application is removed from the source tree and installers.** It is no longer built or installed. An application already installed on a machine is not uninstalled automatically; uninstall it through the operating system (for example, Windows Settings > Apps > Installed apps, or the application's uninstall command).
 - **Language-server model tools are removed.** The catalogue no longer offers LSP navigation, symbol or rename operations, and `tools.extendedCodeIntelligence` is retired. `LspBridge` now serves only automatic post-edit diagnostics; `lsp.servers`, server startup and `--lsp-doctor` remain. Old transcripts stay readable. No new rename execution or undo path is added: legacy rename undo is not available, and a change without saved snapshots is reported as not reversible.
 - **Removed the unused Git, dependency and change-impact tools.** The catalogue no longer offers `git_status`, `git_diff`, `git_log`, `git_blame`, `get_dependencies` or `analyze_change`. Existing transcripts with those calls still validate and replay as generic tool calls; internal Git support for automatic commits and changed-file reporting remains.
 - **Removed the `search_text` conceptual fallback and the unused `boundedParallel` helper.** Literal and regular-expression search keep their existing filters, limits and results.

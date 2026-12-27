@@ -45,10 +45,9 @@ crash reporting.
 |---|---|---|
 | CLI | `apps/cli` | Interactive terminal session and the headless `localharness run`; `transcript`, `storage` and `memory` subcommands act on the same files from any terminal |
 | Web UI | `apps/web` | `localharness-web`, a local HTTP host with SSE streaming and a phone-friendly page; also the hub that receives mirrored chats and published artifacts |
-| Desktop | `apps/desktop` | A sandboxed Electron shell for Windows that embeds the web page |
 | VS Code | `apps/vscode-extension` | A chat view in the editor with diff review, Accept/Undo, an artifacts panel and a remote mode that drives a web host |
 
-All four run against a local `llama-server` or any OpenAI-compatible endpoint;
+All three run against a local `llama-server` or any OpenAI-compatible endpoint;
 a profile with `model.provider: anthropic` runs against the Anthropic Messages
 API (used for workers and consultants). Every surface labels assistant
 replies as AI-generated. Where the hosts differ on purpose, the matrix in
@@ -420,12 +419,11 @@ catalogue.
 ## Installation and packaging
 
 - From source: `npm ci`, then `npm run install:all` (it builds by itself;
-  CLI, VS Code extension, desktop on Windows; `--only` picks surfaces), with a
-  verified manifest. Installing needs Node.js 24.13.0 or 24.19.0, the versions
-  whose licence ships in `legal/`.
-- Standalone CLI executable (`npm run build:standalone`), a VSIX for VS Code,
-  an Electron package for Windows; release installers for Windows and Linux
-  when a release exists.
+  CLI and VS Code extension; `--only` picks surfaces), with a verified manifest.
+  Installing needs Node.js 24.13.0 or 24.19.0, the versions whose licence ships
+  in `legal/`.
+- Standalone CLI executable (`npm run build:standalone`) and a VSIX for VS Code;
+  release installers for Windows and Linux when a release exists.
 - Third-party notices are shipped with every surface
   ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 

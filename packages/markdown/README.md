@@ -1,7 +1,7 @@
 # @localharness/markdown
 
-Markdown for model output, shared by the web and desktop page and the VS Code
-webview: a parser that produces plain data (`parse`), a small table-driven
+Markdown for model output, shared by the web page and the VS Code webview: a
+parser that produces plain data (`parse`), a small table-driven
 highlighter that produces tokens (`highlight`), and a renderer that builds
 elements one `createElement` at a time (`render`). No `innerHTML` anywhere, no
 dependencies, and a stable prefix of a streaming answer is never rebuilt.

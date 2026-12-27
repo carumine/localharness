@@ -142,7 +142,7 @@ import {
   sanitizeImages,
 } from "./presentation.js";
 
-/** The slash commands the web and desktop chat box accepts (see @localharness/host chatCommands). */
+/** The slash commands the web chat box accepts (see @localharness/host chatCommands). */
 const WEB_CHAT_COMMANDS: readonly ChatCommandName[] = ["help", "status", "memory", "new", "profile", "compact", "record"];
 
 export type WebPermissionMode = "profile" | "ask" | "allow" | "deny";
@@ -159,7 +159,7 @@ const ARTIFACT_CHAT_SYSTEM_MESSAGE = [
 export interface WebSessionOptions {
   /** Workspace root in workspace mode; private transcript storage in chat mode. */
   workspaceRoot: string;
-  /** Web and desktop use chat mode with app-owned storage and no workspace tools. */
+  /** The web page uses chat mode with app-owned storage and no workspace tools. */
   mode?: WebSessionMode;
   profile?: string;
   env?: NodeJS.ProcessEnv;
@@ -348,10 +348,10 @@ export type ImageAdmission =
  * The version of the package this module shipped in.
  *
  * Where that `package.json` sits depends on the build: `tsc` keeps this file at
- * `dist/host/session.js`, two levels below it, while a bundle (the desktop app,
- * a deployed host) flattens everything into one file one level below. Both are tried,
- * nearest first, so moving the module into `host/` did not turn the desktop's
- * diagnostics into "unknown".
+ * `dist/host/session.js`, two levels below it, while a bundle (a deployed host)
+ * flattens everything into one file one level below. Both are tried, nearest
+ * first, so moving the module into `host/` does not turn its diagnostics into
+ * "unknown".
  */
 export async function webPackageVersion(): Promise<string> {
   for (const candidate of [join(__dirname, "..", "package.json"), join(__dirname, "..", "..", "package.json")]) {

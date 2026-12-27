@@ -2,12 +2,9 @@
 param(
   [string]$Version = "latest",
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\LocalHarness"),
-  [string]$DesktopDir = (Join-Path $env:LOCALAPPDATA "Programs\LocalHarness Desktop"),
   [switch]$NoPath,
   [switch]$All,
   [switch]$WithVsCode,
-  [switch]$WithDesktop,
-  [switch]$DesktopInteractive,
   [switch]$DryRun
 )
 
@@ -15,33 +12,14 @@ $ErrorActionPreference = "Stop"
 $Repository = "carumine/localharness"
 $CliAsset = "localharness-windows-x64.zip"
 $CliManifest = "localharness-standalone.manifest.json"
-$DesktopExecutable = "LocalHarness.exe"
-$DesktopUninstaller = "Uninstall LocalHarness.exe"
+$LegacyUninstaller = "Uninstall LocalHarness.exe"
 $ExtensionId = "localharness.localharness-vscode"
 
-# The CLI is always installed; the switches add the other two surfaces, so one
-# command can put the CLI, the VS Code extension and the desktop app in place.
+# The CLI is always installed; the switches add the VS Code extension.
 $WantsVsCode = $All.IsPresent -or $WithVsCode.IsPresent
-$WantsDesktop = $All.IsPresent -or $WithDesktop.IsPresent
 
 if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne "X64") {
   throw "This release currently supports Windows x64 only."
-}
-
-# The desktop app and the CLI must not share a directory: LocalHarness.exe and
-# localharness.exe are the same file name on Windows, and each installer replaces
-# its whole directory, so one product would silently delete the other.
-$NormalizedInstallDir = [IO.Path]::GetFullPath($InstallDir).TrimEnd("\", "/")
-$NormalizedDesktopDir = [IO.Path]::GetFullPath($DesktopDir).TrimEnd("\", "/")
-function Test-ContainsDirectory([string]$ParentPath, [string]$ChildPath) {
-  if ($ParentPath -ieq $ChildPath) { return $true }
-  $Prefix = $ParentPath + [IO.Path]::DirectorySeparatorChar
-  return $ChildPath.StartsWith($Prefix, [StringComparison]::OrdinalIgnoreCase)
-}
-if ($WantsDesktop -and
-    ((Test-ContainsDirectory $NormalizedInstallDir $NormalizedDesktopDir) -or
-     (Test-ContainsDirectory $NormalizedDesktopDir $NormalizedInstallDir))) {
-  throw "The desktop app and the CLI directories must be separate and cannot contain one another. Pass -DesktopDir or -InstallDir."
 }
 
 $ReleaseBase = if ($Version -eq "latest") {
@@ -140,66 +118,6 @@ function Find-ReleaseAsset([string]$Pattern) {
   return $Name
 }
 
-function Get-DesktopInstallLocation {
-  foreach ($Key in @(
-    "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
-    "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*"
-  )) {
-    $Entry = Get-ItemProperty -Path $Key -ErrorAction SilentlyContinue |
-      Where-Object { $_.DisplayName -eq "LocalHarness" -and $_.InstallLocation } |
-      Select-Object -First 1
-    if ($Entry) { return $Entry.InstallLocation.TrimEnd("\", "/") }
-  }
-  return $null
-}
-
-function Install-DesktopApp {
-  $Package = Join-Path $TemporaryRoot $DesktopAsset
-  Save-ReleaseAsset $DesktopAsset $Package
-
-  # A running app locks the files its own uninstaller has to remove. Only a
-  # directory that really holds the desktop app counts: the CLI process is
-  # called localharness.exe too, and it may be the one running this installer.
-  $DesktopRoots = @($NormalizedDesktopDir, $NormalizedInstallDir) | Where-Object {
-    Test-Path -LiteralPath (Join-Path $_ $DesktopUninstaller) -PathType Leaf
-  }
-  $Blocking = @()
-  foreach ($Candidate in @(Get-Process -Name "LocalHarness" -ErrorAction SilentlyContinue)) {
-    if (-not $Candidate.Path) { continue }
-    foreach ($Root in @($DesktopRoots)) {
-      if ($Candidate.Path.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase)) {
-        $Blocking += $Candidate.Path
-        break
-      }
-    }
-  }
-  if ($Blocking.Count -gt 0) {
-    throw "Close the running LocalHarness desktop app first: $($Blocking -join ", ")"
-  }
-
-  if ($DesktopInteractive) {
-    Start-Process -FilePath $Package -Wait
-  } else {
-    # NSIS reads /D= from the raw command-line tail: it must stay last and
-    # unquoted, so the whole argument string is handed over as one piece.
-    $Installer = Start-Process -FilePath $Package -ArgumentList "/S /D=$DesktopDir" -Wait -PassThru
-    if ($Installer.ExitCode -ne 0) { throw "The desktop installer exited with code $($Installer.ExitCode)." }
-  }
-
-  $Location = Get-DesktopInstallLocation
-  if (-not $Location) { $Location = $DesktopDir }
-  $NormalizedLocation = [IO.Path]::GetFullPath($Location).TrimEnd("\", "/")
-  if ((Test-ContainsDirectory $NormalizedInstallDir $NormalizedLocation) -or
-      (Test-ContainsDirectory $NormalizedLocation $NormalizedInstallDir)) {
-    throw "The selected desktop directory conflicts with the CLI directory. Re-run and choose a separate directory."
-  }
-  $Executable = Join-Path $Location $DesktopExecutable
-  if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
-    throw "The desktop installer finished but $Executable does not exist; the installation is not verified."
-  }
-  Write-Host "Desktop app installed in $Location" -ForegroundColor Green
-}
-
 function Find-VsCodeCli {
   foreach ($Name in @("code.cmd", "code")) {
     $Command = Get-Command $Name -ErrorAction SilentlyContinue
@@ -241,24 +159,17 @@ try {
   Save-Url "$ReleaseBase/SHA256SUMS" $Checksums
 
   $VsixAsset = if ($WantsVsCode) { Find-ReleaseAsset "localharness-vscode-*.vsix" } else { $null }
-  $DesktopAsset = if ($WantsDesktop) { Find-ReleaseAsset "LocalHarness-Setup-*-x64.exe" } else { $null }
 
   if ($DryRun) {
     Write-Host "install-localharness.ps1 dry run"
     Write-Host "  release     : $ReleaseBase"
     Write-Host "  cli         : $CliAsset -> $InstallDir"
-    if ($WantsDesktop) { Write-Host "  desktop app : $DesktopAsset -> $DesktopDir (silent)" }
     if ($WantsVsCode) { Write-Host "  vscode      : $VsixAsset -> $ExtensionId" }
     Write-Host "Only SHA256SUMS was downloaded; nothing was installed."
     return
   }
 
   New-Item -ItemType Directory -Force $Parent | Out-Null
-
-  # The desktop app goes first: upgrading it uninstalls the previous copy, which
-  # on an older machine sits in the CLI directory, and the CLI step below
-  # recreates that directory instead of inheriting whatever was removed.
-  if ($WantsDesktop) { Install-DesktopApp }
 
   Save-ReleaseAsset $CliAsset $Archive
   Expand-Archive -LiteralPath $Archive -DestinationPath $Extracted
@@ -269,11 +180,11 @@ try {
     throw "The package does not contain the Tree-sitter runtime."
   }
 
-  # The swap below replaces the whole directory: refuse to delete a desktop app
-  # that an earlier installer put where the CLI belongs.
-  if ((Test-Path -LiteralPath (Join-Path $InstallDir $DesktopUninstaller) -PathType Leaf) -and
+  # The swap replaces the whole directory. Never remove an older application
+  # that has no CLI manifest; ask for a different directory instead.
+  if ((Test-Path -LiteralPath (Join-Path $InstallDir $LegacyUninstaller) -PathType Leaf) -and
       -not (Test-Path -LiteralPath (Join-Path $InstallDir $CliManifest) -PathType Leaf)) {
-    throw "$InstallDir holds the LocalHarness desktop app, not the CLI. Re-run with -All, which moves the desktop app to $DesktopDir first, or pass another -InstallDir."
+    throw "$InstallDir holds an existing LocalHarness application without the CLI manifest. Choose another -InstallDir; the existing application will not be removed."
   }
 
   Copy-Item -LiteralPath $Extracted -Destination $Staging -Recurse
@@ -312,7 +223,6 @@ try {
   Write-Host ""
   Write-Host "LocalHarness installed:" -ForegroundColor Green
   Write-Host "  CLI         : $InstallDir (localharness.exe)"
-  if ($WantsDesktop) { Write-Host "  Desktop app : $DesktopDir (Start menu: LocalHarness)" }
   if ($WantsVsCode) { Write-Host "  VS Code     : $ExtensionId (restart VS Code to load it)" }
   Write-Host "Open a new terminal, then from any project directory run: localharness --profile local"
 } finally {

@@ -2,29 +2,15 @@
 /**
  * Gate: no known advisory in anything that ships.
  *
- * `npm audit` over the whole graph used to be the gate, and once it was red
- * for eighteen advisories, none of them in code a user
- * runs: all sat in the build, test and packaging toolchain, nine in the chain
- * under electron-builder with no compatible fix published. A gate that is red
- * for reasons nobody can act on stops being read, and then it protects
- * nothing — the next advisory in a shipped dependency would have arrived in a
- * run that was already failing.
- *
- * So the two questions are asked apart. What ships blocks: every production
- * dependency, plus the packages below that are declared as development
- * dependencies and embedded all the same. Everything else is reported in the
- * same run, by name and severity, and does not fail it.
- *
- * `npm audit --omit=dev` alone is not this gate: Electron is a devDependency
- * of the desktop app and the largest thing it ships.
+ * The full graph and the production-only graph are audited separately. Every
+ * production dependency blocks; advisories found only in the development,
+ * test or packaging toolchain are reported by name and severity without
+ * failing the run. An audit that cannot be read is a failure, never a pass.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-
-/** Declared under devDependencies, present in a distributed artifact. */
-export const SHIPPED_ALTHOUGH_DEV = ["electron"];
 
 const SEVERITIES = ["critical", "high", "moderate", "low", "info"];
 
@@ -37,7 +23,7 @@ export function classify(fullReport, productionReport) {
   const blocking = [];
   const reported = [];
   for (const entry of Object.values(fullReport.vulnerabilities ?? {})) {
-    const ships = production.has(entry.name) || SHIPPED_ALTHOUGH_DEV.includes(entry.name);
+    const ships = production.has(entry.name);
     (ships ? blocking : reported).push(entry);
   }
   // A package only the production report names would mean the two runs saw
@@ -123,7 +109,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `check-audit: no advisory in shipped dependencies (production graph, plus ${SHIPPED_ALTHOUGH_DEV.join(", ")})`,
+    "check-audit: no advisory in shipped dependencies (production graph)",
   );
 }
 

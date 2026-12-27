@@ -38,12 +38,10 @@ If you change an application or integration, run the gates listed above and
 exercise the affected workflow end to end. Benchmark tasks live outside the
 build and are not required.
 
-For the browser and Windows desktop surfaces, the focused checks are:
+For the browser surface, the focused check is:
 
 ```bash
 npm test -w @localharness/web
-npm test -w localharness-desktop
-npm run package:desktop
 ```
 
 ## Design expectations

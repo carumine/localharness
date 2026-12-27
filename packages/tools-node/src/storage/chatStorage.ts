@@ -1,7 +1,7 @@
 /**
  * The single place hosts open, read and list persisted chats and run contracts.
  *
- * Every host (CLI, headless, VS Code, web, desktop) used to call the writer,
+ * Every host (CLI, headless, VS Code and web) used to call the writer,
  * the run sink and the chat store directly, each with its own default path.
  * They now ask one `ChatStorage`, which picks the on-disk format for them: the
  * plain codec when the profile has no `storage:` section, so files stay

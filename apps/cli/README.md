@@ -26,14 +26,14 @@ before copying it (until then they stop with "No LocalHarness release has been
 published yet" and print the commands above):
 
 ```powershell
-# Windows PowerShell: add -All for CLI + VS Code + Desktop
+# Windows PowerShell: add -All for CLI + VS Code
 $installer = Join-Path $env:TEMP "install-localharness.ps1"
 Invoke-WebRequest https://github.com/carumine/localharness/releases/latest/download/install-localharness.ps1 -OutFile $installer
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -All
 ```
 
 ```bash
-# Linux: --all installs CLI + VS Code (Desktop is Windows-only)
+# Linux: --all installs CLI + VS Code
 curl -fL https://github.com/carumine/localharness/releases/latest/download/install-localharness.sh -o /tmp/install-localharness.sh
 sh /tmp/install-localharness.sh --all
 ```
@@ -213,8 +213,7 @@ localharness run --profile <name> --input prompt.txt --format jsonl `
 - no approval can be resolved: requests **fail closed**;
 - a profile with `tools.backgroundProcesses: true` has `start_process`,
   `read_process_output`, `await_process_output` and `stop_process` here as in
-  the chat, so an `agent.observationProjection` budget that names one of them
-  is valid in every mode. Whatever the run started is stopped when it ends;
+  the chat. Whatever the run started is stopped when it ends;
 - stdout is machine output, diagnostics go to stderr.
 
 Exit codes are derived from the `run_finished` event, not chosen by hand (the

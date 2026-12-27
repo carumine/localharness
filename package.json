@@ -18,13 +18,11 @@
   ],
   "scripts": {
     "prebuild": "node scripts/tools-node-dist.mjs clean",
-    "build": "tsc --build && node scripts/tools-node-dist.mjs check && node packages/syntax-tree/scripts/copy-wasm.mjs && npm run bundle -w @localharness/web && npm run build -w localharness-vscode && npm run bundle -w localharness-desktop",
+    "build": "tsc --build && node scripts/tools-node-dist.mjs check && node packages/syntax-tree/scripts/copy-wasm.mjs && npm run bundle -w @localharness/web && npm run build -w localharness-vscode",
     "test": "npm run test --workspaces --if-present && npm run test:cli-install && npm run test:audit-gate",
     "lint": "biome lint .",
     "dev": "npm run dev --workspaces --if-present",
     "web": "npm run build && npm run start -w @localharness/web --",
-    "desktop": "npm run dev -w localharness-desktop",
-    "package:desktop": "npm run build && npm run package -w localharness-desktop",
     "build:standalone": "node scripts/build-standalone.mjs",
     "install:cli": "npm run build && npm run build:standalone && node scripts/install-cli.mjs",
     "install:all": "node scripts/install-all.mjs",
@@ -60,11 +58,7 @@
     "test:kat": "node test/kat/run.mjs",
     "kat:gpu": "node test/kat-gpu/run.mjs",
     "kat:gpu:dry": "node test/kat-gpu/dry-run.mjs",
-    "test:live-vscode": "vitest run --config test/live-smoke/vitest.config.mjs",
-    "check-ab-gate": "node test/q2-ab/gate.mjs --selftest",
-    "check-policy-ab": "node test/q2-ab/stagnationScore.mjs --selftest && node test/q2-ab/policyGate.mjs --selftest",
-    "check-stagnation-replay": "node test/q2-ab/stagnationReplay.mjs --selftest",
-    "check-remote-budget": "node test/q2-ab/remoteBudget.mjs --selftest"
+    "test:live-vscode": "vitest run --config test/live-smoke/vitest.config.mjs"
   },
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
