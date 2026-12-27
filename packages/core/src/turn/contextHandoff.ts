@@ -108,6 +108,18 @@ const HANDOFF_MAP_INSTRUCTION =
 const COMMANDS_HEADING = "## Recent command outcomes (recorded by the host)";
 const MAX_COMMANDS = 3;
 const MIN_READ_ONLY_FILES = 10;
+/** The write-first instruction shared by handoff and compaction requests. */
+const READ_ONLY_WRITE_INSTRUCTION =
+  "The first step under Next must be to write, not to read: the first change of the map or, " +
+  "when the request asks for a document, a plan, a report or an answer, that text, with what is " +
+  "already established and every open point marked as not verified. What is still open is checked " +
+  "after that, one point at a time, updating what was written.";
+
+interface ReadOnlySeries {
+  contextCount: number;
+  fileCount: number;
+  repeatedFiles: number;
+}
 
 interface CommandFact {
   command: string;
@@ -521,10 +533,15 @@ export class ContextHandoffController {
     afterRefusal = false,
     request: HandoffRequest = { style: "handoff" },
   ): string {
-    if (request.style === "compact") return compactInstruction(usage, afterRefusal, request);
+    if (request.style === "compact") {
+      return this.withReadOnlyInstruction(
+        compactInstruction(usage, afterRefusal, request),
+        request.manual === true,
+      );
+    }
     const percent = Math.round((usage.used / usage.contextSize) * 100);
     const words = handoffNoteWords(usage.contextSize);
-    return [
+    const message = [
       HANDOFF_MARKER,
       (afterRefusal
         ? "The provider refused the last request as larger than the context window, so " +
@@ -541,6 +558,7 @@ export class ContextHandoffController {
       "Next: the remaining steps, in order, starting with the very next one.",
       "Watch out: decisions made, dead ends already tried, anything the next context must not redo.",
     ].join("\n");
+    return this.withReadOnlyInstruction(message);
   }
 
   /** Asked once, of a model whose first answer was not a note. */
@@ -548,18 +566,21 @@ export class ContextHandoffController {
     problem: string,
     style: ContextHandoffStyle = "handoff",
     contextSize = 0,
+    request: Pick<HandoffRequest, "manual"> = {},
   ): string {
+    const manualCompact = style === "compact" && request.manual === true;
     if (style === "compact") {
       const words = compactNoteWords(contextSize);
-      return [
+      const message = [
         COMPACTION_MARKER,
         `That was not a usable summary: ${problem}. Nothing you call will be executed now.`,
         `Reply with the summary itself and nothing else, in at most about ${words} words, under these headings:`,
         ...COMPACT_HEADINGS,
       ].join("\n");
+      return this.withReadOnlyInstruction(message, manualCompact);
     }
     const words = handoffNoteWords(contextSize);
-    return [
+    const message = [
       HANDOFF_MARKER,
       `That was not a usable note: ${problem}. Nothing you call will be executed now.`,
       `Reply with the note itself and nothing else, in plain words, at most about ${words} words, under these headings:`,
@@ -569,6 +590,7 @@ export class ContextHandoffController {
       "Next: the remaining steps, in order.",
       "Watch out: decisions made and dead ends already tried.",
     ].join("\n");
+    return this.withReadOnlyInstruction(message, manualCompact);
   }
 
   /**
@@ -696,6 +718,7 @@ export class ContextHandoffController {
         : request.manual
           ? `The user compacted the conversation${measured}`
           : `The conversation was compacted${measured}`;
+    const noChange = request.manual ? [] : this.noChangeSection();
     return [
       COMPACTION_MARKER,
       `${why}. What came before is replaced by the summary below` +
@@ -734,15 +757,18 @@ export class ContextHandoffController {
             ),
           ]
         : []),
-      ...this.noChangeSection(),
+      ...noChange,
       "",
       CONTINUE_HEADING,
       request.manual
         ? `${carry.keptMessages > 0 ? "The messages after this one are the latest part of the conversation. " : ""}` +
           "Answer the user's next message with all of this in mind."
         : carry.keptMessages > 0
-        ? "The messages after this one are the latest part of the conversation. Carry on " +
-          "from where they stop."
+        ? noChange.length > 0
+          ? "The messages after this one are the latest part of the conversation. Do not carry on reading from where they stop: " +
+            "start with the writing the section above asks for."
+          : "The messages after this one are the latest part of the conversation. Carry on " +
+            "from where they stop."
         : trimmed
           ? "Carry on from the next step in the summary."
           : steps.length > 0
@@ -752,33 +778,65 @@ export class ContextHandoffController {
   }
 
   /**
-   * The host's own account of a run of contexts that read a lot without
-   * changing anything. A file is repeated only when it occurs in two or more
-   * different contexts; repeated reads within one context do not count.
+   * The read-only series shared by the section and the write-first instruction.
+   * A file is repeated only when it occurs in two or more different contexts;
+   * repeated reads within one context do not count.
    */
-  private noChangeSection(): string[] {
-    if (this.contextChanges > 0) return [];
+  private readOnlySeries(): ReadOnlySeries | undefined {
+    if (this.contextChanges > 0) return undefined;
     const contexts = [...this.previousReadOnlyContexts, this.contextReads];
     const files = new Map<string, number>();
     for (const reads of contexts) {
       for (const path of reads) files.set(path, (files.get(path) ?? 0) + 1);
     }
-    if (files.size < MIN_READ_ONLY_FILES) return [];
+    if (files.size < MIN_READ_ONLY_FILES) return undefined;
 
-    const count = contexts.length;
-    const repeated = [...files.values()].filter((contextsRead) => contextsRead > 1).length;
-    const fileWord = files.size === 1 ? "file" : "files";
+    return {
+      contextCount: contexts.length,
+      fileCount: files.size,
+      repeatedFiles: [...files.values()].filter((contextsRead) => contextsRead > 1).length,
+    };
+  }
+
+  /** The final line of a note or summary request when the series is read-only. */
+  private readOnlyInstruction(): string | undefined {
+    const series = this.readOnlySeries();
+    if (series === undefined) return undefined;
+    const fileWord = series.fileCount === 1 ? "file" : "files";
+    const opening = series.contextCount === 1
+      ? `Nothing has been written in this context, which read ${series.fileCount} different ${fileWord}.`
+      : `Nothing has been written in the last ${series.contextCount} contexts, which read ${series.fileCount} different ${fileWord}.`;
+    return `${opening} ${READ_ONLY_WRITE_INSTRUCTION}`;
+  }
+
+  private withReadOnlyInstruction(message: string, manualCompact = false): string {
+    if (manualCompact) return message;
+    const instruction = this.readOnlyInstruction();
+    return instruction === undefined ? message : `${message}\n${instruction}`;
+  }
+
+  /**
+   * The host's own account of a run of contexts that read a lot without
+   * changing anything.
+   */
+  private noChangeSection(): string[] {
+    const series = this.readOnlySeries();
+    if (series === undefined) return [];
+    const count = series.contextCount;
+    const files = series.fileCount;
+    const repeated = series.repeatedFiles;
+    const fileWord = files === 1 ? "file" : "files";
     const heading = count === 1
       ? "## No file changed in the last context (counted by the host)"
       : `## No file changed in the last ${count} contexts (counted by the host)`;
     const read = count === 1
-      ? `It read ${files.size} different ${fileWord}.`
-      : `They read ${files.size} different ${fileWord}, ${repeated} of them more than once across contexts.`;
+      ? `It read ${files} different ${fileWord}.`
+      : `They read ${files} different ${fileWord}, ${repeated} of them more than once across contexts.`;
     return [
       "",
       heading,
-      `${read} The files this work needs do not fit in one context together, so reading them all before changing any will not end.`,
-      "If the request asks for changes: take the first step of the note, read only the files that step changes, make the change, check it, then go to the next step. If it asks only for an answer: write it now from the note.",
+      `${read} The files this work needs do not fit in one context together, so reading them all before writing anything will not end.`,
+      "If the request asks for changes: take the first step of the note, read only the files that step changes, make the change, check it, then go to the next step. If it asks for a document, a plan, a report or an answer: write that now from the note, with what is established and every open point marked as not verified, then check the open points one at a time and update it. What stays only in the note is lost when the work stops.",
     ];
   }
 

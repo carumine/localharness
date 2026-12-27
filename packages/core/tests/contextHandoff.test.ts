@@ -1034,6 +1034,20 @@ describe("handoff note sizing and host read history", () => {
   const usage = { used: 80, contextSize: 100 };
   const paths = (count: number, start = 0): string[] =>
     Array.from({ length: count }, (_, index) => `file-${start + index}.ts`);
+  const writeFirst =
+    "The first step under Next must be to write, not to read: the first change of the map or, " +
+    "when the request asks for a document, a plan, a report or an answer, that text, with what is " +
+    "already established and every open point marked as not verified. What is still open is checked " +
+    "after that, one point at a time, updating what was written.";
+
+  function noteRequests(controller: ContextHandoffController): string[] {
+    return [
+      controller.instruction(usage),
+      controller.instruction(usage, false, { style: "compact" }),
+      controller.retryInstruction("bad", "handoff", usage.contextSize),
+      controller.retryInstruction("bad", "compact", usage.contextSize),
+    ];
+  }
 
   function appendRead(transcript: Transcript, id: string, path: string, succeeded = true): void {
     transcript.append({
@@ -1168,6 +1182,111 @@ describe("handoff note sizing and host read history", () => {
     expect(compact.indexOf("## No file changed")).toBeLessThan(compact.indexOf("## Continue"));
   });
 
+  it("ends both instruction styles and retries with the write-first line at ten reads", () => {
+    const transcript = new Transcript();
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    appendReads(transcript, "nine", paths(9));
+    controller.collect(transcript.all());
+    for (const request of noteRequests(controller)) {
+      expect(request).not.toContain("Nothing has been written");
+    }
+
+    appendRead(transcript, "tenth", "file-9.ts");
+    controller.collect(transcript.all());
+    const expected = `Nothing has been written in this context, which read 10 different files. ${writeFirst}`;
+    for (const request of noteRequests(controller)) {
+      expect(request.endsWith(expected)).toBe(true);
+    }
+  });
+
+  it("uses write-first wording in the section and kept-message continuation", () => {
+    const transcript = new Transcript();
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    appendReads(transcript, "reads", paths(10));
+    controller.collect(transcript.all());
+    const carry = { restored: [], keptMessages: 2 };
+    const compact = controller.compose(
+      "Goal: x.",
+      usage,
+      undefined,
+      undefined,
+      { style: "compact" },
+      carry,
+    );
+    expect(compact).toContain("reading them all before writing anything will not end.");
+    expect(compact).toContain(
+      "If it asks for a document, a plan, a report or an answer: write that now from the note, with what is established and every open point marked as not verified, then check the open points one at a time and update it. What stays only in the note is lost when the work stops.",
+    );
+    expect(compact).not.toContain("reading them all before changing any");
+    expect(compact).not.toContain("If it asks only for an answer");
+    expect(compact).toContain(
+      "## Continue\nThe messages after this one are the latest part of the conversation. Do not carry on reading from where they stop: start with the writing the section above asks for.",
+    );
+    expect(compact).not.toContain("Carry on from where they stop");
+
+    const withoutSection = new ContextHandoffController({ triggerRatio: 0.8 }).compose(
+      "Goal: x.",
+      usage,
+      undefined,
+      undefined,
+      { style: "compact" },
+      carry,
+    );
+    expect(withoutSection).toContain(
+      "## Continue\nThe messages after this one are the latest part of the conversation. Carry on from where they stop.",
+    );
+    expect(withoutSection).not.toContain("Do not carry on reading from where they stop");
+
+    const noKept = controller.compose(
+      "Goal: x.",
+      usage,
+      undefined,
+      undefined,
+      { style: "compact" },
+      { restored: [], keptMessages: 0 },
+    );
+    expect(noKept).toContain("## Continue\nCarry on from the next step in the summary.");
+  });
+
+  it("keeps manual compact user-led without clearing the read-only counters", () => {
+    const transcript = new Transcript();
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    appendReads(transcript, "reads", paths(10));
+    controller.collect(transcript.all());
+    const manualRequest = { style: "compact", manual: true } as const;
+    const requests = [
+      controller.instruction(usage, false, manualRequest),
+      controller.retryInstruction("bad", "compact", usage.contextSize, { manual: true }),
+    ];
+    for (const request of requests) {
+      expect(request).not.toContain("Nothing has been written");
+    }
+
+    const manual = controller.compose(
+      "Goal: x.",
+      usage,
+      undefined,
+      undefined,
+      manualRequest,
+      { restored: [], keptMessages: 2 },
+    );
+    expect(manual).not.toContain("## No file changed");
+    expect(manual).not.toContain("Nothing has been written");
+    expect(manual).not.toContain("Do not carry on reading from where they stop");
+    expect(manual).toContain("Answer the user's next message with all of this in mind.");
+
+    const automatic = controller.compose(
+      "Goal: x.",
+      usage,
+      undefined,
+      undefined,
+      { style: "compact" },
+      { restored: [], keptMessages: 2 },
+    );
+    expect(automatic).toContain("## No file changed in the last context (counted by the host)");
+    expect(automatic).toContain("It read 10 different files.");
+  });
+
   it("omits the section when the current context has a verified change", () => {
     const transcript = new Transcript();
     appendReads(transcript, "reads", paths(10));
@@ -1195,6 +1314,29 @@ describe("handoff note sizing and host read history", () => {
     expect(message).toContain("They read 15 different files, 5 of them more than once across contexts.");
   });
 
+  it("counts the closing context and distinct files in write-first instructions", () => {
+    const transcript = new Transcript();
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    appendReads(transcript, "first", paths(10));
+    controller.collect(transcript.all());
+    controller.record();
+
+    appendReads(transcript, "second", paths(10, 5));
+    controller.collect(transcript.all());
+    const twoContexts = `Nothing has been written in the last 2 contexts, which read 15 different files. ${writeFirst}`;
+    for (const request of noteRequests(controller)) {
+      expect(request.endsWith(twoContexts)).toBe(true);
+    }
+    controller.record();
+
+    appendReads(transcript, "third", paths(10, 10));
+    controller.collect(transcript.all());
+    const threeContexts = `Nothing has been written in the last 3 contexts, which read 20 different files. ${writeFirst}`;
+    for (const request of noteRequests(controller)) {
+      expect(request.endsWith(threeContexts)).toBe(true);
+    }
+  });
+
   it("restarts the series after a verified change, even for an already listed path", () => {
     const transcript = new Transcript();
     const controller = new ContextHandoffController({ triggerRatio: 0.8 });
@@ -1220,6 +1362,34 @@ describe("handoff note sizing and host read history", () => {
     expect(message).toContain("## No file changed in the last context (counted by the host)");
     expect(message).toContain("It read 10 different files.");
     expect(message).not.toContain("last 2 contexts");
+  });
+
+  it("clears write-first instructions after a verified change", () => {
+    const transcript = new Transcript();
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 });
+    appendReads(transcript, "before-change", paths(10));
+    controller.collect(transcript.all());
+    controller.record();
+
+    appendChange(transcript, "verified-change", "src/app.ts");
+    controller.collect(transcript.all());
+    for (const request of noteRequests(controller)) {
+      expect(request).not.toContain("Nothing has been written");
+    }
+    controller.record();
+
+    appendReads(transcript, "after-change", paths(9));
+    controller.collect(transcript.all());
+    for (const request of noteRequests(controller)) {
+      expect(request).not.toContain("Nothing has been written");
+    }
+
+    appendRead(transcript, "tenth-after-change", "file-9.ts");
+    controller.collect(transcript.all());
+    const expected = `Nothing has been written in this context, which read 10 different files. ${writeFirst}`;
+    for (const request of noteRequests(controller)) {
+      expect(request.endsWith(expected)).toBe(true);
+    }
   });
 
   it("does not count a failed read", () => {

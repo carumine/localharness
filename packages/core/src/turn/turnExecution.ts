@@ -29,10 +29,8 @@ import {
 import {
   DEGENERATE_OUTPUT_RECOVERY,
   EMPTY_ANSWER_RECOVERY,
-  EMPTY_ANSWER_TOOL_FREE_RECOVERY,
   TEXTUAL_TOOL_CALL,
   TEXTUAL_TOOL_CALL_RECOVERY,
-  TEXTUAL_TOOL_CALL_TOOL_FREE_RECOVERY,
   MALFORMED_TOOL_CALL_RECOVERY,
 } from "./continuation.js";
 import { TurnCost } from "./cost.js";
@@ -44,7 +42,6 @@ import {
   userMessageContent,
 } from "./messages.js";
 import type { OrchestratorOptions, TurnResult } from "./options.js";
-import { TurnProgressTracker } from "./progress.js";
 import type {
   ProviderExchange,
   ProviderExchangeResult,
@@ -56,7 +53,6 @@ import {
   TOOL_RESULT_BYTES_PER_TOKEN,
 } from "./resultCap.js";
 import { SessionCost } from "./sessionCost.js";
-import { StagnationBudget } from "./stagnation.js";
 import { TurnPhaseMachine } from "./stateMachine.js";
 import { ToolBatchCoordinator } from "./toolBatchCoordinator.js";
 import { ToolCallPipeline } from "./toolCallPipeline.js";
@@ -211,12 +207,6 @@ function pathsNamedIn(messages: readonly ChatMessage[], events: readonly Transcr
 export interface TurnExecutionServices {
   options: OrchestratorOptions;
   toolsByName: Map<string, ToolAdapter>;
-  /**
-   * Provider-visible tool names once routing is enabled; `undefined` keeps the
-   * full catalog visible. Execution never consults this — the host registry is
-   * complete — it only narrows the schema advertised to the model.
-   */
-  visibleToolNames?: ReadonlySet<string>;
   plan: PersistentPlan;
   history: ChatMessage[];
   provider: ProviderExchange;
@@ -292,7 +282,6 @@ export class TurnExecution {
       malformed_tool_call: this.options.maxMalformedToolCallRetries ?? 0,
       degenerate_output: this.options.maxDegenerateOutputRetries ?? 0,
       provider_retry: this.options.maxProviderRetries ?? 0,
-      inspection_progress: this.options.maxProgressNudges ?? 0,
       // The only allowance with a non-zero default: it is spent solely when a
       // detector says the change is defective and still says so after a
       // re-check, and the alternative to pushing back is recording that
@@ -314,17 +303,10 @@ export class TurnExecution {
     const sessionCost = new SessionCost();
     sessionCost.beginTurn();
     let turnGeneration = 0;
-    const progress = new TurnProgressTracker(this.options);
-    // Anti-thrashing ceilings (P3). Turn-scoped like every other breaker: a
-    // new human message is the only thing that earns a clean slate.
-    const stagnation = new StagnationBudget(this.options.stagnation);
     const toolBatch = new ToolBatchCoordinator({
       pipeline: this.toolCalls,
-      toolsByName: this.toolsByName,
-      progress,
       warnings: this.warnings,
       recovery,
-      stagnation,
     });
     const phase = new TurnPhaseMachine();
     phase.move("human_input");
@@ -389,7 +371,6 @@ export class TurnExecution {
       reason:
         | "malformed_tool_call"
         | "degenerate_output"
-        | "inspection_progress"
         | "unresolved_warnings"
         | "pending_tool_notice"
         | "empty_answer",
@@ -425,14 +406,14 @@ export class TurnExecution {
       if (signal?.aborted) {
         return stopTurn("cancelled", "user cancelled the turn");
       }
-      const providerTools = progress.toolsEnabled ? this.toolDefinitions() : [];
+      const providerTools = this.toolDefinitions();
       turnGeneration += 1;
       let result: ProviderExchangeResult;
       try {
         result = await this.provider.generate({
           tools: providerTools,
           turnGeneration,
-          tailReminder: this.composeTailReminder(),
+          tailReminder: this.tailReminderText(),
           sessionCost,
           ...(oneResultAtATime ? { maxToolCalls: 1 } : {}),
           ...(signal ? { signal } : {}),
@@ -626,7 +607,7 @@ export class TurnExecution {
             continueWith(
               "malformed_tool_call",
               attempt,
-              progress.toolsEnabled ? TEXTUAL_TOOL_CALL_RECOVERY : TEXTUAL_TOOL_CALL_TOOL_FREE_RECOVERY,
+              TEXTUAL_TOOL_CALL_RECOVERY,
             );
             continue;
           }
@@ -652,7 +633,7 @@ export class TurnExecution {
             continueWith(
               "empty_answer",
               attempt,
-              progress.toolsEnabled ? EMPTY_ANSWER_RECOVERY : EMPTY_ANSWER_TOOL_FREE_RECOVERY,
+              EMPTY_ANSWER_RECOVERY,
             );
             continue;
           }
@@ -703,13 +684,7 @@ export class TurnExecution {
         if (!(await handOff("context_pressure", usage))) {
           return stopTurn(compactionFailure ? "context_exhausted" : "cancelled", compactionFailure ?? "user cancelled during the context handoff");
         }
-        continue;
       }
-      this.provider.checkpointContextEpoch({
-        metrics: result.metrics,
-        contextSize: this.options.getContextSize?.(),
-        safe: batchDecision.safeForContextEpoch,
-      });
       // Consecutive, not total: one productive iteration restores the full
       // allowance for empty generations.
     }
@@ -718,16 +693,11 @@ export class TurnExecution {
   /**
    * Project adapters into the provider-facing JSON schema. A new array is
    * produced for every generation so providers cannot mutate the canonical
-   * ToolSpec objects stored by the host. When routing is enabled the catalog
-   * is first narrowed to the session-stable allowlist; iteration follows the
-   * registry's insertion order, so the surviving schemas keep the catalog's
-   * original order and serialization rather than the allowlist's.
+   * ToolSpec objects stored by the host. The catalog is always the complete
+   * registry, in its insertion order and with its original serialization.
    */
   private toolDefinitions(): ToolDefinition[] {
-    const visible = this.services.visibleToolNames;
-    return [...this.toolsByName.values()]
-      .filter((t) => visible === undefined || visible.has(t.spec.name))
-      .map((t) => toToolDefinition(t.spec));
+    return [...this.toolsByName.values()].map((t) => toToolDefinition(t.spec));
   }
 
   /** What the adapters still have to say before the turn closes, joined. */
@@ -744,19 +714,9 @@ export class TurnExecution {
     return notices.length > 0 ? notices.join("\n\n") : undefined;
   }
 
-  /**
-   * Join the host policy digest with the transient context notice. Both ride
-   * the same provider-bound tail envelope, so canonical history stays clean
-   * and existing single-reminder invariants keep holding.
-   */
-  private composeTailReminder(): string | undefined {
-    const parts = [
-      this.options.tailReminder,
-      this.plan.reminder(),
-    ].filter(
-      (part): part is string => typeof part === "string" && part !== "",
-    );
-    return parts.length > 0 ? parts.join(" ") : undefined;
+  /** The current plan reminder, kept out of canonical history. */
+  private tailReminderText(): string | undefined {
+    return this.plan.reminder();
   }
 
   /** Occupancy with the window it was measured against, when both are known. */
@@ -861,7 +821,7 @@ export class TurnExecution {
     // only a manual compaction declines when even the summary-only one does not fit.
     const limit = Math.floor(usage.contextSize * Math.min(2, charsPerToken) * 0.7);
     const toolDefinitions = estimateReplacement ? this.toolDefinitions() : [];
-    const tailReminder = estimateReplacement ? this.composeTailReminder() ?? "" : "";
+    const tailReminder = estimateReplacement ? this.tailReminderText() ?? "" : "";
     const selection = estimateReplacement
       ? selectCompactionCandidate(candidates, (candidate) => {
           const message = composeCandidate(candidate);
@@ -879,7 +839,7 @@ export class TurnExecution {
       : undefined;
     if (selection && !selection.fits && request.manual) {
       this.history.splice(historyBeforeNote);
-      this.provider.historyReplaced();
+      this.provider.resetReminders();
       throw new CompactionDeclined(`replacement exceeds estimated context budget (${selection.bytes} bytes > ${selection.limit}); history retained`);
     }
     const carry = selection?.carry ?? candidates[0]!;
@@ -893,7 +853,7 @@ export class TurnExecution {
       { role: "user", content: message },
       ...keptMessages,
     );
-    this.provider.historyReplaced();
+    this.provider.resetReminders();
     transcript.append({
       type: "context_handoff",
       handoff: handoff.record(),
@@ -1069,7 +1029,7 @@ export class TurnExecution {
           // A call that comes back anyway is refused just below.
           tools: this.toolDefinitions(),
           turnGeneration: nextTurnGeneration(),
-          tailReminder: this.composeTailReminder(),
+          tailReminder: this.tailReminderText(),
           sessionCost,
           ...(signal ? { signal } : {}),
         });
@@ -1106,7 +1066,12 @@ export class TurnExecution {
     if (attempt.problem !== undefined) {
       this.history.push({
         role: "user",
-        content: handoff.retryInstruction(attempt.problem, request.style, usage.contextSize),
+        content: handoff.retryInstruction(
+          attempt.problem,
+          request.style,
+          usage.contextSize,
+          request,
+        ),
       });
       attempt = await ask();
     }

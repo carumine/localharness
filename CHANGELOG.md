@@ -721,6 +721,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are ignored with a startup warning and can be deleted.
 
 ### Fixed
+- **Read-only hand-offs now require writing before more reading.** The write-first instruction covers changes, documents, plans, reports and answers, with open points marked unverified; manual `/compact` remains user-led.
 - **A cleared plan now retires earlier reminders in the provider context.** The empty-plan reminder names its revision and says previous plan reminders no longer apply, without moving the old reminder.
 - **Large `git_diff` results become bounded file summaries.** Above 32 KiB, multi-file diffs list numstat totals and per-file counts, including renames and binaries, while single-file diffs keep the 96 KiB text cap.
 - **Repeated host-commit failures and skips are reported once per session and workspace.** The notice resets after a successful commit and is shared by all four verified mutation tools.
