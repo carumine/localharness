@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`view_image` for vision profiles.** A read-only workspace tool returns a
+  textual path/size/hash observation plus an `image_url` part to the model.
+  It is offered only when the profile or runtime probe supports images;
+  tool-result text is capped without counting base64, and compaction drops
+  the image with its message. PNG, JPG/JPEG, GIF and BMP up to 4 MiB are
+  confined to the workspace; transcripts and replay keep no tool-image bytes.
 - **Pictures made in image mode are marked as AI-generated** (in the spirit of
   the EU AI Act, Article 50(2)). The PNG carries an XMP packet with the IPTC
   `DigitalSourceType` (`trainedAlgorithmicMedia`, or

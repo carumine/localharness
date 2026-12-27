@@ -229,6 +229,7 @@
       "unlockKeyring",
       "validateEditSnapshots",
       "validatePatchReviewSnapshots",
+      "viewImageTool",
       "walkWorkspace",
       "webFetchTool",
       "webSearchTool",

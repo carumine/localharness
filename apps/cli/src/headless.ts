@@ -495,6 +495,7 @@ export async function runHeadless(options: RunOptions): Promise<number> {
     tools: composeHostTools({
       workspaceRoot,
       config,
+      supportsImages: () => supportsImages,
       autoCommitVerifiedMutations: true,
       ...(processManager ? { processManager } : {}),
     }),

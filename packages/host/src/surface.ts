@@ -295,6 +295,7 @@ export function describeHostSurface(input: HostSurfaceInput): HostSurface {
   const tools = composeHostTools({
     workspaceRoot: "/workspace",
     config: input.config,
+    supportsImages: input.config.model.supportsImages === true,
   });
   return {
     host: input.host,

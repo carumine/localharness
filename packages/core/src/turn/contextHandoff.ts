@@ -45,6 +45,7 @@ import type {
   TranscriptEvent,
 } from "@localharness/protocol";
 import { CONTEXT_STOP_RATIO } from "./context.js";
+import { messageText } from "./messages.js";
 import type { ContextHandoffPolicy, ContextHandoffStyle } from "./options.js";
 
 export const CONTEXT_HANDOFF_MIN_TRIGGER_RATIO = 0.25;
@@ -326,19 +327,20 @@ export class ContextHandoffController {
     assertContextHandoffPolicy(policy);
     this.lastSeq = startAfterSeq;
     for (const message of seed) {
-      if (message.role !== "user" || typeof message.content !== "string") continue;
-      if (isHandoffMessage(message.content)) {
+      if (message.role !== "user") continue;
+      const content = messageText(message);
+      if (isHandoffMessage(content)) {
         // A resumed chat that already handed off: its requests section is the
         // only record of the requests that came before it.
-        const section = sectionOf(message.content, REQUESTS_HEADING);
+        const section = sectionOf(content, REQUESTS_HEADING);
         if (section) this.requests.push(...requestsOfSection(section));
         for (const [heading, target] of [[FILES_HEADING, this.changed], [OBSERVED_HEADING, this.observed]] as const) {
-          for (const line of (sectionOf(message.content, heading) ?? "").split("\n")) {
+          for (const line of (sectionOf(content, heading) ?? "").split("\n")) {
             const match = /^- (.+) \(([^()]*)\)$/.exec(line);
             if (match) target.set(match[1]!, match[2]!);
           }
         }
-        for (const line of (sectionOf(message.content, COMMANDS_HEADING) ?? "").split("\n")) {
+        for (const line of (sectionOf(content, COMMANDS_HEADING) ?? "").split("\n")) {
           if (!line.startsWith("- {")) continue;
           try {
             const fact = JSON.parse(line.slice(2)) as CommandFact;
@@ -356,8 +358,8 @@ export class ContextHandoffController {
         }
         continue;
       }
-      if (message.content.startsWith("[LocalHarness host")) continue;
-      this.requests.push(message.content);
+      if (content.startsWith("[LocalHarness host")) continue;
+      this.requests.push(content);
     }
   }
 

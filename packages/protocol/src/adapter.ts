@@ -22,10 +22,31 @@ export interface ToolExecutionContext {
   signal?: AbortSignal;
 }
 
+/**
+ * An image produced by a read-only adapter for the next provider request.
+ * The data URL is deliberately transport-only: it is not part of ToolOutcome
+ * and must not be written to the transcript or replayed from it.
+ */
+export interface ToolImage {
+  /** Workspace-relative path, also used in the textual observation. */
+  path: string;
+  /** Self-contained data URL accepted by llama-server's image_url part. */
+  dataUrl: string;
+  /** Decoded file size, recorded without retaining the bytes in an outcome. */
+  sizeBytes: number;
+  /** SHA-256 of the decoded file, for the audit line and verification. */
+  sha256: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+}
+
 /** What execution produced, before any verification. */
 export interface RawExecution {
   observations: Observation[];
   changedPaths: PathChange[];
+  /** Provider-only image parts; never copied into ToolOutcome or transcript events. */
+  images?: readonly ToolImage[];
   /**
    * Whether the adapter promised these paths or merely noticed them.
    *
@@ -68,6 +89,12 @@ export interface ToolAdapter {
     args: Record<string, unknown>,
     raw: RawExecution,
   ): Promise<Verification>;
+  /**
+   * Whether the adapter may currently be offered to the model. Hosts use this
+   * for capabilities established by a probe after the tool catalog was built;
+   * an unavailable adapter is also refused if the model calls it anyway.
+   */
+  isAvailable?(): boolean;
   /**
    * Drop any state that assumes earlier observations are still in the model's
    * window. Called when the host replaces the conversation with a fresh

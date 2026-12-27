@@ -7,9 +7,7 @@
  */
 
 import type { ChatMessage, TranscriptEvent } from "@localharness/protocol";
-import { outcomeForModel, userMessageContent } from "./turn/messages.js";
-import type { ObservationProjectionPolicy } from "./turn/observationProjection.js";
-import { projectObservations } from "./turn/observationProjection.js";
+import { outcomeForModel, userMessageContent, withoutImageParts } from "./turn/messages.js";
 import { capToolMessage } from "./turn/resultCap.js";
 
 /**
@@ -26,14 +24,6 @@ import { capToolMessage } from "./turn/resultCap.js";
  */
 export function historyFromEvents(
   events: readonly TranscriptEvent[],
-  /**
-   * The observation projection the session ran with. Replay must apply the
-   * SAME policy the live loop applied, because the tool messages it rebuilds
-   * are the ones the provider already has cached: resuming with a different
-   * policy produces a different prefix and pays a full re-prefill once. Absent
-   * (the default) rebuilds every observation verbatim.
-   */
-  observationProjection?: ObservationProjectionPolicy,
 ): ChatMessage[] {
   const history: ChatMessage[] = [];
   let assistant: ChatMessage | undefined;
@@ -44,11 +34,6 @@ export function historyFromEvents(
   // call_0, call_1, ... again whenever a later response omits ids, so replay
   // deduplicates by generation + id rather than silently dropping later work.
   const proposedIds = new Set<string>();
-  // Which tool a call belongs to, keyed like proposedIds. The finished event
-  // carries only the outcome, and the observation projection is per tool, so
-  // the pairing the live loop had must be reconstructed here rather than
-  // guessed from the outcome's shape.
-  const proposedTools = new Map<string, string>();
   const answeredIds = new Set<string>();
   const replayIds = new Map<string, string>();
   const usedReplayIds = new Set<string>();
@@ -156,7 +141,9 @@ export function historyFromEvents(
         history.length = 0;
         history.push({ role: "user", content: event.message });
         // A compaction kept the newest messages verbatim after it.
-        if (event.keptMessages) history.push(...structuredClone(event.keptMessages));
+        if (event.keptMessages) {
+          history.push(...structuredClone(event.keptMessages).map(withoutImageParts));
+        }
         break;
       case "change_diagnostics":
         if (event.message) {
@@ -181,7 +168,6 @@ export function historyFromEvents(
         const key = scopedId(event.request.callId);
         if (proposedIds.has(key)) break;
         proposedIds.add(key);
-        proposedTools.set(key, event.request.name);
         assistant.tool_calls.push({
           id: replayId(key, event.request.callId),
           type: "function",
@@ -204,14 +190,7 @@ export function historyFromEvents(
           const answer: ChatMessage = {
             role: "tool",
             tool_call_id: id,
-            content: outcomeForModel(
-              event.outcome,
-              projectObservations(
-                event.outcome,
-                proposedTools.get(key),
-                observationProjection,
-              ),
-            ),
+            content: outcomeForModel(event.outcome),
           };
           toolResults.push(answer);
           answers.set(event.callId, answer);

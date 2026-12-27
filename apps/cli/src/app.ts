@@ -669,6 +669,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     const primaryTools = composeHostTools({
       workspaceRoot,
       config,
+      supportsImages: () => supportsImages,
       processManager,
       // MCP adapters are the CLI's alone: it is the host that runs the
       // servers, so nothing shared can build them.

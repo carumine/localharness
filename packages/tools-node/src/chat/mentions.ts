@@ -46,13 +46,13 @@ const MAX_IMAGE_MENTIONS = 16;
  * Per-image binary cap: 4 MiB grows to ~5.6 MiB as a base64 data URL,
  * staying under the extension's 6 MiB per-image transcript guard.
  */
-const MAX_IMAGE_MENTION_BYTES = 4 * 1024 * 1024;
+export const MAX_IMAGE_MENTION_BYTES = 4 * 1024 * 1024;
 
 /**
  * Formats llama.cpp's multimodal loader actually decodes (stb_image).
  * WebP is deliberately absent — attaching it would fail server-side later.
  */
-const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
+export const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",

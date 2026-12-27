@@ -34,6 +34,7 @@ import {
   NOT_RECORDING_MESSAGE,
   resolveShell,
   runCommandTool,
+  viewImageTool,
   withVerifiedMutationCommit,
   type BackgroundProcessManager,
   type SessionMemory,
@@ -43,6 +44,11 @@ import { createArtifactHubTarget } from "./artifacts.js";
 export interface HostToolComposition {
   workspaceRoot: string;
   config: LocalHarnessConfig;
+  /**
+   * Existing profile/probe vision capability. A callback lets a host follow a
+   * later probe without rebuilding the orchestrator; false omits view_image.
+   */
+  supportsImages?: boolean | (() => boolean);
   /**
    * Required before background processes can be offered at all: the opt-in is
    * a configuration flag, but the lifecycle owner is the host.
@@ -126,6 +132,16 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
         ? {}
         : { search: { withholdFile: isSensitivePath } }),
     }),
+    ...(input.supportsImages === undefined || input.supportsImages === false
+      ? []
+      : [
+          viewImageTool(
+            workspaceRoot,
+            typeof input.supportsImages === "function"
+              ? { isAvailable: input.supportsImages }
+              : {},
+          ),
+        ]),
     runCommandTool(workspaceRoot, shell, {
       allowSsh: config.tools.sshPolicy === "allow",
       timeouts: config.tools.commandTimeouts,

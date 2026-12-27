@@ -1056,6 +1056,7 @@ export class ChatSession {
       composeHostTools({
         workspaceRoot: this.workspaceRoot,
         config: { ...config, tools: { ...config.tools, sshPolicy } },
+        supportsImages: () => this.supportsImages,
         // The editor is the only host that can read an unsaved buffer; the
         // diagnostics bridge remains available to self-correction separately.
         hostTools: extraTools,

@@ -4,27 +4,17 @@
  * messages to the ones the provider originally saw.
  */
 
-import type { ContentPart, ToolOutcome } from "@localharness/protocol";
-import type { ObservationProjectionResult } from "./observationProjection.js";
+import type { ChatMessage, ContentPart, ToolImage, ToolOutcome } from "@localharness/protocol";
 
 /**
  * Serialize the host's complete verdict back into the conversation. Keeping
  * status, observations and verification together prevents the model from
  * treating an optimistic stdout line as success when execution or the
- * postcondition actually failed.
- *
- * `projection` carries an already-computed first-emission compaction of the
- * observation text (see observationProjection.ts). It is passed in rather than
- * computed here so the live loop and replay run the same pure function once
- * and cannot drift: status, verification and error are never projected, and
- * without it the outcome is serialized verbatim exactly as before.
+ * postcondition actually failed. Observations are serialized in their original
+ * order, so the model receives the complete outcome.
  */
-export function outcomeForModel(
-  outcome: ToolOutcome,
-  projection?: ObservationProjectionResult,
-): string {
-  const messages =
-    projection?.messages ?? outcome.observations.map((o) => o.message);
+export function outcomeForModel(outcome: ToolOutcome): string {
+  const messages = outcome.observations.map((o) => o.message);
   return JSON.stringify({
     status: outcome.status,
     output: messages.join("\n"),
@@ -48,6 +38,47 @@ export function userMessageContent(
   if (text) parts.push({ type: "text", text });
   for (const url of images) parts.push({ type: "image_url", image_url: { url } });
   return parts;
+}
+
+/** Put a tool's textual outcome and any transport-only images on the wire. */
+export function toolMessageContent(
+  text: string,
+  images?: readonly ToolImage[],
+): string | ContentPart[] {
+  if (!images?.length) return text;
+  const parts: ContentPart[] = [{ type: "text", text }];
+  for (const image of images) {
+    parts.push({ type: "image_url", image_url: { url: image.dataUrl } });
+  }
+  return parts;
+}
+
+/** The textual part of a message, ignoring image payload bytes. */
+export function messageText(message: ChatMessage): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("");
+}
+
+/** Replace a tool message's text while retaining its provider image parts. */
+export function replaceToolMessageText(message: ChatMessage, text: string): ChatMessage {
+  if (typeof message.content === "string") return { ...message, content: text };
+  const images = message.content.filter((part) => part.type === "image_url");
+  return {
+    ...message,
+    content: [{ type: "text", text }, ...images],
+  };
+}
+
+/**
+ * Remove image parts before a compaction carries messages forward. The text
+ * observation remains, but no base64 payload can survive the compaction.
+ */
+export function withoutImageParts(message: ChatMessage): ChatMessage {
+  if (typeof message.content === "string") return message;
+  return { ...message, content: messageText(message) };
 }
 
 /** Read a `code` off an unknown thrown value, for provider error triage. */

@@ -15,6 +15,7 @@ import type {
   ToolAdapter,
   ToolCall,
   ToolCallRequest,
+  ToolImage,
   ToolOutcome,
   WorkspaceWarning,
 } from "@localharness/protocol";
@@ -24,8 +25,7 @@ import type {
   SelfCorrectionPreparation,
   SelfCorrectionResult,
 } from "../selfCorrection.js";
-import { outcomeForModel } from "./messages.js";
-import { projectObservations } from "./observationProjection.js";
+import { outcomeForModel, toolMessageContent } from "./messages.js";
 import { failedOutcome, hostError } from "./outcomes.js";
 import { capToolMessage, toolResultCapBytes } from "./resultCap.js";
 import type { OrchestratorOptions, PolicyFn } from "./options.js";
@@ -37,7 +37,6 @@ type ToolCallPipelineOptions = Pick<
   | "confirm"
   | "getContextSize"
   | "normalizeArguments"
-  | "observationProjection"
   | "policy"
   | "reviewOutcome"
   | "selfCorrection"
@@ -91,6 +90,16 @@ const defaultPolicy: PolicyFn = (_request, spec) =>
     ? { ruling: "allowed", reason: "readonly tool" }
     : { ruling: "needs_confirmation", reason: "mutating tool" };
 
+/** Fail closed when a probe-derived capability cannot be read. */
+export function toolIsAvailable(adapter: ToolAdapter | undefined): adapter is ToolAdapter {
+  if (!adapter) return false;
+  try {
+    return adapter.isAvailable?.() ?? true;
+  } catch {
+    return false;
+  }
+}
+
 export class ToolCallPipeline {
   constructor(
     private readonly options: ToolCallPipelineOptions,
@@ -129,7 +138,9 @@ export class ToolCallPipeline {
 
     // Budget runs before policy/execution and counts malformed and unknown
     // calls too. Unknown tools are charged conservatively as mutating.
-    const spec = this.toolsByName.get(name)?.spec;
+    const registeredAdapter = this.toolsByName.get(name);
+    const adapter = toolIsAvailable(registeredAdapter) ? registeredAdapter : undefined;
+    const spec = adapter?.spec;
     const violation = this.budget.checkBeforeCall(
       name,
       JSON.stringify(args),
@@ -159,41 +170,20 @@ export class ToolCallPipeline {
       return { stop: violation, request };
     }
 
-    const adapter = this.toolsByName.get(name);
     const execution = parseError
       ? { outcome: failedOutcome("INVALID_ARGS", parseError) }
       : !adapter
         ? { outcome: failedOutcome("UNKNOWN_TOOL", `no tool named "${name}"`) }
         : await this.decideAndExecute(request, adapter, signal);
-    const { outcome, diagnostics, warnings } = execution;
+    const { outcome, diagnostics, warnings, images } = execution;
 
-    // The transcript records the complete outcome first, so the compaction
-    // below can only ever narrow what the PROVIDER sees; the audit log and a
+    // The transcript records the complete outcome first; the audit log and a
     // human reading it keep every byte the tool produced.
     transcript.append({ type: "tool_call_finished", callId, outcome });
-    const projection = projectObservations(
-      outcome,
-      name,
-      this.options.observationProjection,
-    );
-    if (projection) {
-      transcript.append({
-        type: "observation_projected",
-        callId,
-        tool: name,
-        sources: [...projection.sources],
-        budgetBytes:
-          this.options.observationProjection?.budgetsByTool[name] ?? 0,
-        originalBytes: projection.originalBytes,
-        projectedBytes: projection.projectedBytes,
-        reclaimedBytes: projection.reclaimedBytes,
-        elidedLines: projection.elidedLines,
-      });
-    }
+
     // Last, and for every tool and status: no single result may take more
-    // than its share of the window (see resultCap.ts). The projection above
-    // is a per-tool choice of the profile; this is the bound nobody chose.
-    const content = outcomeForModel(outcome, projection);
+    // than its share of the window (see resultCap.ts).
+    const content = outcomeForModel(outcome);
     const capBytes = toolResultCapBytes(
       this.options.getContextSize?.(),
       this.options.toolResultContextShare,
@@ -214,7 +204,7 @@ export class ToolCallPipeline {
     this.history.push({
       role: "tool",
       tool_call_id: callId,
-      content: capped?.content ?? content,
+      content: toolMessageContent(capped?.content ?? content, images),
     });
     if (diagnostics) {
       transcript.append({
@@ -259,8 +249,8 @@ export class ToolCallPipeline {
       return;
     }
     for (const call of calls) {
-      const readonly =
-        this.toolsByName.get(call.function.name)?.spec.readonly === true;
+      const adapter = this.toolsByName.get(call.function.name);
+      const readonly = toolIsAvailable(adapter) && adapter.spec.readonly === true;
       if (!readonly) {
         this.cancelRemaining([call], reason);
         continue;
@@ -301,6 +291,7 @@ export class ToolCallPipeline {
     outcome: ToolOutcome;
     diagnostics?: SelfCorrectionResult;
     warnings?: readonly WorkspaceWarning[];
+    images?: readonly ToolImage[];
   }> {
     const decision = await this.admit(request, adapter);
     if (decision.ruling === "denied") {
@@ -425,6 +416,13 @@ export class ToolCallPipeline {
       outcome: finalOutcome,
       ...(diagnostics ? { diagnostics } : {}),
       ...(warnings?.length ? { warnings } : {}),
+      // Images are admitted only after execution, verification and host review
+      // all succeeded. They never become part of the persisted ToolOutcome.
+      ...(outcome.status === "succeeded" &&
+      finalOutcome.status === "succeeded" &&
+      raw.images?.length
+        ? { images: raw.images }
+        : {}),
     };
   }
 

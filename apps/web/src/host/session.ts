@@ -1598,6 +1598,7 @@ export class WebSession {
     const tools = composeHostTools({
       workspaceRoot: this.workspaceRoot,
       config: this.effectiveConfig(),
+      supportsImages: () => this.supportsImages,
       commitNoticeMemory: this.commitNoticeMemory,
       processManager: this.processManager,
       ...(this.memory.memory ? { memory: this.memory.memory } : {}),

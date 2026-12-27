@@ -36,10 +36,13 @@ import {
 import { TurnCost } from "./cost.js";
 import {
   isTransientProviderError,
+  messageText,
   providerContextOverflow,
   providerErrorCode,
   providerErrorStatus,
+  replaceToolMessageText,
   userMessageContent,
+  withoutImageParts,
 } from "./messages.js";
 import type { OrchestratorOptions, TurnResult } from "./options.js";
 import type {
@@ -55,7 +58,7 @@ import {
 import { SessionCost } from "./sessionCost.js";
 import { TurnPhaseMachine } from "./stateMachine.js";
 import { ToolBatchCoordinator } from "./toolBatchCoordinator.js";
-import { ToolCallPipeline } from "./toolCallPipeline.js";
+import { toolIsAvailable, ToolCallPipeline } from "./toolCallPipeline.js";
 import { WarningGate } from "./warningGate.js";
 import { unresolvedWarningsMessage } from "./warnings.js";
 
@@ -120,15 +123,19 @@ const RESTORE_READER = "read_file";
  */
 function recentTail(messages: readonly ChatMessage[], budget: number): ChatMessage[] {
   if (budget <= 0) return [];
-  const firstAnswer = messages.findIndex((message) => message.role === "assistant");
+  // Image bytes are provider transport, not text retained by compaction. Drop
+  // them before both measuring and carrying the tail; the textual observation
+  // stays with its tool message.
+  const visible = messages.map(withoutImageParts);
+  const firstAnswer = visible.findIndex((message) => message.role === "assistant");
   let size = 0;
-  let start = messages.length;
-  for (let index = messages.length - 1; index > firstAnswer; index -= 1) {
-    size += utf8Bytes(JSON.stringify(messages[index]));
+  let start = visible.length;
+  for (let index = visible.length - 1; index > firstAnswer; index -= 1) {
+    size += utf8Bytes(JSON.stringify(visible[index]));
     if (size > budget) break;
-    if (messages[index]!.role === "assistant") start = index;
+    if (visible[index]!.role === "assistant") start = index;
   }
-  return messages.slice(start);
+  return visible.slice(start);
 }
 
 interface CompactionCarryCandidate {
@@ -697,13 +704,16 @@ export class TurnExecution {
    * registry, in its insertion order and with its original serialization.
    */
   private toolDefinitions(): ToolDefinition[] {
-    return [...this.toolsByName.values()].map((t) => toToolDefinition(t.spec));
+    return [...this.toolsByName.values()]
+      .filter((tool) => toolIsAvailable(tool))
+      .map((tool) => toToolDefinition(tool.spec));
   }
 
   /** What the adapters still have to say before the turn closes, joined. */
   private pendingToolNotices(): string | undefined {
     const notices: string[] = [];
     for (const tool of this.toolsByName.values()) {
+      if (!toolIsAvailable(tool)) continue;
       try {
         const notice = tool.pendingNotice?.();
         if (notice) notices.push(notice);
@@ -1112,8 +1122,10 @@ export class TurnExecution {
     if (last < 0) return {};
     const withheld = this.history.splice(last + 1);
     for (const message of withheld) {
-      if (message.role !== "tool" || typeof message.content !== "string") continue;
-      this.history.push({ ...message, content: undeliveredResult(message.content) });
+      if (message.role !== "tool") continue;
+      // An undelivered image is not replaced by a placeholder: only the
+      // textual status stands in for a result the provider never accepted.
+      this.history.push({ ...message, content: undeliveredResult(messageText(message)) });
     }
     try {
       const { note, noteRejected } = await this.askForNote(
@@ -1179,10 +1191,13 @@ export class TurnExecution {
     );
     const unseen: { message: ChatMessage; bytes: number; tool: string | undefined }[] = [];
     for (const message of this.history.slice(last + 1)) {
-      if (message.role !== "tool" || typeof message.content !== "string") continue;
+      if (message.role !== "tool") continue;
+      // Only the serialized text outcome is cuttable. Image URL bytes stay
+      // out of this budget and remain attached to the tool message.
+      const text = messageText(message);
       unseen.push({
         message,
-        bytes: utf8Bytes(message.content),
+        bytes: utf8Bytes(text),
         tool: tools.get(message.tool_call_id ?? ""),
       });
     }
@@ -1204,7 +1219,7 @@ export class TurnExecution {
         left -= result.bytes;
         continue;
       }
-      const capped = capToolMessage(result.message.content as string, share, result.tool);
+      const capped = capToolMessage(messageText(result.message), share, result.tool);
       // A result that cannot be cut — not the host's own serialization — is
       // one the request cannot be made to fit around.
       if (capped === undefined || capped.cappedBytes > share) return false;
@@ -1216,7 +1231,7 @@ export class TurnExecution {
     for (const result of unseen) {
       const cut = cuts.find((candidate) => candidate.result === result);
       if (cut === undefined) continue;
-      result.message.content = cut.content;
+      result.message.content = replaceToolMessageText(result.message, cut.content).content;
       this.options.transcript.append({
         type: "tool_result_capped",
         callId: result.message.tool_call_id ?? "",
@@ -1282,14 +1297,15 @@ export class TurnExecution {
     );
     const unseen: UnseenResult[] = [];
     for (const message of this.history.slice(last + 1)) {
-      if (message.role !== "tool" || typeof message.content !== "string") continue;
+      if (message.role !== "tool") continue;
       const call = calls.get(message.tool_call_id ?? "");
       if (!call) continue;
+      const text = messageText(message);
       unseen.push({
         tool: call.name,
         arguments: call.arguments,
-        status: outcomeStatus(message.content),
-        bytes: utf8Bytes(message.content),
+        status: outcomeStatus(text),
+        bytes: utf8Bytes(text),
       });
     }
     return unseen;

@@ -48,9 +48,10 @@ export type ContentPart = TextContentPart | ImageContentPart;
 export interface ChatMessage {
   role: Role;
   /**
-   * Plain text, or an ordered array of multimodal parts. Assistant and tool
-   * messages are always strings; a user message becomes a part array only when
-   * it carries attached images alongside its text.
+   * Plain text, or an ordered array of multimodal parts. User messages become
+   * a part array when they carry attached images; a tool message may likewise
+   * carry text plus images returned by a read-only adapter. The persistent
+   * transcript keeps only the textual form of a tool result.
    */
   content: string | ContentPart[];
   /** Provider reasoning channel, preserved for Qwen-style thinking history. */

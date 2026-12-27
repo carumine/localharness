@@ -27,6 +27,7 @@ export {
 } from "./editing/patch/journal.js";
 export { describeRecovery } from "./editing/patch/recovery.js";
 export { findFilesTool } from "./filesystem/findFiles.js";
+export { viewImageTool, type ViewImageOptions } from "./filesystem/viewImage.js";
 export {
   isSensitiveEnvironmentName,
   resolveRealWithinWorkspace,
