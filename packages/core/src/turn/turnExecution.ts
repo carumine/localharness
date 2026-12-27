@@ -135,6 +135,56 @@ function recentTail(messages: readonly ChatMessage[], budget: number): ChatMessa
   return messages.slice(start);
 }
 
+interface CompactionCarryCandidate {
+  keptMessages: ChatMessage[];
+  restored: readonly RestoredFile[];
+}
+
+interface CompactionCandidateEstimate {
+  message: string;
+  bytes: number;
+  limit: number;
+}
+
+interface CompactionCandidateSelection extends CompactionCandidateEstimate {
+  carry: CompactionCarryCandidate;
+  fits: boolean;
+}
+
+/**
+ * The compaction carry steps, from most to least retained. Files are read
+ * once before this list is built; after the no-files step they stay dropped,
+ * so every later step is a smaller replacement and needs no second read.
+ */
+function compactionCarryCandidates(
+  messages: readonly ChatMessage[],
+  tailBudget: number,
+  restored: readonly RestoredFile[],
+): CompactionCarryCandidate[] {
+  const full = recentTail(messages, tailBudget);
+  return [
+    { keptMessages: full, restored },
+    { keptMessages: full, restored: [] },
+    { keptMessages: recentTail(messages, Math.floor(tailBudget / 2)), restored: [] },
+    { keptMessages: recentTail(messages, Math.floor(tailBudget / 4)), restored: [] },
+    { keptMessages: [], restored: [] },
+  ];
+}
+
+/** Try the carry steps in order and stop at the first estimate that fits. */
+function selectCompactionCandidate(
+  candidates: readonly CompactionCarryCandidate[],
+  estimate: (candidate: CompactionCarryCandidate) => CompactionCandidateEstimate,
+): CompactionCandidateSelection | undefined {
+  let last: CompactionCandidateSelection | undefined;
+  for (const candidate of candidates) {
+    const current = estimate(candidate);
+    last = { carry: candidate, ...current, fits: current.bytes <= current.limit };
+    if (last.fits) return last;
+  }
+  return last;
+}
+
 /** Full read results whose actual bytes are still present, not digest/diff pointers. */
 function pathsNamedIn(messages: readonly ChatMessage[], events: readonly TranscriptEvent[]): Set<string> {
   const paths = new Set<string>();
@@ -777,42 +827,65 @@ export class TurnExecution {
     const offset = system ? 1 : 0;
     // A refused history is the one thing a compaction must not keep a tail
     // of: its newest messages are what did not fit.
-    const keptMessages =
+    const tailMessages =
       compact && refusal === undefined
-        ? recentTail(
-            this.history.slice(offset, historyBeforeNote),
-            this.budgetChars(handoff.keepRecentRatio, usage, charsPerToken),
-          )
+        ? this.history.slice(offset, historyBeforeNote)
         : [];
+    const tailBudget = this.budgetChars(handoff.keepRecentRatio, usage, charsPerToken);
+    const fullTail = compact ? recentTail(tailMessages, tailBudget) : [];
     // Forgotten before the files are read again: the copies about to be
-    // carried are the ones a later read may point back to.
+    // carried are the ones a later read may point back to. The files are read
+    // once here and reused by every carry candidate below.
     for (const tool of this.toolsByName.values()) tool.forgetConversation?.();
-    const restored = compact
+    const restoredFiles = compact
       ? await this.restoreFiles(
           handoff.recentFiles(),
-          pathsNamedIn(keptMessages, transcript.all()),
+          pathsNamedIn(fullTail, transcript.all()),
           this.budgetChars(handoff.restoreRatio, usage, charsPerToken),
         )
       : [];
-    const message = handoff.compose(note, usage, this.plan.snapshot(), refusal, request, {
-      restored,
-      keptMessages: keptMessages.length,
-    });
     const dropped = this.history.slice(offset);
     const refreshed = await this.refreshedSystemMessage(system);
+    const estimateReplacement = compact && usage.contextSize > 0;
+    const candidates = estimateReplacement
+      ? compactionCarryCandidates(tailMessages, tailBudget, restoredFiles)
+      : [{ keptMessages: fullTail, restored: restoredFiles }];
+    const plan = this.plan.snapshot();
+    const composeCandidate = (candidate: CompactionCarryCandidate): string =>
+      handoff.compose(note, usage, plan, refusal, request, {
+        restored: candidate.restored,
+        keptMessages: candidate.keptMessages.length,
+      });
     // This is a byte estimate, not tokenization. Include fixed prompt/tool/reminder
-    // overhead and keep a generation reserve. Never install a context known to
-    // exceed this conservative budget; the old history remains recoverable.
-    if (compact && usage.contextSize > 0) {
-      const projected = [...(refreshed ? [refreshed] : []), { role: "user", content: message }, ...keptMessages];
-      const bytes = utf8Bytes(JSON.stringify(projected)) + utf8Bytes(JSON.stringify(this.toolDefinitions())) + utf8Bytes(this.composeTailReminder() ?? "");
-      const limit = Math.floor(usage.contextSize * Math.min(2, charsPerToken) * 0.7);
-      if (bytes > limit) {
-        this.history.splice(historyBeforeNote);
-        this.provider.historyReplaced();
-        throw new CompactionDeclined(`replacement exceeds estimated context budget (${bytes} bytes > ${limit}); history retained`);
-      }
+    // overhead and keep a generation reserve. Compact tries smaller carries first;
+    // only a manual compaction declines when even the summary-only one does not fit.
+    const limit = Math.floor(usage.contextSize * Math.min(2, charsPerToken) * 0.7);
+    const toolDefinitions = estimateReplacement ? this.toolDefinitions() : [];
+    const tailReminder = estimateReplacement ? this.composeTailReminder() ?? "" : "";
+    const selection = estimateReplacement
+      ? selectCompactionCandidate(candidates, (candidate) => {
+          const message = composeCandidate(candidate);
+          const projected = [
+            ...(refreshed ? [refreshed] : []),
+            { role: "user", content: message },
+            ...candidate.keptMessages,
+          ];
+          const bytes =
+            utf8Bytes(JSON.stringify(projected)) +
+            utf8Bytes(JSON.stringify(toolDefinitions)) +
+            utf8Bytes(tailReminder);
+          return { message, bytes, limit };
+        })
+      : undefined;
+    if (selection && !selection.fits && request.manual) {
+      this.history.splice(historyBeforeNote);
+      this.provider.historyReplaced();
+      throw new CompactionDeclined(`replacement exceeds estimated context budget (${selection.bytes} bytes > ${selection.limit}); history retained`);
     }
+    const carry = selection?.carry ?? candidates[0]!;
+    const keptMessages = carry.keptMessages;
+    const restored = carry.restored;
+    const message = selection?.message ?? composeCandidate(carry);
     this.history.splice(
       0,
       this.history.length,
@@ -1033,7 +1106,7 @@ export class TurnExecution {
     if (attempt.problem !== undefined) {
       this.history.push({
         role: "user",
-        content: handoff.retryInstruction(attempt.problem, request.style),
+        content: handoff.retryInstruction(attempt.problem, request.style, usage.contextSize),
       });
       attempt = await ask();
     }

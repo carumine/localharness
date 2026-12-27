@@ -19,8 +19,8 @@ import { historyFromEvents } from "../src/replay.js";
 import { Transcript } from "../src/transcript.js";
 import { TurnOrchestrator, type GenerateFn } from "../src/orchestrator.js";
 
-/** A read_file that answers every path with its own name. */
-function reader(): ToolAdapter & { reads: string[] } {
+/** A read_file that answers every path with its own name, or fixed text. */
+function reader(text?: string): ToolAdapter & { reads: string[] } {
   const reads: string[] = [];
   return {
     reads,
@@ -33,7 +33,7 @@ function reader(): ToolAdapter & { reads: string[] } {
     async execute(args): Promise<RawExecution> {
       reads.push(String(args.path));
       return {
-        observations: [{ timestamp: "t", message: `text of ${String(args.path)}`, source: "stdout" }],
+        observations: [{ timestamp: "t", message: text ?? `text of ${String(args.path)}`, source: "stdout" }],
         changedPaths: [],
       };
     },
@@ -78,6 +78,74 @@ function script(steps: { message: ChatMessage; promptTokens: number }[]) {
 
 function compactions(transcript: Transcript): ContextHandoffEvent[] {
   return transcript.all().filter((event): event is ContextHandoffEvent => event.type === "context_handoff");
+}
+
+/** Valid assistant/tool exchanges, with enough bytes to exercise every carry step. */
+function toolHistory(size: number): ChatMessage[] {
+  const history: ChatMessage[] = [];
+  for (let index = 0; index < 6; index += 1) {
+    history.push(
+      { role: "user", content: `u${index}-${"u".repeat(size)}` },
+      {
+        role: "assistant",
+        content: `a${index}-${"a".repeat(size)}`,
+        tool_calls: [
+          { id: `c${index}`, type: "function", function: { name: "probe", arguments: "{}" } },
+        ],
+      },
+      { role: "tool", tool_call_id: `c${index}`, content: `r${index}-${"r".repeat(size)}` },
+    );
+  }
+  return history;
+}
+
+/** Add a file to the controller after construction, before the manual compaction. */
+function recordFileRead(transcript: Transcript, path: string): void {
+  transcript.append({
+    type: "tool_call_proposed",
+    request: { callId: "recorded-read", name: "read_file", arguments: { path } },
+  });
+  transcript.append({
+    type: "tool_call_finished",
+    callId: "recorded-read",
+    outcome: {
+      status: "succeeded",
+      observations: [{ timestamp: "t", source: "stdout", message: "old text" }],
+      changedPaths: [{ path, expectedKind: "file", operation: "update" }],
+      verification: { status: "success", details: "ok" },
+    },
+  });
+}
+
+async function seededCompaction(historySize: number, contextSize: number) {
+  const tool = reader("x".repeat(500));
+  const transcript = new Transcript();
+  const { generate } = script([{ message: text(SUMMARY), promptTokens: 0 }]);
+  const orchestrator = new TurnOrchestrator({
+    generate,
+    tools: [tool],
+    transcript,
+    systemMessage: "system rules",
+    initialHistory: toolHistory(historySize),
+    getContextSize: () => contextSize,
+    contextHandoff: {
+      triggerRatio: 0.8,
+      style: "compact",
+      keepRecentRatio: 0.3,
+      restoreRatio: 0.3,
+    },
+  });
+  recordFileRead(transcript, "a.ts");
+  const result = await orchestrator.compact();
+  return { result, event: compactions(transcript)[0], tool };
+}
+
+function keptLabels(event: ContextHandoffEvent | undefined): string[] {
+  return (event?.keptMessages ?? []).map((message) => {
+    if (message.role === "assistant") return message.content.slice(0, 2);
+    if (message.role === "tool") return message.tool_call_id ?? "tool";
+    return "user";
+  });
 }
 
 describe("compaction", () => {
@@ -256,6 +324,128 @@ describe("compaction", () => {
     await orchestrator.runTurn("and now?");
     expect(refreshSystemPrompt).toHaveBeenCalledTimes(1);
     expect(sent[2]![0]).toEqual({ role: "system", content: "system rules\n\nmemory: a fact" });
+  });
+});
+
+describe("compaction fallback", () => {
+  const fullTail = [
+    "a1", "c1", "user", "a2", "c2", "user", "a3", "c3", "user", "a4", "c4", "user", "a5", "c5",
+  ];
+
+  // These sizes put each conversation on a different side of the unchanged
+  // byte estimate, while every retained tail contains complete tool exchanges.
+  it.each([
+    { name: "full tail with files", historySize: 50, contextSize: 4_000, kept: fullTail, files: true },
+    { name: "full tail without files", historySize: 100, contextSize: 4_000, kept: fullTail, files: false },
+    {
+      name: "half tail",
+      historySize: 200,
+      contextSize: 5_000,
+      kept: ["a3", "c3", "user", "a4", "c4", "user", "a5", "c5"],
+      files: false,
+    },
+    {
+      name: "quarter tail",
+      historySize: 200,
+      contextSize: 4_000,
+      kept: ["a4", "c4", "user", "a5", "c5"],
+      files: false,
+    },
+    { name: "summary only", historySize: 300, contextSize: 3_000, kept: [], files: false },
+  ])("installs the $name step", async ({ historySize, contextSize, kept, files }) => {
+    const { result, event, tool } = await seededCompaction(historySize, contextSize);
+    expect(result.compacted).toBe(true);
+    const handoff = event!;
+    expect(keptLabels(handoff)).toEqual(kept);
+    expect(handoff.keptMessages ?? []).toHaveLength(kept.length);
+    expect(handoff.message.includes("the most recent messages follow this one unchanged")).toBe(kept.length > 0);
+    expect(handoff.restoredFiles).toEqual(files ? ["a.ts"] : undefined);
+    expect(handoff.message.includes('<file path="a.ts">')).toBe(files);
+    // Candidate evaluation reuses the one disk read, even when files are dropped.
+    expect(tool.reads).toEqual(["a.ts"]);
+
+    const retained = handoff.keptMessages ?? [];
+    if (retained.length > 0) expect(retained[0]?.role).toBe("assistant");
+    for (const [index, message] of retained.entries()) {
+      if (message.role !== "tool") continue;
+      const callId = message.tool_call_id;
+      expect(
+        retained.slice(0, index).some(
+          (candidate) =>
+            candidate.role === "assistant" &&
+            candidate.tool_calls?.some((call) => call.id === callId),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("keeps an automatic turn alive when even the summary is too large", async () => {
+    const oversizedSummary = `Goal: ${"detail ".repeat(2_000)}\nNext: finish`;
+    const { generate, sent } = script([
+      { message: read("c1", "a.ts"), promptTokens: 850 },
+      { message: text(oversizedSummary), promptTokens: 0 },
+      { message: text("done"), promptTokens: 100 },
+    ]);
+    const transcript = new Transcript();
+    const result = await new TurnOrchestrator({
+      generate,
+      tools: [reader()],
+      transcript,
+      systemMessage: "system rules",
+      getContextSize: () => 1_000,
+      contextHandoff: {
+        triggerRatio: 0.8,
+        style: "compact",
+        keepRecentRatio: 0.3,
+        restoreRatio: 0.1,
+      },
+    }).runTurn("go");
+
+    expect(result.stopReason).toBe("completed");
+    expect(result.finalText).toBe("done");
+    const [event] = compactions(transcript);
+    expect(event).toMatchObject({
+      reason: "context_pressure",
+      style: "compact",
+      noteSource: "model",
+    });
+    expect(event?.keptMessages).toBeUndefined();
+    expect(event?.restoredFiles).toBeUndefined();
+    expect(sent[2]?.at(-1)?.content).toBe(event?.message);
+  });
+
+  it("declines an oversized /compact without changing the conversation", async () => {
+    const oversizedSummary = `Goal: ${"detail ".repeat(2_000)}\nNext: finish`;
+    const initialHistory: ChatMessage[] = [
+      { role: "user", content: "work" },
+      text("original answer"),
+    ];
+    const { generate, sent } = script([
+      { message: text(oversizedSummary), promptTokens: 0 },
+      { message: text("continued"), promptTokens: 100 },
+    ]);
+    const transcript = new Transcript();
+    const orchestrator = new TurnOrchestrator({
+      generate,
+      tools: [],
+      transcript,
+      systemMessage: "system rules",
+      initialHistory,
+      getContextSize: () => 1_000,
+    });
+
+    const declined = await orchestrator.compact();
+    expect(declined.compacted).toBe(false);
+    expect(declined.detail).toContain("replacement exceeds estimated context budget");
+    expect(compactions(transcript)).toHaveLength(0);
+
+    const result = await orchestrator.runTurn("continue");
+    expect(result.stopReason).toBe("completed");
+    expect(sent[1]).toEqual([
+      { role: "system", content: "system rules" },
+      ...initialHistory,
+      { role: "user", content: "continue" },
+    ]);
   });
 });
 

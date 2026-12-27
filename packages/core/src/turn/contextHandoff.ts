@@ -283,8 +283,6 @@ export class ContextHandoffController {
   private contextChanges = 0;
   /** Read-only contexts since the last verified modification. */
   private readonly previousReadOnlyContexts: Set<string>[] = [];
-  /** The window used by the note request, including its retry. */
-  private noteContextSize = 0;
   private lastSeq = -1;
   private lastUsage: HandoffUsage | undefined;
   /**
@@ -523,7 +521,6 @@ export class ContextHandoffController {
     afterRefusal = false,
     request: HandoffRequest = { style: "handoff" },
   ): string {
-    this.noteContextSize = usage.contextSize;
     if (request.style === "compact") return compactInstruction(usage, afterRefusal, request);
     const percent = Math.round((usage.used / usage.contextSize) * 100);
     const words = handoffNoteWords(usage.contextSize);
@@ -550,17 +547,18 @@ export class ContextHandoffController {
   retryInstruction(
     problem: string,
     style: ContextHandoffStyle = "handoff",
-    contextSize?: number,
+    contextSize = 0,
   ): string {
     if (style === "compact") {
+      const words = compactNoteWords(contextSize);
       return [
         COMPACTION_MARKER,
         `That was not a usable summary: ${problem}. Nothing you call will be executed now.`,
-        "Reply with the summary itself and nothing else, in at most about 400 words, under these headings:",
+        `Reply with the summary itself and nothing else, in at most about ${words} words, under these headings:`,
         ...COMPACT_HEADINGS,
       ].join("\n");
     }
-    const words = handoffNoteWords(contextSize ?? this.noteContextSize);
+    const words = handoffNoteWords(contextSize);
     return [
       HANDOFF_MARKER,
       `That was not a usable note: ${problem}. Nothing you call will be executed now.`,
@@ -864,8 +862,13 @@ const COMPACT_HEADINGS = [
   "Files: each file read or changed, why it matters and what was changed in it. Quote a few lines only where a signature or a detail is essential.",
   "Errors: the errors met and how each was fixed, and everything the user corrected.",
   "Done: what was completed and how it was verified.",
+  HANDOFF_MAP_INSTRUCTION,
   "Next: the remaining steps in order, starting with the very next one, and exactly where the work stopped.",
 ];
+
+function compactNoteWords(contextSize: number): number {
+  return contextSize > 0 ? Math.max(400, handoffNoteWords(contextSize)) : 400;
+}
 
 function compactInstruction(
   usage: HandoffUsage,
@@ -891,7 +894,7 @@ function compactInstruction(
     `${why} Everything above will be replaced by the summary you write now; the most ` +
       "recent messages and the current text of the files used last are kept beside it. " +
       "Do not call any tool.",
-    "Write an operational summary in at most about 400 words. Prioritize the unfinished " +
+    `Write an operational summary in at most about ${compactNoteWords(usage.contextSize)} words. Prioritize the unfinished ` +
       "step, remaining constraints, latest build/test results, and failed approaches not to " +
       "repeat. The host carries the original request, changed paths and recent command " +
       "outcomes separately: do not repeat them in detail. Use these headings:",

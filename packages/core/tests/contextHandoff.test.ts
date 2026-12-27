@@ -1098,7 +1098,7 @@ describe("handoff note sizing and host read history", () => {
       const controller = new ContextHandoffController({ triggerRatio: 0.8 });
       const requestUsage = { used: contextSize / 2, contextSize };
       const instruction = controller.instruction(requestUsage);
-      const retry = controller.retryInstruction("bad");
+      const retry = controller.retryInstruction("bad", "handoff", contextSize);
       for (const request of [instruction, retry]) {
         expect(request).toContain("Map: every place that still has to change");
         expect(request).toContain("Whatever is missing here has to be searched for again.");
@@ -1108,14 +1108,25 @@ describe("handoff note sizing and host read history", () => {
       }
     }
 
-    const compact = new ContextHandoffController({ triggerRatio: 0.8 });
-    const compactUsage = { used: 100_000, contextSize: 196_608 };
-    const instruction = compact.instruction(compactUsage, false, { style: "compact" });
-    const retry = compact.retryInstruction("bad", "compact");
-    for (const request of [instruction, retry]) {
+    for (const [contextSize, words] of [[32_768, 400], [196_608, 1_200]] as const) {
+      const compact = new ContextHandoffController({ triggerRatio: 0.8 });
+      const compactUsage = { used: contextSize / 2, contextSize };
+      const instruction = compact.instruction(compactUsage, false, { style: "compact" });
+      const retry = compact.retryInstruction("bad", "compact", contextSize);
+      for (const request of [instruction, retry]) {
+        expect(request).toContain(`at most about ${words} words`);
+        expect(request).toContain("Map: every place that still has to change");
+        expect(request.indexOf("Done:")).toBeLessThan(request.indexOf("Map:"));
+        expect(request.indexOf("Map:")).toBeLessThan(request.indexOf("Next:"));
+      }
+    }
+
+    const unknownWindow = new ContextHandoffController({ triggerRatio: 0.8 });
+    for (const request of [
+      unknownWindow.instruction({ used: 0, contextSize: 0 }, false, { style: "compact" }),
+      unknownWindow.retryInstruction("bad", "compact", 0),
+    ]) {
       expect(request).toContain("at most about 400 words");
-      expect(request).not.toContain("Map:");
-      expect(request).not.toContain("1200 words");
     }
   });
 
