@@ -35,12 +35,21 @@ describe("host settings", () => {
     expect(resolved.config.retiredKeys).toEqual(["mirror"]);
   });
 
+  it("ignores the retired receiver section without validating it and reports it", () => {
+    const resolved = resolveProfile(
+      doc({ webHost: { mirror: { tokenFile: 42, retentionDays: "old" } } }),
+      "local",
+    );
+    expect(resolved.hostSettings).toEqual({ webHost: {} });
+    expect(resolved.config.retiredKeys).toContain("webHost.mirror");
+  });
+
   it("refuse unknown root keys and unknown keys inside each section", () => {
     expect(() => resolveProfile(doc({ mirorr: {} }))).toThrow(/unknown key "config.mirorr"/u);
     expect(settings({ mirror: { urll: "x" } })).toBeUndefined();
     expect(() => settings({ remote: { url: "http://a:1", token: "x" } })).toThrow(ConfigError);
     expect(() => settings({ webHost: { noAuth: true } })).toThrow(/unknown key "webHost.noAuth"/u);
-    expect(() => settings({ webHost: { mirror: { token: "x" } } })).toThrow(/webHost.mirror.token/u);
+    expect(settings({ webHost: { mirror: { token: "x" } } })).toEqual({ webHost: {} });
     // A typo in the machine settings fails whichever profile is requested.
     expect(() => resolveProfile(doc({ remote: { url: "ftp://x" } }), "local")).toThrow(ConfigError);
   });
@@ -77,7 +86,6 @@ describe("host settings", () => {
               vapidSubject: "mailto:me@example.org",
               webhook: "https://ntfy.example.org/lh",
             },
-            mirror: { tokenFile: "~/.localharness/mirror.token", retentionDays: 14, maxMb: 4096 },
             published: {
               tokenFile: "~/.localharness/published.token",
               baseUrl: "https://chat.example.org/a/",
@@ -99,7 +107,6 @@ describe("host settings", () => {
             vapidSubject: "mailto:me@example.org",
             webhook: "https://ntfy.example.org/lh",
           },
-          mirror: { tokenFile: "~/.localharness/mirror.token", retentionDays: 14, maxMb: 4096 },
           published: {
             tokenFile: "~/.localharness/published.token",
             baseUrl: "https://chat.example.org/a",
@@ -127,8 +134,6 @@ describe("host settings", () => {
     });
 
     it("needs the token of each hub it turns on", () => {
-      expect(() => settings({ webHost: { mirror: { retentionDays: 3 } } })).toThrow(/webHost.mirror.tokenFile/u);
-      expect(() => settings({ webHost: { mirror: { tokenFile: "~/t", maxMb: 8 } } })).toThrow(/>= 16/u);
       expect(() => settings({ webHost: { published: { baseUrl: "https://x.example/a" } } })).toThrow(
         /webHost.published.tokenFile/u,
       );

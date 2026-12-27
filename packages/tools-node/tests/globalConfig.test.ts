@@ -264,6 +264,15 @@ describe("loadHostSettings", () => {
     });
   });
 
+  it("loads and reports the retired receiver section without validating it", async () => {
+    const path = await write("webHost:\n  mirror:\n    tokenFile: [not, a, path]\n");
+    expect(await loadHostSettings({ LOCALHARNESS_CONFIG: path })).toEqual({
+      path,
+      settings: { webHost: {} },
+      retiredKeys: ["webHost.mirror"],
+    });
+  });
+
   it("names the file in a mistake inside the machine settings", async () => {
     const path = await write("remote:\n  url: http://host:4317/path\nprofiles:\n  local: {}\n");
     await expect(loadHostSettings({ LOCALHARNESS_CONFIG: path })).rejects.toThrow(path);

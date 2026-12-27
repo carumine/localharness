@@ -18,11 +18,9 @@
  *
  * The purpose is a domain, not a label: it feeds the key derivation, the AAD
  * and the segment header, and a decoder refuses a record whose header names
- * another purpose. `mirror` therefore keeps the hub's copies of chats that run
- * on other machines from being readable as this machine's transcripts, or
- * replayable as them.
+ * another purpose.
  */
-export type StoragePurpose = "transcript" | "run" | "mirror";
+export type StoragePurpose = "transcript" | "run";
 
 export interface LineCodec {
   /**

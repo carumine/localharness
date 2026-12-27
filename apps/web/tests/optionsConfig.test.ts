@@ -17,7 +17,6 @@ const TAILNET: WebHostConfig = {
   authTokenFile: "~/.localharness/web-token",
   resumeLast: true,
   notifications: { vapidSubject: "mailto:me@example.org", webhook: "https://ntfy.example.org/lh" },
-  mirror: { tokenFile: "~/.localharness/mirror.token", retentionDays: 14 },
   published: { tokenFile: "/srv/lh/published.token", baseUrl: "https://chat.example.org/a" },
 };
 
@@ -38,8 +37,6 @@ describe("web options from config.yaml", () => {
       resumeLast: true,
       vapidSubject: "mailto:me@example.org",
       notifyWebhook: "https://ntfy.example.org/lh",
-      mirrorTokenFile: join(homedir(), ".localharness/mirror.token"),
-      mirrorRetentionDays: 14,
       publishedTokenFile: "/srv/lh/published.token",
       publishedBaseUrl: "https://chat.example.org/a",
     });
@@ -51,8 +48,6 @@ describe("web options from config.yaml", () => {
       "resumeLast",
       "notifications.vapidSubject",
       "notifications.webhook",
-      "mirror.tokenFile",
-      "mirror.retentionDays",
       "published.tokenFile",
       "published.baseUrl",
     ]);
@@ -60,20 +55,53 @@ describe("web options from config.yaml", () => {
 
   it("let each flag win over its key, and a list of flags replace the file's list", () => {
     const options = parseWebOptions(
-      ["--host", "127.0.0.1", "--port", "4317", "--allowed-host", "lan.example", "--mirror-token-file", "/tmp/m"],
+      ["--host", "127.0.0.1", "--port", "4317", "--allowed-host", "lan.example"],
       TAILNET,
     );
     expect(options).toMatchObject({
       host: "127.0.0.1",
       port: 4317,
       allowedHosts: ["lan.example"],
-      mirrorTokenFile: "/tmp/m",
       // Not given as flags: still from the file.
-      mirrorRetentionDays: 14,
       authTokenFile: join(homedir(), ".localharness/web-token"),
     });
     expect(options.fromConfig).not.toContain("host");
     expect(options.fromConfig).not.toContain("allowedHosts");
+  });
+
+  it("ignores retired mirror options without validating their values", () => {
+    const options = parseWebOptions(
+      [
+        "--mirror-token-file", "/tmp/m",
+        "--mirror-retention-days", "not-a-number",
+        "--mirror-max-mb=8",
+        "--port", "0",
+      ],
+      TAILNET,
+    );
+    expect(options).toMatchObject({
+      port: 0,
+      retiredOptions: ["--mirror-token-file", "--mirror-retention-days", "--mirror-max-mb"],
+    });
+    expect(options).not.toHaveProperty("mirrorTokenFile");
+    expect(options).not.toHaveProperty("mirrorRetentionDays");
+    expect(options).not.toHaveProperty("mirrorMaxMb");
+  });
+
+  it("does not consume the next flag when a retired option has no value", () => {
+    const options = parseWebOptions(["--mirror-token-file", "--port", "0"], TAILNET);
+    expect(options).toMatchObject({ port: 0, retiredOptions: ["--mirror-token-file"] });
+  });
+
+  it("ignores a retired value that begins with a single dash", () => {
+    const options = parseWebOptions(
+      ["--mirror-retention-days", "-1", "--port", "0"],
+      TAILNET,
+    );
+    expect(options).toMatchObject({
+      port: 0,
+      retiredOptions: ["--mirror-retention-days"],
+    });
   });
 
   it("keep the file's token out under --no-auth, and its resumeLast out under --resume", () => {

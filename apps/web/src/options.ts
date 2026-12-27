@@ -32,15 +32,8 @@ export interface WebOptions {
   vapidSubject?: string;
   /** An ntfy-style URL that also receives every notification; off by default. */
   notifyWebhook?: string;
-  /**
-   * File holding the token a machine presents to mirror one of its chats here.
-   * Absent — the default — this host mirrors nothing.
-   */
-  mirrorTokenFile?: string;
-  /** How long a mirrored chat is kept after its owner last spoke; default 7 days. */
-  mirrorRetentionDays?: number;
-  /** Ceiling for all the mirror copies together, in MiB; default 2048. */
-  mirrorMaxMb?: number;
+  /** Retired `--mirror-*` options found and ignored during parsing. */
+  retiredOptions?: readonly string[];
   /**
    * Artifact hub: `--published-token-file`, the credential another machine
    * presents to deposit a published page. Absent, this host serves no hub:
@@ -60,7 +53,7 @@ export interface WebOptions {
   version?: boolean;
   /**
    * The `webHost:` keys of config.yaml that supplied a value no flag gave, in
-   * the file's spelling (`port`, `mirror.tokenFile`); absent when none did.
+   * the file's spelling (`port`, `notifications.webhook`); absent when none did.
    * The startup banner names them, so where a setting came from is never a guess.
    */
   fromConfig?: string[];
@@ -85,8 +78,6 @@ Usage
                    [--resume <chat-id> | --resume-last]
                    [--vapid-key-file <path>] [--vapid-subject <uri>]
                    [--notify-webhook <url>]
-                   [--mirror-token-file <path> [--mirror-retention-days <n>]
-                    [--mirror-max-mb <n>]]
                    [--published-token-file <path> --published-base-url <url>]
                    [--published-dir <path>] [--published-retention-days <n>]
                    [--published-max-mb <n>]
@@ -145,23 +136,6 @@ Phone notifications
   --notify-webhook <url>    Also POST each notice, ntfy style, to this http or
                             https URL. Default: off.
 
-Mirrored chats from other machines
-  Another machine — a CLI or an editor session on a laptop — can push a copy of
-  one of its chats here, so a page on this hub watches it work. The copy is
-  read-only: nothing on this host can steer it, and the chat keeps running and
-  answering for its owner. Off by default.
-  --mirror-token-file <path>
-                            Accept mirrored chats whose owner presents this
-                            token (private file, at least 24 characters) as
-                            Authorization: Bearer. It grants the mirror and
-                            nothing else: not the page, not the session, not
-                            its tools. Default: off, no mirror is accepted.
-  --mirror-retention-days <n>
-                            Forget a mirrored chat this long after its owner
-                            last sent anything. Integer ≥ 1. Default: 7.
-  --mirror-max-mb <n>       Ceiling for all the copies together; the quietest
-                            chats go first. Integer ≥ 16. Default: 2048.
-
 Artifact hub
   Off by default. With it this host keeps copies of pages other machines
   publish: they arrive on POST /api/published with the push token and are read
@@ -195,7 +169,7 @@ Configuration file
   the webHost: section of ~/.localharness/config.yaml (or LOCALHARNESS_CONFIG),
   next to profiles:. The keys follow the flags: host, port, allowedHosts (a
   list), authTokenFile, resumeLast, notifications.{vapidKeyFile, vapidSubject,
-  webhook}, mirror.{tokenFile, retentionDays, maxMb}, published.{tokenFile,
+  webhook}, published.{tokenFile,
   baseUrl, directory, retentionDays, maxMb}. A flag given here wins over its
   key; --allowed-host given here replaces the whole list. Paths may start
   with ~. The startup lines name the keys that were used.
@@ -288,6 +262,39 @@ function parseWebhookUrl(value: string): string {
 }
 
 /**
+ * Remove retired mirror options before the strict parser sees them. Their
+ * values are deliberately not validated: an existing service must be able to
+ * restart with its old invocation. A separate value is consumed only when it
+ * is not another option, so flags such as --help keep their meaning.
+ */
+function extractRetiredMirrorOptions(argv: readonly string[]): {
+  args: string[];
+  retiredOptions: string[];
+} {
+  const args: string[] = [];
+  const retiredOptions: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index]!;
+    if (!argument.startsWith("--mirror-")) {
+      args.push(argument);
+      continue;
+    }
+    const name = argument.split("=", 1)[0]!;
+    if (!retiredOptions.includes(name)) retiredOptions.push(name);
+    const next = argv[index + 1];
+    if (
+      !argument.includes("=") &&
+      next !== undefined &&
+      !next.startsWith("--") &&
+      next !== "-h"
+    ) {
+      index += 1;
+    }
+  }
+  return { args, retiredOptions };
+}
+
+/**
  * Parse the arguments into options, or throw `WebUsageError`.
  *
  * The port is checked twice — a digits-only shape, then a real port range —
@@ -295,6 +302,7 @@ function parseWebhookUrl(value: string): string {
  * ports.
  */
 export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): WebOptions {
+  const { args, retiredOptions } = extractRetiredMirrorOptions(argv);
   let port: number | undefined;
   let host: string | undefined;
   const allowedHosts: string[] = [];
@@ -306,9 +314,6 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
   let vapidKeyFile: string | undefined;
   let vapidSubject: string | undefined;
   let notifyWebhook: string | undefined;
-  let mirrorTokenFile: string | undefined;
-  let mirrorRetentionDays: number | undefined;
-  let mirrorMaxMb: number | undefined;
   let publishedTokenFile: string | undefined;
   let publishedBaseUrl: string | undefined;
   let publishedDir: string | undefined;
@@ -317,8 +322,8 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
   let help = false;
   let version = false;
 
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index]!;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index]!;
     if (argument === "--help" || argument === "-h") {
       help = true;
       continue;
@@ -345,16 +350,13 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
       argument === "--vapid-key-file" ||
       argument === "--vapid-subject" ||
       argument === "--notify-webhook" ||
-      argument === "--mirror-token-file" ||
-      argument === "--mirror-retention-days" ||
-      argument === "--mirror-max-mb" ||
       argument === "--published-token-file" ||
       argument === "--published-base-url" ||
       argument === "--published-dir" ||
       argument === "--published-retention-days" ||
       argument === "--published-max-mb"
     ) {
-      const value = argv[index + 1];
+      const value = args[index + 1];
       if (value === undefined || value.startsWith("--")) {
         throw new WebUsageError(`${argument} requires a value`);
       }
@@ -371,16 +373,6 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
       }
       if (argument === "--vapid-subject") vapidSubject = parseVapidSubject(value);
       if (argument === "--notify-webhook") notifyWebhook = parseWebhookUrl(value);
-      if (argument === "--mirror-token-file") {
-        if (value.trim() === "") throw new WebUsageError("--mirror-token-file requires a path");
-        mirrorTokenFile = value;
-      }
-      if (argument === "--mirror-retention-days") {
-        mirrorRetentionDays = parsePositiveInteger(value, "--mirror-retention-days", 1);
-      }
-      if (argument === "--mirror-max-mb") {
-        mirrorMaxMb = parsePositiveInteger(value, "--mirror-max-mb", 16);
-      }
       if (argument === "--published-token-file") {
         if (value.trim() === "") throw new WebUsageError("--published-token-file requires a path");
         publishedTokenFile = value;
@@ -446,9 +438,6 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
       "notifications.webhook",
       file.notifications?.webhook === undefined ? undefined : parseWebhookUrl(file.notifications.webhook),
     );
-    mirrorTokenFile = take(mirrorTokenFile, "mirror.tokenFile", path(file.mirror?.tokenFile));
-    mirrorRetentionDays = take(mirrorRetentionDays, "mirror.retentionDays", file.mirror?.retentionDays);
-    mirrorMaxMb = take(mirrorMaxMb, "mirror.maxMb", file.mirror?.maxMb);
     publishedTokenFile = take(publishedTokenFile, "published.tokenFile", path(file.published?.tokenFile));
     publishedBaseUrl = take(publishedBaseUrl, "published.baseUrl", file.published?.baseUrl);
     publishedDir = take(publishedDir, "published.directory", path(file.published?.directory));
@@ -472,9 +461,6 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
       ...(vapidKeyFile ? { vapidKeyFile } : {}),
       ...(vapidSubject ? { vapidSubject } : {}),
       ...(notifyWebhook ? { notifyWebhook } : {}),
-      ...(mirrorTokenFile ? { mirrorTokenFile } : {}),
-      ...(mirrorRetentionDays !== undefined ? { mirrorRetentionDays } : {}),
-      ...(mirrorMaxMb !== undefined ? { mirrorMaxMb } : {}),
       ...(publishedTokenFile ? { publishedTokenFile } : {}),
       ...(publishedBaseUrl ? { publishedBaseUrl } : {}),
       ...(publishedDir ? { publishedDir } : {}),
@@ -482,6 +468,7 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
       ...(publishedMaxMb !== undefined ? { publishedMaxMb } : {}),
       help,
       ...(version ? { version } : {}),
+      ...(retiredOptions.length > 0 ? { retiredOptions } : {}),
       ...(fromConfig.length > 0 ? { fromConfig } : {}),
     });
   } catch (error) {
@@ -516,9 +503,6 @@ function checkWebOptions(options: WebOptions): WebOptions {
     version,
     resume,
     resumeLast,
-    mirrorTokenFile,
-    mirrorRetentionDays,
-    mirrorMaxMb,
     publishedTokenFile,
     publishedBaseUrl,
     publishedDir,
@@ -546,14 +530,6 @@ function checkWebOptions(options: WebOptions): WebOptions {
 
   if (resume !== undefined && resumeLast) {
     throw new WebUsageError("--resume and --resume-last cannot be used together");
-  }
-
-  // A mirror ceiling or a retention with nothing to mirror would be a flag
-  // that silently does nothing: the mirror is its token, or it is not on.
-  if (mirrorTokenFile === undefined && (mirrorRetentionDays !== undefined || mirrorMaxMb !== undefined)) {
-    throw new WebUsageError(
-      "--mirror-retention-days and --mirror-max-mb need --mirror-token-file: without a token this host accepts no mirrored chat",
-    );
   }
 
   // The hub is one decision, not five: enabling it and naming both of its

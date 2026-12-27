@@ -7,7 +7,9 @@ import {
   validateConfig,
 } from "../src/config.js";
 
-const PROFILE_RETIRED_KEYS = RETIRED_KEYS.filter((key) => key !== "mirror");
+const PROFILE_RETIRED_KEYS = RETIRED_KEYS.filter(
+  (key) => key !== "mirror" && key !== "webHost.mirror",
+);
 
 function profileWithRetiredKeys() {
   return {
@@ -92,6 +94,18 @@ describe("retired configuration keys", () => {
     expect(resolved.config.retiredKeys).toContain("mirror");
     expect(() =>
       resolveProfile({ profiles: { default: { mirror: { invalid: true } } } }),
+    ).toThrow(/unknown key/);
+  });
+
+  it("retires webHost.mirror at the document root but not inside a profile", () => {
+    const resolved = resolveProfile({
+      webHost: { mirror: { invalid: "not validated" } },
+      profiles: { default: {} },
+    });
+    expect(resolved.config.retiredKeys).toContain("webHost.mirror");
+    expect(resolved.hostSettings).toEqual({ webHost: {} });
+    expect(() =>
+      resolveProfile({ profiles: { default: { webHost: { mirror: { invalid: true } } } } }),
     ).toThrow(/unknown key/);
   });
 

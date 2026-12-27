@@ -3,9 +3,7 @@
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { EventBroker, mirrorHttpHelpers, startWebServer } from "./host/server.js";
-import { MirrorRoutes } from "./host/mirrorRoutes.js";
-import { MirrorStore } from "./host/mirrorStore.js";
+import { EventBroker, startWebServer } from "./host/server.js";
 import {
   DEFAULT_VAPID_SUBJECT,
   isLoopbackAddress,
@@ -67,6 +65,11 @@ export async function startWeb(
   const infoOnly = argv.some((argument) => argument === "--help" || argument === "-h" || argument === "--version");
   const hostSettings = infoOnly ? undefined : await loadHostSettings(process.env);
   const options = parseWebOptions(argv, hostSettings?.settings?.webHost);
+  if (options.retiredOptions !== undefined && options.retiredOptions.length > 0) {
+    process.stderr.write(
+      `LocalHarness Web warning: Retired CLI options are ignored (${options.retiredOptions.join(", ")}); you can remove them from the invocation.\n`,
+    );
+  }
   if (options.help) {
     process.stdout.write(`${WEB_USAGE}\n`);
     return;
@@ -79,14 +82,6 @@ export async function startWeb(
   // Read before anything starts: a token file that is missing, too open or
   // too short stops the host rather than leaving it up without a credential.
   const authToken = options.authTokenFile ? await readAuthToken(options.authTokenFile) : undefined;
-  // The mirror token is a second, narrower credential: it lets another machine
-  // push copies of a chat that runs there, and nothing else. Read before
-  // anything starts, so a file with the wrong mode stops the service instead of
-  // leaving a hub that silently accepts nobody.
-  const mirrorToken = options.mirrorTokenFile
-    ? await readAuthToken(options.mirrorTokenFile, "--mirror-token-file")
-    : undefined;
-
   // The artifact hub, when this host was asked to keep other machines' pages.
   // Its push token is read before the listener opens for the same reason the
   // chat token is: a hub that cannot authenticate its writers must not come up
@@ -127,34 +122,6 @@ export async function startWeb(
   );
   const active = session;
 
-  // Copies of chats that run on other machines, kept beside this host's own and
-  // written through the same storage codec: encrypted at rest when the chats
-  // are, under a purpose of their own so a copy can never be read as one of
-  // this machine's transcripts. A locked store cannot write them, so the mirror
-  // stays off and says so at startup rather than failing on the first batch.
-  let mirrorStore: MirrorStore | undefined;
-  let mirror: MirrorRoutes | undefined;
-  if (mirrorToken !== undefined) {
-    if (active.storage.locked) {
-      process.stderr.write(
-        "LocalHarness Web: the storage key is not unlocked, so mirrored chats have nowhere to be written; --mirror-token-file is ignored.\n",
-      );
-    } else {
-      mirrorStore = new MirrorStore({
-        codec: () => active.storage.codec("mirror"),
-        ...(options.mirrorRetentionDays === undefined ? {} : { retentionDays: options.mirrorRetentionDays }),
-        ...(options.mirrorMaxMb === undefined ? {} : { maxTotalBytes: options.mirrorMaxMb * 1024 * 1024 }),
-      });
-      mirror = new MirrorRoutes({ store: mirrorStore, broker, mirrorToken, http: mirrorHttpHelpers });
-      // Retention is counted from the owner's last event, and a hub runs for
-      // weeks: the store forgets quiet copies now and then every hour, not only
-      // at startup, and stops with `close()` below.
-      await mirrorStore.startRetention((error) => {
-        process.stderr.write(`LocalHarness Web could not forget old mirrored chats: ${String(error)}\n`);
-      });
-    }
-  }
-
   let startupNote = startupChat.note;
   if (startupChat.id !== undefined && options.resume !== undefined) {
     // An explicit --resume that does not open stops the start (exit 1).
@@ -187,7 +154,6 @@ export async function startWeb(
     ...(authToken ? { authToken } : {}),
     ...(published ? { published } : {}),
     notifications: notificationRoutes(pushStore, notifier),
-    ...(mirror ? { mirror } : {}),
   });
   active.start(() => broker.clientCount > 0);
 
@@ -213,13 +179,6 @@ export async function startWeb(
         : isLoopbackAddress(options.host) && options.allowedHosts.length === 0
           ? []
           : ["This surface has no authentication: whoever reaches the port can use the chat."]),
-      ...(mirror
-        ? [
-            `Mirrored chats: accepted from an owner holding the token in ${options.mirrorTokenFile}; copies are read-only here${
-              mirrorStore === undefined ? "" : ` and live in ${mirrorStore.root}`
-            }.`,
-          ]
-        : []),
       ...(published
         ? [
             `Artifact hub: another machine deposits pages on POST ${published.pushPath} with the push token; they read at ${published.publicBaseUrl}/… with the chat token.`,
@@ -239,7 +198,7 @@ export async function startWeb(
   const close = async (): Promise<void> => {
     if (closing) return;
     closing = true;
-    await Promise.allSettled([server.close(), active.dispose(), notifier.settle(), mirrorStore?.close()]);
+    await Promise.allSettled([server.close(), active.dispose(), notifier.settle()]);
   };
   process.once("SIGINT", () => void close().then(() => process.exit(0)));
   process.once("SIGTERM", () => void close().then(() => process.exit(0)));

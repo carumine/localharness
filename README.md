@@ -203,7 +203,7 @@ for local models that loop or overflow their context.
 **Reference sections**
 
 - [Configuration in depth](#configuration-in-depth): [confidential code](#profiles-for-confidential-code) · [API keys and environment variables](#api-keys-and-environment-variables)
-- [Using LocalHarness](#using-localharness): [VS Code](#vs-code) · [web UI](#local-web-ui) · [serving it to another machine](#serving-it-to-another-machine) · [remote host](#remote-host) · [run as a service](#run-as-a-service) · [phone notifications](#phone-notifications) · [receiving copied chats on a web host](#receiving-copied-chats-on-a-web-host)
+- [Using LocalHarness](#using-localharness): [VS Code](#vs-code) · [web UI](#local-web-ui) · [serving it to another machine](#serving-it-to-another-machine) · [remote host](#remote-host) · [run as a service](#run-as-a-service) · [phone notifications](#phone-notifications)
 - [Command reference](#command-reference): [CLI](#cli) · [localharness-web](#localharness-web) · [chat commands](#session-commands)
 - [Recording and encryption at rest](#recording-and-encryption-at-rest) · [Memory and project instructions](#memory-and-project-instructions) · [Artifacts](#artifacts)
 - [Configuration reference](#configuration-reference) · [Installing from a release](#installing-from-a-release) · [How it is verified](#how-it-is-verified) · [Core guarantees](#core-guarantees) · [Data and privacy](#data-and-privacy) · [Responsible use](#responsible-use-and-the-eu-ai-act) · [Documentation](#documentation) · [How it is built](#how-it-is-built)
@@ -853,23 +853,15 @@ only: replay, compaction and the shared history never read it, and the
 requests sent to the model are the same with it on or off.
 `localharness transcript reasoning --input <file>` prints it next to the
 actions, generation by generation. The web page shows a recorded reasoning as a
-closed **Reasoning** block (Italian: *Ragionamento*) in a reopened chat and in
-the copy of a chat from another machine, its start and end kept when it is
-long; a reasoning that streamed live is not drawn twice.
+closed **Reasoning** block (Italian: *Ragionamento*) in a reopened chat, its
+start and end kept when it is long; a reasoning that streamed live is not drawn
+twice.
 
 The Windows CLI executable is **not
 Authenticode-signed**, so Windows SmartScreen may show a "Windows protected
 your PC" warning on first run: choose *More info* → *Run anyway* only after
 verifying the file against `SHA256SUMS` on the Releases page. Signing requires
 a code-signing certificate that this project does not ship.
-
-### Receiving copied chats on a web host
-
-A `localharness-web` host can receive read-only copies of chats from other
-machines. Its receiver settings are `webHost.mirror.tokenFile`,
-`webHost.mirror.retentionDays` and `webHost.mirror.maxMb` in `config.yaml`.
-The receiver keeps its own storage and authentication boundaries; this
-configuration does not enable a sender in the CLI or VS Code.
 
 ---
 
@@ -940,9 +932,6 @@ No installer puts `localharness-web` on `PATH` yet: from a checkout, after
 | `--vapid-key-file <path>` | `~/.localharness/web-push/vapid.json`, created when a page first enables notifications | Web Push key pair; a file given here is checked at startup |
 | `--vapid-subject <uri>` | a placeholder `mailto:` | Contact the push services see (`mailto:` or `https:`) |
 | `--notify-webhook <url>` | off | Also POST each notice, ntfy style, to this URL |
-| `--mirror-token-file <path>` | off (no receiver) | Accept read-only copies delivered to this host; the owner-only token grants only the receiver, not the page, session or its tools |
-| `--mirror-retention-days <n>` | `7` | Forget a received copy this many days after its last update; requires `--mirror-token-file` |
-| `--mirror-max-mb <n>` | `2048` | Ceiling for all received copies together; the quietest chats go first; requires `--mirror-token-file` |
 | `--published-token-file <path>` | off (no hub) | Act as an [artifact hub](#serving-artifacts-from-one-machine): require this push token (owner-only, at least 24 characters) on `POST /api/published`. Needs `--auth-token-file` too, so reading is never anonymous |
 | `--published-base-url <url>` | — | The address handed out for a page, this host's `/a` prefix included (`https://chat.example.org/a`); required with `--published-token-file`, and it is the public name behind a proxy, not this socket's |
 | `--published-dir <path>` | `~/.localharness/published` | Folder of the hub's copies — never the publisher's own `~/.localharness/artifacts`, whose index two writers would clobber |
@@ -950,6 +939,10 @@ No installer puts `localharness-web` on `PATH` yet: from a checkout, after
 | `--published-max-mb <n>` | `1024` | Ceiling of the hub folder; the oldest copies go first when a new page needs room |
 | `--help`, `-h` | — | Print the help and exit |
 | `--version` | — | Print the version and the build id and exit |
+
+The retired `--mirror-*` options are accepted and ignored with one startup
+warning, so an existing service invocation can restart; they are not active
+options and are not listed in `--help`.
 
 Every option except `--profile`, `--resume` and `--no-auth` can be written
 once in the `webHost:` section of `config.yaml` (see
@@ -1301,8 +1294,8 @@ configured.
 setting is written: the CLI, VS Code and `localharness-web` all read it. It
 holds `defaultProfile`, `profiles`, and two **machine sections** next to them
 (`remote`, `webHost`) for what belongs to the machine rather than to a profile.
-The retired root `mirror:` section is ignored and reported once; other unknown
-keys are refused at startup (fail closed), in every section.
+The retired `mirror:` and `webHost.mirror` settings are ignored and reported
+once; other unknown keys are refused at startup (fail closed), in every section.
 
 Command-line options and VS Code settings remain, as overrides for one
 session or one editor. The precedence is the same for every setting that has
@@ -1343,7 +1336,7 @@ profiles:
 | Section | Keys | Default | Override |
 |---|---|---|---|
 | `remote` | `url` (an origin: no path, no credentials) | the local session | `localharness.remote.url` (VS Code only) |
-| `webHost` | `host`, `port`, `allowedHosts`, `authTokenFile`, `resumeLast`, `notifications.{vapidKeyFile,vapidSubject,webhook}`, `mirror.{tokenFile,retentionDays,maxMb}`, `published.{tokenFile,baseUrl,directory,retentionDays,maxMb}` | as the [`localharness-web` options](#localharness-web) | the flag of the same name; `--allowed-host` replaces the list; `--no-auth` and `--resume` have no key |
+| `webHost` | `host`, `port`, `allowedHosts`, `authTokenFile`, `resumeLast`, `notifications.{vapidKeyFile,vapidSubject,webhook}`, `published.{tokenFile,baseUrl,directory,retentionDays,maxMb}` | as the [`localharness-web` options](#localharness-web) | the flag of the same name; `--allowed-host` replaces the list; `--no-auth` and `--resume` have no key |
 
 A profile accepts the sections below.
 

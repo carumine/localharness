@@ -21,12 +21,15 @@ const parserSource =
 describe("localharness-web --help", () => {
   it("documents every option the parser accepts, and no other", () => {
     const parsed = flagsIn(parserSource);
+    // The retired compatibility prefilter contains the wildcard --mirror-.
+    // It is not a public option; full active flag names are still checked.
+    const activeParsed = new Set([...parsed].filter((flag) => flag !== "--mirror-"));
     // The examples also show other programs' flags (`tailscale serve --bg`).
     const ours = WEB_USAGE.split("\n").filter((line) => !/^\s*(tailscale|umask|openssl)\b/.test(line)).join("\n");
     const documented = flagsIn(ours);
     expect(parsed.size).toBeGreaterThan(8);
-    for (const flag of parsed) expect(documented.has(flag), `${flag} has no help`).toBe(true);
-    for (const flag of documented) expect(parsed.has(flag), `${flag} is documented but not parsed`).toBe(true);
+    for (const flag of activeParsed) expect(documented.has(flag), `${flag} has no help`).toBe(true);
+    for (const flag of documented) expect(activeParsed.has(flag), `${flag} is documented but not parsed`).toBe(true);
   });
 
   it("shows a complete Tailscale start with placeholders only", () => {

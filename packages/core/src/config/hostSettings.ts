@@ -29,7 +29,6 @@ import type {
   HostSettings,
   RemoteConfig,
   WebHostConfig,
-  WebHostMirrorConfig,
   WebHostNotificationsConfig,
   WebHostPublishedConfig,
 } from "./types.js";
@@ -45,11 +44,9 @@ export const WEB_HOST_KEYS = [
   "authTokenFile",
   "resumeLast",
   "notifications",
-  "mirror",
   "published",
 ] as const;
 export const WEB_HOST_NOTIFICATIONS_KEYS = ["vapidKeyFile", "vapidSubject", "webhook"] as const;
-export const WEB_HOST_MIRROR_KEYS = ["tokenFile", "retentionDays", "maxMb"] as const;
 export const WEB_HOST_PUBLISHED_KEYS = [
   "tokenFile",
   "baseUrl",
@@ -129,24 +126,6 @@ function buildNotifications(raw: Record<string, unknown>): WebHostNotificationsC
   };
 }
 
-/** The receiver side of copied chats: off without its token. */
-function buildWebHostMirror(raw: Record<string, unknown>): WebHostMirrorConfig {
-  const path = "webHost.mirror";
-  const tokenFile = pathValue(raw, path, "tokenFile");
-  if (tokenFile === undefined) {
-    throw new ConfigError(
-      `"${path}.tokenFile" is required in a "${path}" section: without a token this host accepts no mirrored chat`,
-    );
-  }
-  const retentionDays = positiveInteger(raw, path, "retentionDays", 1);
-  const maxMb = positiveInteger(raw, path, "maxMb", 16);
-  return {
-    tokenFile,
-    ...(retentionDays === undefined ? {} : { retentionDays }),
-    ...(maxMb === undefined ? {} : { maxMb }),
-  };
-}
-
 /** The artifact hub: one decision, its push token and the address it hands out. */
 function buildWebHostPublished(raw: Record<string, unknown>): WebHostPublishedConfig {
   const path = "webHost.published";
@@ -184,7 +163,6 @@ function buildWebHostPublished(raw: Record<string, unknown>): WebHostPublishedCo
  */
 function buildWebHost(raw: Record<string, unknown>): WebHostConfig {
   const notifications = section(raw, "notifications", WEB_HOST_NOTIFICATIONS_KEYS, "webHost.notifications");
-  const mirror = section(raw, "mirror", WEB_HOST_MIRROR_KEYS, "webHost.mirror");
   const published = section(raw, "published", WEB_HOST_PUBLISHED_KEYS, "webHost.published");
 
   const host = raw.host === undefined ? undefined : bareHost(raw.host, "webHost.host", false);
@@ -203,7 +181,6 @@ function buildWebHost(raw: Record<string, unknown>): WebHostConfig {
   const resumeLast = optionalBoolean(raw, "webHost", "resumeLast");
 
   const builtNotifications = raw.notifications === undefined ? undefined : buildNotifications(notifications);
-  const builtMirror = raw.mirror === undefined ? undefined : buildWebHostMirror(mirror);
   const builtPublished = raw.published === undefined ? undefined : buildWebHostPublished(published);
   return {
     ...(host === undefined ? {} : { host }),
@@ -212,7 +189,6 @@ function buildWebHost(raw: Record<string, unknown>): WebHostConfig {
     ...(authTokenFile === undefined ? {} : { authTokenFile }),
     ...(resumeLast === undefined ? {} : { resumeLast }),
     ...(builtNotifications === undefined ? {} : { notifications: builtNotifications }),
-    ...(builtMirror === undefined ? {} : { mirror: builtMirror }),
     ...(builtPublished === undefined ? {} : { published: builtPublished }),
   };
 }

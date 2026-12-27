@@ -415,9 +415,9 @@ only when the hub said yes.
 ### Tokens and listeners named in `config.yaml`
 
 The machine sections of `config.yaml` (`remote:`, `webHost:`) name credentials
-only by **path**: `webHost.authTokenFile`, `webHost.mirror.tokenFile`,
-`webHost.published.tokenFile`, `webHost.notifications.vapidKeyFile`. The retired
-root `mirror:` section is ignored. There is no key for a token's value, and
+only by **path**: `webHost.authTokenFile`, `webHost.published.tokenFile`,
+`webHost.notifications.vapidKeyFile`. The retired `mirror:` and `webHost.mirror`
+settings are ignored. There is no key for a token's value, and
 a URL that carries credentials (`https://user:pass@…`) is refused at load, as
 are relative paths. A file named there is read exactly as when the same path
 is given as a flag or a setting: private to its owner (`0600` checked outside

@@ -648,13 +648,6 @@ export interface WebHostNotificationsConfig {
   webhook?: string;
 }
 
-/** `webHost.mirror`: the hub side of the mirror, what this host accepts. */
-export interface WebHostMirrorConfig {
-  tokenFile: string;
-  retentionDays?: number;
-  maxMb?: number;
-}
-
 /** `webHost.published`: the artifact hub `localharness-web` keeps for other machines. */
 export interface WebHostPublishedConfig {
   tokenFile: string;
@@ -677,7 +670,6 @@ export interface WebHostConfig {
   authTokenFile?: string;
   resumeLast?: boolean;
   notifications?: WebHostNotificationsConfig;
-  mirror?: WebHostMirrorConfig;
   published?: WebHostPublishedConfig;
 }
 

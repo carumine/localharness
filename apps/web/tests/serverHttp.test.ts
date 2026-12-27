@@ -117,6 +117,22 @@ describe("web HTTP server, end to end", () => {
     expect((await call(port, "/api/state", { headers: { cookie } })).status).toBe(200);
   });
 
+  it("answers retired mirror routes exactly like an unknown API route", async () => {
+    const unknownGet = await call(port, "/api/not-a-route", { headers: { cookie } });
+    for (const path of ["/api/mirror", "/api/mirror/chat/events", "/api/mirror/chat/input"]) {
+      const reply = await call(port, path, { headers: { cookie } });
+      expect(reply.status).toBe(unknownGet.status);
+      expect(reply.body.equals(unknownGet.body)).toBe(true);
+    }
+
+    const unknownPost = await post("/api/not-a-route", {});
+    for (const path of ["/api/mirror/chat/events", "/api/mirror/chat/input"]) {
+      const reply = await post(path, {});
+      expect(reply.status).toBe(unknownPost.status);
+      expect(reply.body.equals(unknownPost.body)).toBe(true);
+    }
+  });
+
   it("refuses a mutation from another origin or without JSON", async () => {
     expect((await post("/api/stop", {}, { origin: "http://evil.example" })).status).toBe(403);
     expect((await post("/api/stop", {}, { "content-type": "text/plain" })).status).toBe(415);

@@ -43,7 +43,6 @@ import { APP_ICON_SIZES, appIcon } from "./appIcons.js";
 import { bearerToken, tokenMatches } from "./authToken.js";
 import { underViewPrefix, type PublishedHub } from "./publishedRoutes.js";
 import type { WebDecision } from "./decisions.js";
-import type { MirrorHttp, MirrorRoutes } from "./mirrorRoutes.js";
 import type { WebPermissionMode, WebSession } from "./session.js";
 import type { WebSshMode } from "./session.js";
 import { speakableLocale } from "../voice/speakable.js";
@@ -73,12 +72,6 @@ export interface WebServerBinding {
   authToken?: string;
   /** Phone notifications; absent, the `/api/push` routes answer 404. */
   notifications?: WebNotificationRoutes;
-  /**
-   * Copies of chats running on other machines, shown here. Absent, this hub
-   * mirrors nothing: no `/api/mirror` path is a route, so an owner's request
-   * meets the ordinary authentication (401) and a page is offered no list.
-   */
-  mirror?: MirrorRoutes;
   /**
    * The artifact hub: another machine's published pages, deposited over HTTP
    * and read here. Absent (every host but the hub), `/api/published` and the
@@ -417,15 +410,6 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
 }
 
 /**
- * The response helpers the mirror routes were given rather than left to import.
- *
- * `mirrorRoutes.ts` answers with the same headers, the same body limits and the
- * same JSON shape as every other route here; taking them as an argument keeps
- * that sharing without the two modules importing each other.
- */
-export const mirrorHttpHelpers: MirrorHttp = { json, text, readJson };
-
-/**
  * The bundled page script, `client.js`.
  *
  * esbuild writes it to the package's `dist/`. Under `tsc` this module lives one
@@ -468,7 +452,6 @@ export async function startWebServer(
     `${COOKIE_NAME}=${sessionToken}; HttpOnly; SameSite=Strict; Path=/` +
     (String(request.headers["x-forwarded-proto"] ?? "").split(",")[0]!.trim().toLowerCase() === "https" ? "; Secure" : "");
   const authToken = binding.authToken;
-  const mirror = binding.mirror;
   const published = binding.published;
   // The command line already refuses this pairing; the exported API must too,
   // or a caller gets a hub whose pages anyone on the network can read.
@@ -506,14 +489,6 @@ export async function startWebServer(
           text(response, 200, SERVICE_WORKER_JS, "text/javascript; charset=utf-8");
           return;
         }
-      }
-      // A machine mirroring one of its own chats onto this hub. It carries the
-      // mirror token and nothing else — no cookie, and it is not a browser — so
-      // it is dispatched here, before the shared token below would turn it away
-      // and before the same-origin gate further down would refuse a POST that
-      // no web page ever made. It writes copies and nothing else.
-      if (mirror !== undefined && url.pathname.startsWith("/api/mirror")) {
-        if (await mirror.handleOwner(request, response, method, url)) return;
       }
       // The hub's ingest route, BEFORE the shared-token gate: the publisher is
       // another host with a push token, not a browser with a session cookie, and
@@ -626,12 +601,6 @@ export async function startWebServer(
         json(response, 401, { error: "invalid browser session" });
         return;
       }
-
-      // The mirrored chats of other machines, read by a page of this hub. Only
-      // the reads sit here, above the Origin gate: the page can look at them,
-      // and the one thing it may leave — text for the owner to decide on — is
-      // answered further down, below that gate, like every other mutation.
-      if (mirror !== undefined && (await mirror.handleViewer(response, method, url))) return;
 
       // Read-only routes: the event stream, a state snapshot and the redacted
       // diagnostics. The stream opens with a bootstrap snapshot so a client that
@@ -806,15 +775,6 @@ export async function startWebServer(
         return;
       }
       const body = await readJson(request);
-
-      // The one thing a page may do to a mirrored chat: leave text for the
-      // machine that owns it. It sits here, below the Origin and content-type
-      // checks, deliberately — it is the only mirror route a browser reaches
-      // with a body, and those checks are what keep a foreign page from filling
-      // someone's hub with messages. Nothing runs what it says: the owner reads
-      // the text back and decides, in a chat it controls, whether it becomes a
-      // message.
-      if (mirror !== undefined && (await mirror.handleMutation(response, url, body))) return;
 
       // Each handler validates the shape it needs and answers with a status that
       // distinguishes "malformed" (400) from "refused by the session's own state"

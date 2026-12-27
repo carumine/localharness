@@ -9,7 +9,8 @@ protect, and [ARCHITECTURE.md](ARCHITECTURE.md) says who owns what.
 Everything below is off by default unless the table says otherwise, and every
 switch can be written in `~/.localharness/config.yaml`: in a profile, or in one
 of the two machine sections next to the profiles (`remote`, `webHost`). The
-retired root `mirror:` section is ignored and reported once. Command-line
+retired `mirror:` section and `webHost.mirror` setting are ignored and reported
+once. Command-line
 options and VS Code settings stay as overrides, with
 one precedence everywhere: option > VS Code setting > environment variable >
 `config.yaml` > default (see [Configuration](#configuration)). Nothing here phones home: there are no accounts, no telemetry and no
@@ -42,7 +43,7 @@ crash reporting.
 | Surface | Package | What it is |
 |---|---|---|
 | CLI | `apps/cli` | Interactive terminal session and the headless `localharness run`; `transcript`, `storage` and `memory` subcommands act on the same files from any terminal |
-| Web UI | `apps/web` | `localharness-web`, a local HTTP host with SSE streaming and a phone-friendly page; also a hub for copied chats and published artifacts |
+| Web UI | `apps/web` | `localharness-web`, a local HTTP host with SSE streaming and a phone-friendly page; also a hub for published artifacts |
 | VS Code | `apps/vscode-extension` | A chat view in the editor with diff review, Accept/Undo, an artifacts panel and a remote mode that drives a web host |
 
 All three run against a local `llama-server` or any OpenAI-compatible endpoint.
@@ -59,7 +60,7 @@ that prove each claim (`npm run check-surface`).
   file path or variable name and never written in it.
 - **Machine sections** at the root, the same for every profile: `remote:`
   (`url` — VS Code only) and `webHost:` (one key per `localharness-web` flag:
-  listener, token, notifications, copied-chat hub, artifact hub). VS Code reads
+  listener, token, notifications, artifact hub). VS Code reads
   them before any profile, so a profile mistake does not block remote mode.
 - **Overrides**: flags and `localharness.*` settings win over the file; the web
   host's startup lines name the `webHost` keys it used.

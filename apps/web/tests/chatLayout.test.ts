@@ -53,6 +53,15 @@ describe("chat column layout", () => {
   });
 });
 
+describe("retired copied-chat interface", () => {
+  it("has no other-devices panel, dialog or styles", () => {
+    for (const retired of ["otherDevices", "mirrorsPanel", "mirrorDialog"]) {
+      expect(WEB_HTML).not.toContain(retired);
+    }
+    expect(WEB_STYLES).not.toContain("mirror-");
+  });
+});
+
 describe("sidebar controls", () => {
   it("carries a control for the SSH policy the host already exposes", () => {
     // /api/ssh and setSshPolicy shipped without anything in the page able to

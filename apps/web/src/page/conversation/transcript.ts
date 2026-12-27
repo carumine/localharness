@@ -337,7 +337,7 @@ const REASONING_TAIL_CHARS = 4_000;
 
 /**
  * A recorded `assistant_reasoning` as a closed block, opened on a click: the
- * transcript of a reopened chat and the copy of a chat on another machine.
+ * transcript of a reopened chat.
  * Long reasoning keeps its start and its end — where the model sets out and
  * where it decides — and says how much of the middle it leaves out. Text only:
  * model output is never parsed as markup here.

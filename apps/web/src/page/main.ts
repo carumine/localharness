@@ -26,7 +26,6 @@
  */
 import { wireDialogs } from "./chrome/dialogs.js";
 import { wireNotifications, wirePresence } from "./chrome/notifications.js";
-import { wireOtherDevices } from "./chrome/otherDevices.js";
 import { renderSettings, wireSettings } from "./chrome/settings.js";
 import { wireShortcuts } from "./chrome/shortcuts.js";
 import { wireSidebar } from "./chrome/sidebar.js";
@@ -43,7 +42,6 @@ watchColorScheme();
 applyTheme();
 applyTranslations();
 wireSidebar();
-wireOtherDevices();
 wireScroll();
 wireVoices();
 wireComposer();

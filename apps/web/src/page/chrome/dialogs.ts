@@ -1,4 +1,4 @@
-/** The dialogs besides settings: the diagnostics report, the mirrored chat, the lightbox. */
+/** The dialogs besides settings: the diagnostics report and the lightbox. */
 import { api } from "../core/api.js";
 import {
   byId,
@@ -6,7 +6,6 @@ import {
   diagnosticText,
   lightbox,
   lightboxImage,
-  mirrorDialog,
   settingsDialog,
 } from "../core/dom.js";
 import { t } from "../core/preferences.js";
@@ -16,7 +15,7 @@ import { closeDrawerOnPhone } from "./sidebar.js";
 export function wireDialogs(): void {
   // A click on a dialog's own backdrop closes it: the dialog box is the element,
   // the backdrop is outside its content box.
-  for (const dialog of [settingsDialog, diagnosticDialog, mirrorDialog, lightbox]) {
+  for (const dialog of [settingsDialog, diagnosticDialog, lightbox]) {
     dialog.addEventListener("click", (event) => {
       if (event.target !== dialog) return;
       const box = dialog.getBoundingClientRect();

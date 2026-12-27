@@ -4,6 +4,7 @@
  */
 export const RETIRED_KEYS: readonly string[] = [
   "mirror",
+  "webHost.mirror",
   "agent.contextEpoch",
   "agent.toolRouting",
   "agent.observationProjection",

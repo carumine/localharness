@@ -75,11 +75,6 @@ export const WEB_HTML = `<!doctype html>
         <div id="historyList" class="history-list"><p class="history-empty" data-i18n="noChats">No earlier chats yet.</p></div>
       </section>
 
-      <section id="mirrorsPanel" class="side-section mirrors-section" aria-labelledby="mirrorsHeading" hidden>
-        <h2 id="mirrorsHeading" class="mirrors-heading" data-i18n="otherDevices">Other devices</h2>
-        <div id="mirrorsList" class="mirrors-list"></div>
-      </section>
-
       <section id="artifactsPanel" class="side-section artifacts-section" aria-labelledby="artifactsHeading" hidden>
         <h2 id="artifactsHeading" class="artifacts-heading" data-i18n="artifacts">Artifacts</h2>
         <div id="artifactsList" class="artifacts-list"></div>
@@ -258,20 +253,6 @@ export const WEB_HTML = `<!doctype html>
     <div class="dialog-head"><div><p class="eyebrow" data-i18n="redactedReport">Redacted report</p><h2 data-i18n="diagnostics">Support report</h2></div><button id="closeDiagnostics" class="icon-button" type="button" aria-label="Close" data-i18n-aria="close">${icon(ICONS.close)}</button></div>
     <pre id="diagnosticText">Preparing report…</pre>
     <div class="dialog-actions"><button id="copyDiagnostics" class="primary-button" type="button" data-i18n="copyReport">Copy report</button></div>
-  </dialog>
-
-  <dialog id="mirrorDialog" class="mirror-dialog" aria-labelledby="mirrorDialogTitle">
-    <div class="dialog-head"><div><p class="eyebrow" data-i18n="mirrorCopyFrom">Copy from another machine</p><h2 id="mirrorDialogTitle">Other devices</h2></div><button id="closeMirror" class="icon-button" type="button" aria-label="Close" data-i18n-aria="close">${icon(ICONS.close)}</button></div>
-    <p id="mirrorMeta" class="mirror-meta"></p>
-    <div id="mirrorLog" class="mirror-log" aria-live="polite"></div>
-    <form id="mirrorSendForm" class="mirror-send">
-      <textarea id="mirrorInput" class="mirror-input" rows="2" autocomplete="off" data-i18n-placeholder="mirrorInputPlaceholder" placeholder="Leave a message for the machine running this chat" aria-label="Message for the owner of this chat" data-i18n-aria="mirrorInputLabel"></textarea>
-      <div class="mirror-send-row">
-        <p id="mirrorSendState" class="mirror-send-state" aria-live="polite"></p>
-        <button id="mirrorSend" class="primary-button" type="submit" data-i18n="mirrorSend">Send</button>
-      </div>
-    </form>
-    <p class="mirror-hint" data-i18n="mirrorSteerHint">Nothing runs from here: answers, approvals and tools stay on that machine. A message you leave waits there for whoever is at its keyboard, and is sent only if they choose to.</p>
   </dialog>
 
   <dialog id="lightbox" class="lightbox" aria-label="Image preview" data-i18n-aria="imagePreview"><img id="lightboxImage" alt=""></dialog>
@@ -461,18 +442,7 @@ body.sidebar-collapsed .sidebar { transform: translateX(-100%); opacity: 0; poin
 .history-empty { margin: 0; color: var(--dim); font-size: 12.5px; padding: 8px; }
 .artifacts-section { border-top: 1px solid var(--line); padding: 8px 0; gap: 2px; }
 .artifacts-section[hidden] { display: none; }
-.artifacts-heading, .mirrors-heading { margin: 0; padding: 0 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
-.mirrors-section { border-top: 1px solid var(--line); padding: 8px 0; gap: 2px; }
-.mirrors-section[hidden] { display: none; }
-.mirrors-list { display: flex; flex-direction: column; gap: 1px; max-height: 26vh; overflow-y: auto; }
-.mirror-item { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 10px; padding: 7px 8px; background: transparent; text-align: left; min-width: 0; color: inherit; transition: background .12s; }
-.mirror-item:hover { background: var(--surface-2); }
-.mirror-item .mirror-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
-.mirror-item .mirror-title { color: var(--text); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mirror-item .mirror-when { color: var(--dim); font-size: 11px; }
-.mirror-badge { flex: none; max-width: 42%; display: inline-block; border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 7px; font-size: 10.5px; font-weight: 650; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mirror-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
-.mirror-dot.live { background: #35c07a; box-shadow: 0 0 0 3px rgba(53, 192, 122, .16); }
+.artifacts-heading { margin: 0; padding: 0 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
 .artifacts-list { display: flex; flex-direction: column; gap: 1px; max-height: 30vh; overflow-y: auto; }
 .artifact-link { display: grid; gap: 1px; padding: 6px 8px; border-radius: 8px; color: inherit; text-decoration: none; font-size: 13px; min-width: 0; }
 .artifact-link:hover { background: var(--surface-2); }
@@ -813,28 +783,6 @@ dialog::backdrop { background: rgba(5, 6, 10, .6); backdrop-filter: blur(6px); }
 .dialog-body { padding: 4px 22px 18px; overflow-y: auto; }
 dialog pre { margin: 0; padding: 18px 22px; max-height: 480px; overflow: auto; white-space: pre-wrap; color: var(--text-2); font: 11.5px/1.6 var(--mono); }
 .dialog-actions { padding: 12px 22px 18px; text-align: right; border-top: 1px solid var(--line); }
-.mirror-meta { margin: 0; padding: 12px 22px 0; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
-.mirror-log { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 22px; display: flex; flex-direction: column; gap: 10px; }
-.mirror-msg { max-width: 84%; padding: 9px 13px; border-radius: 14px; background: var(--surface-2); min-width: 0; }
-.mirror-msg.user { align-self: flex-end; background: rgba(var(--accent-rgb), .12); }
-.mirror-msg .mirror-who { display: block; margin-bottom: 4px; color: var(--dim); font-size: 10.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
-.mirror-log .thought { align-self: flex-start; width: 100%; max-width: 84%; }
-.mirror-note { align-self: center; margin: 0; color: var(--dim); font-size: 11.5px; text-align: center; }
-.mirror-tool { align-self: stretch; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; color: var(--text-2); font: 11.5px/1.55 var(--mono); }
-.mirror-tool.error { border-color: rgba(214, 96, 84, .5); }
-.mirror-tool .mirror-tool-name { font-weight: 700; color: var(--text); }
-.mirror-tool pre { margin: 5px 0 0; padding: 0; max-height: 170px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); font: inherit; }
-.mirror-send { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 10px 22px 2px; border-top: 1px solid var(--line); }
-.mirror-send[hidden] { display: none; }
-.mirror-input { width: 100%; min-height: 46px; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-2); color: var(--text); font: 13px/1.5 inherit; resize: vertical; }
-.mirror-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.mirror-send-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.mirror-send-state { margin: 0; color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
-.mirror-send-state.ok { color: var(--success); }
-.mirror-send-state.error { color: var(--danger); }
-.mirror-pending { color: var(--warning); font-weight: 650; }
-.mirror-hint { margin: 0; padding: 10px 22px 16px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11.5px; }
-.mirror-send + .mirror-hint { border-top: 0; padding-top: 6px; }
 .settings-group { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .settings-group:last-child { border-bottom: 0; }
 .settings-group h3 { margin: 0 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }

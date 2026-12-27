@@ -12,7 +12,6 @@ import { t } from "../core/preferences.js";
 import { type AnyRecord, conversation } from "../core/state.js";
 import { errorMessage, showToast } from "../core/ui.js";
 import { eventsUrl, reportPresence } from "../chrome/notifications.js";
-import { handleMirrorMessage } from "../chrome/otherDevices.js";
 import { refreshHistory } from "../chrome/sidebar.js";
 import { applyState, setBusy } from "../chrome/topbar.js";
 import { refreshSend } from "../composer/composer.js";
@@ -64,12 +63,6 @@ export function renderBootstrapFromHost(): void {
 }
 
 export function handleHostMessage(message: AnyRecord): void {
-  // The mirrored chats of other machines are a different subject with its own
-  // viewer, its own state and its own dialog: they never touch this conversation.
-  if (typeof message.type === "string" && message.type.startsWith("mirror_")) {
-    handleMirrorMessage(message);
-    return;
-  }
   switch (message.type) {
     case "bootstrap":
       // Sent when a chat is created or resumed, and again on every reconnect:

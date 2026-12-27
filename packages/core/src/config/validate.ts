@@ -86,10 +86,12 @@ const ROOT_KEYS = [
   "storage",
 ];
 
-// `mirror` was a machine-level section, not a profile section. Keep the
-// profile validator strict about a same-named key while the document root
-// still retires it.
-const PROFILE_RETIRED_KEYS = RETIRED_KEYS.filter((key) => key !== "mirror");
+// `mirror` and `webHost.mirror` were machine-level settings, not profile
+// sections. Keep the profile validator strict about same-named keys while the
+// document root retires them.
+const PROFILE_RETIRED_KEYS = RETIRED_KEYS.filter(
+  (key) => key !== "mirror" && key !== "webHost.mirror",
+);
 
 export function validateConfig(raw: unknown): LocalHarnessConfig {
   if (raw === undefined || raw === null) return structuredClone(DEFAULT_CONFIG);

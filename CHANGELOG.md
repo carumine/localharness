@@ -655,6 +655,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page — and boots the built bundle itself.
 
 ### Removed
+- **The web-host chat receiver is removed.** `webHost.mirror`, the
+  `--mirror-*` options, the `/api/mirror` routes and the page's «other devices»
+  panel are gone. Old options are ignored with a startup warning, and old saved
+  copies are left untouched on disk. This supersedes the preceding sender
+  removal entry's note that receiver storage remained.
 - **Chat mirror sender is removed.** The root `mirror:` section,
   `LOCALHARNESS_MIRROR_*` variables, CLI `--mirror-to`, `--mirror-token-file`,
   `--mirror-host`, `--mirror-redact`, `--no-mirror`, `/mirror` (including its
