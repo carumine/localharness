@@ -274,13 +274,16 @@ export interface ToolsConfig {
    */
   destructiveCommandPatterns?: string[];
   /**
-   * How the web tools (`web_search`, `web_fetch`) are admitted. "allow"
-   * (default) keeps them as they always were, admitted without asking.
-   * "ask" puts a confirmation before each call; "deny" does not even offer
-   * them to the model, so a query that would carry workspace code to a search
-   * engine cannot be written.
+   * Default admission policy for the web tools (`web_search`, `web_fetch`).
+   * "allow" (default) admits them without asking; "ask" puts a confirmation
+   * before each call. "deny" is a global barrier: the per-tool policies below
+   * cannot loosen it, and denied tools are not offered to the model.
    */
   webPolicy: AdmissionPolicy;
+  /** Optional admission override for `web_search`. */
+  webSearchPolicy?: AdmissionPolicy;
+  /** Optional admission override for `web_fetch`. */
+  webFetchPolicy?: AdmissionPolicy;
   /**
    * Calls that name an environment, key or credential file (`.env`, Maven
    * `settings.xml`, kubeconfig, `*.jks`, SSH keys, ...; the list is

@@ -161,7 +161,12 @@ export function validateConfig(raw: unknown): LocalHarnessConfig {
   );
   const tools = toolsSection(cleanedRoot);
   const policies = buildPolicies(tools);
-  checkClientWebPolicy(policies.webPolicy, privacyOf({ ...(privacy ? { privacy } : {}) }));
+  checkClientWebPolicy(
+    policies.webPolicy,
+    privacyOf({ ...(privacy ? { privacy } : {}) }),
+    policies.webSearchPolicy,
+    policies.webFetchPolicy,
+  );
   const commandTimeouts = buildCommandTimeouts(
     section(tools, "commandTimeouts", COMMAND_TIMEOUTS_KEYS, "tools.commandTimeouts"),
   );

@@ -30,6 +30,8 @@ export const TOOLS_KEYS = [
   "terminalPolicy",
   "mcpPolicy",
   "webPolicy",
+  "webSearchPolicy",
+  "webFetchPolicy",
   "sensitiveFiles",
   "mcpReadOnlyPolicy",
   "destructiveCommands",
@@ -126,6 +128,9 @@ export function buildPolicies(
   "shell" | "commandTimeouts"
 > {
   const defaults = DEFAULT_CONFIG.tools;
+  const webPolicy =
+    optionalLiteral(tools, "tools", "webPolicy", ADMISSION_POLICIES) ??
+    defaults.webPolicy;
   return {
     fileWritesPolicy:
       optionalLiteral(tools, "tools", "fileWritesPolicy", ADMISSION_POLICIES) ??
@@ -136,9 +141,9 @@ export function buildPolicies(
     mcpPolicy:
       optionalLiteral(tools, "tools", "mcpPolicy", ADMISSION_POLICIES) ??
       defaults.mcpPolicy,
-    webPolicy:
-      optionalLiteral(tools, "tools", "webPolicy", ADMISSION_POLICIES) ??
-      defaults.webPolicy,
+    webPolicy,
+    webSearchPolicy: optionalLiteral(tools, "tools", "webSearchPolicy", ADMISSION_POLICIES),
+    webFetchPolicy: optionalLiteral(tools, "tools", "webFetchPolicy", ADMISSION_POLICIES),
     sensitiveFiles:
       optionalLiteral(tools, "tools", "sensitiveFiles", ADMISSION_POLICIES) ??
       defaults.sensitiveFiles,

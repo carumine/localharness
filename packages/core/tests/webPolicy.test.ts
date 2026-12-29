@@ -45,6 +45,25 @@ describe("tools.webPolicy", () => {
     });
   });
 
+  it("can disable search while allowing fetch without confirmation", async () => {
+    const tools = { webPolicy: "allow", webSearchPolicy: "deny", webFetchPolicy: "allow" };
+    const validated = validateConfig({ tools }).tools;
+    expect(validated.webSearchPolicy).toBe("deny");
+    expect(validated.webFetchPolicy).toBe("allow");
+    expect(await rule(tools, "web_search")).toEqual({
+      ruling: "denied",
+      reason: "tools.webSearchPolicy=deny",
+    });
+    expect(await rule(tools, "web_fetch")).toEqual({ ruling: "allowed", reason: "network tool" });
+  });
+
+  it("keeps webPolicy deny as a global barrier", async () => {
+    const tools = { webPolicy: "deny", webSearchPolicy: "allow", webFetchPolicy: "allow" };
+    for (const name of ["web_search", "web_fetch"]) {
+      expect(await rule(tools, name)).toEqual({ ruling: "denied", reason: "tools.webPolicy=deny" });
+    }
+  });
+
   it("rejects an unknown value, and points networkPolicy at it", () => {
     expect(() => validateConfig({ tools: { webPolicy: "blocked" } })).toThrow(ConfigError);
     expect(() => validateConfig({ tools: { networkPolicy: "deny" } })).toThrow(/tools\.webPolicy/);

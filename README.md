@@ -241,7 +241,8 @@ profiles:
     tools:
       fileWritesPolicy: ask
       terminalPolicy: ask
-      webPolicy: allow         # web_search and web_fetch: ask | allow | deny
+      webPolicy: allow         # default for web_search and web_fetch: ask | allow | deny
+      webSearchPolicy: deny    # optional per-tool override; fetch stays allowed
       sensitiveFiles: allow    # .env, settings.xml, keys: ask | allow | deny
     transcription:             # whisper.cpp server: a microphone in the composer
       apiBase: http://127.0.0.1:8100
@@ -1351,7 +1352,9 @@ A profile accepts the sections below.
 | `destructiveCommandPatterns` | none | more command text treated as destructive (`kubectl delete`) |
 | `mcpPolicy` | `ask` | `ask` · `allow` · `deny` |
 | `mcpReadOnlyPolicy` | follows `mcpPolicy` | MCP tools whose server declares `readOnlyHint`; VS Code's Allow sets it to `allow` |
-| `webPolicy` | `allow` | `web_search` and `web_fetch` |
+| `webPolicy` | `allow` | default for `web_search` and `web_fetch`; `deny` is a global barrier |
+| `webSearchPolicy` | follows `webPolicy` | optional `web_search` override (`ask` · `allow` · `deny`) |
+| `webFetchPolicy` | follows `webPolicy` | optional `web_fetch` override (`ask` · `allow` · `deny`) |
 | `sensitiveFiles` | `allow` | credential and key files |
 | `sshPolicy` | `blocked` | `blocked` · `allow` |
 | `shell` | `auto` | `auto` (PowerShell on Windows) · `powershell` · `cmd` · `sh` · `bash` |

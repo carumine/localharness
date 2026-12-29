@@ -24,6 +24,14 @@ describe("tools.webPolicy in the composition", () => {
     expect(names({ tools: { webPolicy: "ask" } })).toEqual(expect.arrayContaining(["web_search", "web_fetch"]));
   });
 
+  it("offers only fetch when search is denied", () => {
+    const offered = names({
+      tools: { webPolicy: "allow", webSearchPolicy: "deny", webFetchPolicy: "allow" },
+    });
+    expect(offered).toContain("web_fetch");
+    expect(offered).not.toContain("web_search");
+  });
+
   it("does not offer them at all under deny", () => {
     const offered = names({ tools: { webPolicy: "deny" } });
     expect(offered).not.toContain("web_search");

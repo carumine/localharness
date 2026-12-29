@@ -60,10 +60,22 @@ export function privacyOf(config: Pick<LocalHarnessConfig, "privacy">): PrivacyC
  * The rules of the client class for web tools. Called by the validation and by
  * `privacyForWorkspace`'s users, so both say the same thing.
  */
-export function checkClientWebPolicy(webPolicy: string | undefined, privacy: PrivacyConfig): void {
-  if (privacy.dataClass === "client" && (webPolicy ?? "allow") === "allow") {
+export function checkClientWebPolicy(
+  webPolicy: string | undefined,
+  privacy: PrivacyConfig,
+  webSearchPolicy?: string,
+  webFetchPolicy?: string,
+): void {
+  const base = webPolicy ?? "allow";
+  const effective = (specific: string | undefined) => (base === "deny" ? "deny" : (specific ?? base));
+  if (
+    privacy.dataClass === "client" &&
+    (base === "allow" ||
+      effective(webSearchPolicy) === "allow" ||
+      effective(webFetchPolicy) === "allow")
+  ) {
     throw new ConfigError(
-      `"tools.webPolicy" must be "ask" or "deny" with "privacy.dataClass: client": a web search or fetch is text that leaves the machine without explicit confirmation`,
+      `"tools.webPolicy" and any webSearchPolicy/webFetchPolicy override must not be "allow" with "privacy.dataClass: client": a web search or fetch is text that leaves the machine without explicit confirmation`,
     );
   }
 }

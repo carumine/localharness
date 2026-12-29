@@ -56,8 +56,23 @@ export function policyFromConfig(tools: ToolsConfig, context: DestructiveContext
     // Ruled here by category, before the mutation policies, so a network
     // adapter is never held to `fileWritesPolicy` for not being readonly.
     if (spec?.category === "network") {
-      const web = tools.webPolicy ?? "allow";
-      return web === "allow" ? { ruling: "allowed", reason: "network tool" } : ruling(web, "webPolicy");
+      const base = tools.webPolicy ?? "allow";
+      const specific =
+        request.name === "web_search"
+          ? tools.webSearchPolicy
+          : request.name === "web_fetch"
+            ? tools.webFetchPolicy
+            : undefined;
+      const key: keyof ToolsConfig =
+        request.name === "web_search"
+          ? "webSearchPolicy"
+          : request.name === "web_fetch"
+            ? "webFetchPolicy"
+            : "webPolicy";
+      const web = base === "deny" ? "deny" : (specific ?? base);
+      return web === "allow"
+        ? { ruling: "allowed", reason: "network tool" }
+        : ruling(web, base === "deny" || specific === undefined ? "webPolicy" : key);
     }
     // The memory store is the host's, outside the workspace, and present only
     // in a profile that enabled it: that was the question, asked once.

@@ -126,6 +126,19 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
   // The profile's class, or `client` inside a folder of privacy.clientRoots.
   const privacy = privacyForWorkspace(config, workspaceRoot, homedir());
   const client = privacy.dataClass === "client";
+  const webTools = createWebTools(config.web).filter((tool) => {
+    const base = config.tools.webPolicy ?? "allow";
+    const specific =
+      tool.spec.name === "web_search"
+        ? config.tools.webSearchPolicy
+        : tool.spec.name === "web_fetch"
+          ? config.tools.webFetchPolicy
+          : undefined;
+    const policy = base === "deny" ? "deny" : (specific ?? base);
+    // A denied tool is not offered; a client workspace never gets an
+    // auto-admitted web call, even when a profile override says allow.
+    return policy !== "deny" && !(client && policy === "allow");
+  });
   const tools = [
     ...createDefaultTools(workspaceRoot, {
       maxReadFileChars: readFileLimit(config, input.getContextSize),
@@ -155,14 +168,9 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
           maxAwaitMs: config.tools.commandTimeouts.maxMs,
         })
       : []),
-    // `webPolicy: deny` keeps the web tools out of the catalogue: a tool the
-    // model never sees is a query it never writes.
-    // In client code a web query is admitted only by asking: a client
-    // workspace (privacy.clientRoots) opened with `webPolicy: allow` gets no
-    // web tools at all rather than unscanned queries.
-    ...(config.tools.webPolicy === "deny" || (client && (config.tools.webPolicy ?? "allow") === "allow")
-      ? []
-      : createWebTools(config.web)),
+    // The catalogue and the admission policy use the same per-tool choice:
+    // a tool the model never sees is a query it never writes.
+    ...webTools,
     ...(input.memory ? createMemoryTools(input.memory, memoryToolOptions(input.recording)) : []),
     // Only when the profile enables artifacts: artifact_publish copies a page
     // into the host-owned folder; the read-only server starts on the first

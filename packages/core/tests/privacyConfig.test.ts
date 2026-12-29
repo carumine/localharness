@@ -32,6 +32,12 @@ describe("the client class", () => {
     expect(() => validateConfig({ privacy: { dataClass: "client" }, tools: { webPolicy: "allow" } })).toThrow(/webPolicy/);
     expect(validateConfig({ privacy: { dataClass: "client" }, tools: { webPolicy: "ask" } }).tools.webPolicy).toBe("ask");
     expect(validateConfig({ privacy: { dataClass: "client" }, tools: { webPolicy: "deny" } }).tools.webPolicy).toBe("deny");
+    expect(() =>
+      validateConfig({ privacy: { dataClass: "client" }, tools: { webPolicy: "ask", webSearchPolicy: "allow" } }),
+    ).toThrow(/webPolicy/);
+    expect(() =>
+      validateConfig({ privacy: { dataClass: "client" }, tools: { webPolicy: "ask", webFetchPolicy: "allow" } }),
+    ).toThrow(/webPolicy/);
     // The other classes keep today's default.
     expect(validateConfig({ privacy: { dataClass: "internal" } }).tools.webPolicy).toBe("allow");
   });
