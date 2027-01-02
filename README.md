@@ -371,7 +371,9 @@ control that puts it back in the composer. The host decides the size from the
 attached picture's own header (its shape, at most a megapixel), stores the
 result under the chat's private storage, and records the exchange in the
 transcript as its own two events, which a resumed chat redraws and the chat
-model is never shown. A profile whose chat model is text-only can therefore
+model is never shown. Image generation is offered only in private chat mode:
+in `--workspace` mode it stays off, so a picture cannot be written directly
+into a project without passing through the profile's ruled file tools. A profile whose chat model is text-only can therefore
 still edit a photograph, and a profile that does not declare the section has no
 image mode at all. `timeoutMs` (default 180000) bounds one request.
 A picture made in image mode is labelled as AI-generated, in the conversation and
@@ -519,13 +521,21 @@ From this point the installed CLI does not use the checkout, Node.js or
 
 The interactive session uses a compact view with a banner, distinct `You ›` /
 `LocalHarness AI ›` prompts, a condensed tool status and a single cost summary at the
-end of each turn. Reasoning tokens supplied by the model are streamed in their
-own coloured `Model reasoning` panel. Use `/verbose` when you also want raw
-tool output and per-generation metrics; `NO_COLOR=1` disables colours. `/help`
-lists every available command and `/help <command>` explains one (in VS Code
-and the web chat `/help` and the `/` menu do the same); the full table is in
-the [command reference](#session-commands). The main controls are `/status`,
-`/new`, `/history [text]`, `/diff`, `/undo`, `/permissions` and `/record`.
+end of each turn. A successful tool call keeps only its title; a failure, denial or
+cancellation keeps a short reason. Use `/verbose` for raw tool output, detailed LSP
+results and per-generation metrics; `NO_COLOR=1` disables colours. Reasoning tokens
+supplied by the model are streamed in their own coloured `Model reasoning` panel.
+
+In VS Code and the web UI, every action starts closed: the title has a state dot,
+with `failed`, `denied`, `undone` or `cancelled` when applicable. Click the title,
+or press Enter or Space, to open its request, verification result, complete error,
+output, admission warning and LSP result; click again to close it. Permission and
+diff cards, host warnings, new LSP errors, file and artifact links, reasoning,
+metrics and chat messages remain visible. Reopened chats also start with every
+action closed. `/help` lists every available command and `/help <command>` explains
+one (in VS Code and the web chat `/help` and the `/` menu do the same); the full
+table is in the [command reference](#session-commands). The main controls are
+`/status`, `/new`, `/history [text]`, `/diff`, `/undo`, `/permissions` and `/record`.
 
 A non-interactive run, writing its own contract to a file:
 
@@ -628,6 +638,22 @@ written on one appears on all of them, and so do approvals, Stop and the
 answer as it streams. The agent runs on the host machine: the model it calls,
 its files and its terminal are that machine's, not the laptop's.
 
+Use `--workspace <dir>` (or `webHost.workspace` in `config.yaml`) when the
+agent should work on a project instead of the private artifact area. The
+folder is resolved before the port opens; private chats, each project's chats
+and their `--resume-last` memory stay separate. The page and the remote VS Code
+chat show only the project's basename next to the host, never its full path.
+For example:
+
+```bash
+localharness-web --profile local --workspace ~/src/my-project --resume-last
+```
+
+**In workspace mode, whoever reaches the host can read and modify that project
+folder and execute its commands, subject to the profile's policy.** The option
+does not make an untrusted network safe; keep the listener private and use the
+token described below.
+
 A host that answers on a network runs commands for whoever reaches it, so
 treat it like a shell: a private network only, and a shared token. The
 recommended setup keeps the listener on loopback, requires a token and lets
@@ -663,6 +689,7 @@ webHost:
   port: 4317
   allowedHosts: [workstation.example-tailnet.ts.net]
   authTokenFile: ~/.localharness/web-token
+  # workspace: ~/src/my-project  # optional: work in this project
 ```
 
 Then connect:
@@ -684,6 +711,26 @@ Then connect:
   says so and the line has to be removed there. No folder needs to be open in
   remote mode. `remote:` is read by VS Code only: the CLI always runs its
   session on its own machine.
+
+VS Code can also read the host's token directly from a private file, instead of
+asking for it on every phone or editor connection:
+
+```yaml
+remote:
+  url: https://workstation.example-tailnet.ts.net
+  authTokenFile: ~/.localharness/remote-token
+```
+
+The file follows the same rules as `webHost.authTokenFile`: an absolute path or
+one starting with `~`, a regular file private to its owner (mode `600` on
+POSIX), at least 24 printable characters on one line, without spaces. It is
+read again for every connection, so replacing the token takes effect on the
+next connection. A token stored with **LocalHarness: Set Remote Host Token** for
+that origin wins over the file. The file is used only for the origin written in
+`remote.url` in the same `config.yaml`; if `localharness.remote.url` names a
+different origin, the file is not read or sent there. A missing, unreadable,
+too-open, short or malformed file stops the connection and the chat names the
+path and the violated rule, never the token or its content.
 
 In remote mode the extension starts no local session, tool or MCP server: it
 uses the host's own browser protocol (the page for the session cookie, the SSE
@@ -916,8 +963,9 @@ No installer puts `localharness-web` on `PATH` yet: from a checkout, after
 | Option | Default | What it does |
 |---|---|---|
 | `--profile <name>` | `LOCALHARNESS_PROFILE`, else `defaultProfile` | Initial profile; the page can switch later, keeping the conversation |
-| `--resume <chat-id>` | — | Reopen this chat (a `*-web-chat.jsonl` file name under `~/.localharness/transcripts/`) at startup; a missing chat exits with `1` |
-| `--resume-last` | — | Reopen the chat that was active last on a host started the same way (same `--profile`), and keep following the chat clients switch to; a chat that will not reopen falls back to the newest one, else a new one, with a warning. Not with `--resume` |
+| `--workspace <dir>` | private `~/.localharness/web-chat` area | Work in a project folder; the path is validated before the port opens, and chats and `--resume-last` memory are isolated per project |
+| `--resume <chat-id>` | — | Reopen this chat (a transcript file name for the selected private area or workspace, under `~/.localharness/transcripts/`) at startup; a missing chat exits with `1` |
+| `--resume-last` | — | Reopen the chat that was active last on a host started the same way (same `--profile` and same private area or workspace), and keep following the chat clients switch to; a chat that will not reopen falls back to the newest one, else a new one, with a warning. Not with `--resume` |
 | `--host <address>` | `127.0.0.1` | Bind address; a non-loopback one needs `--allowed-host`, and `--auth-token-file` or `--no-auth` |
 | `--port <number>` | `4317` | Port; `0` picks a free one |
 | `--allowed-host <name[:port]>` | `127.0.0.1` and `localhost` on the served port | Another exact `Host` the clients dial, port included when the URL has one; repeatable, no wildcards |
@@ -971,7 +1019,7 @@ works and examples. The answer is shown to you only.
 | `/undo` | Revert the last verified LocalHarness change (Git workspace, `localharness/auto`); refused when file writes are denied | yes | Accept/Undo on each change | Undo on the change cards | no |
 | `/permissions` · `/permissions <profile\|ask\|allow\|deny>` | Show the effective permissions · change them for this chat only | yes | the permission selector | the permission selector | the permission selector |
 | `/ssh allow\|deny\|profile` | Admit or block SSH for this chat only | yes | the **SSH** selector | the **SSH** selector | the **SSH** selector |
-| `/verbose` | Show or hide raw tool output and per-generation metrics | yes | — | — | — |
+| `/verbose` | Show or hide raw tool output, detailed LSP results and per-generation metrics | yes | — | — | — |
 | `/diagnostics` | Show the redacted support report, then offer to save it | yes | **LocalHarness: Show Support Report** | — | — |
 | `/exit` | Close the session (also Ctrl+C at the prompt) | yes | — | — | — |
 
@@ -1301,10 +1349,12 @@ defaultProfile: local
 # Machine sections: the same for every profile.
 # remote:                                # VS Code only: chat on that host instead of here
 #   url: https://workstation.example-tailnet.ts.net
+#   authTokenFile: ~/.localharness/remote-token  # optional private token file
 webHost:                                 # localharness-web, when this machine serves one
   port: 4317
   allowedHosts: [laptop.example-tailnet.ts.net]
   authTokenFile: ~/.localharness/web-token
+  # workspace: ~/src/my-project  # optional project mode
 
 profiles:
   local:
@@ -1322,8 +1372,8 @@ profiles:
 
 | Section | Keys | Default | Override |
 |---|---|---|---|
-| `remote` | `url` (an origin: no path, no credentials) | the local session | `localharness.remote.url` (VS Code only) |
-| `webHost` | `host`, `port`, `allowedHosts`, `authTokenFile`, `resumeLast`, `notifications.{vapidKeyFile,vapidSubject,webhook}`, `published.{tokenFile,baseUrl,directory,retentionDays,maxMb}` | as the [`localharness-web` options](#localharness-web) | the flag of the same name; `--allowed-host` replaces the list; `--no-auth` and `--resume` have no key |
+| `remote` | `url` (an origin: no path, no credentials), `authTokenFile` (private file for that origin) | the local session | `localharness.remote.url` (VS Code only; a different origin disables the file) |
+| `webHost` | `host`, `port`, `allowedHosts`, `authTokenFile`, `workspace`, `resumeLast`, `notifications.{vapidKeyFile,vapidSubject,webhook}`, `published.{tokenFile,baseUrl,directory,retentionDays,maxMb}` | as the [`localharness-web` options](#localharness-web) | the flag of the same name; `--allowed-host` replaces the list; `--no-auth` and `--resume` have no key |
 
 A profile accepts the sections below.
 
@@ -1364,6 +1414,26 @@ Turn guards are fixed in `TURN_GUARDS`. Old `agent` and `editing` sections and
 the other retired settings are ignored with a startup warning and can be
 deleted; see `CHANGELOG.md`.
 
+**Language servers start on demand**
+
+The CLI and `localharness-web --workspace` do not launch `lsp.servers` during
+startup. Each executable is checked without running it; a missing command is
+reported as a service failure. The first diagnostics operation for a file starts
+the server for that extension with the file's project root as `rootUri` and as
+the server working directory. `read_file` warms that server in the background
+after a successful read. Project markers select Maven/Gradle, JavaScript/TypeScript,
+Python, Go, Rust or native roots; adjacent markers in the same family select a
+multi-module parent, and `.git` is the fallback when no marker exists.
+
+One process is kept per server and project root, with at most two roots per
+server. A third root evicts the least recently used one, never one with an
+operation in flight, and an idle process is closed after 10 minutes. A read
+only warms a server when there is room for it or another root has been quiet
+for a minute. A server that fails to start three times in a row is reported and
+not tried again in that session. `localharness --lsp-doctor` is the explicit
+exception: it still starts each server once to probe `initialize` and
+`shutdown`.
+
 **Other sections**
 
 | Section | Keys | Default |
@@ -1374,7 +1444,7 @@ deleted; see `CHANGELOG.md`.
 | `memory` | `enabled`, `path`, `maxIndexChars` | absent = off · 4000 |
 | `history` | `enabled`, `share`, `endpoint`, `tokenEnv`/`tokenFile`, `category`, `inject`, `injectCount`, `injectMaxChars`, `cloud`, `timeoutMs`, `writeOnClose`, `writeOnCompact` | absent = off · false · — · — · — · false · 5 · 1500 · from the endpoint · 4 s (writes 20 s) · true · true |
 | `mcp.servers.<name>` | `command`, `args`, `env`, `shell`, `timeoutMs` | — |
-| `lsp.servers.<name>` | the same plus `extensions`; used only for automatic diagnostics, with `localharness --lsp-doctor` for checks; configuring it adds no catalog tools | — |
+| `lsp.servers.<name>` | the same plus `extensions`; used only for automatic diagnostics, started on demand per project root (two roots maximum, 10-minute idle timeout), with `localharness --lsp-doctor` for explicit probes; configuring it adds no catalog tools | — |
 | `transcription` | `apiBase`, `language`, `timeoutMs`, `maxSeconds` | absent = no microphone · 60 s · 120 s |
 | `speech` | `apiBase`, `voice`, `timeoutMs`, `maxChars`, `autoplay` | absent = device voices · 20 s · 1500 · `voice` |
 | `images` | `apiBase`, `timeoutMs` | absent = no image mode · 180 s |

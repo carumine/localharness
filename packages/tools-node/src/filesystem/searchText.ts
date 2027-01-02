@@ -5,6 +5,7 @@
  * bounded: files scanned, bytes read, matches returned, payload bytes.
  */
 
+import { stat } from "node:fs/promises";
 import type { RawExecution, ToolAdapter, Verification } from "@localharness/protocol";
 import {
   observe,
@@ -20,6 +21,7 @@ import { RegexLineScanner, RegexScanTimeoutError } from "./regexScan.js";
 import { walkWorkspace } from "./workspaceWalk.js";
 
 const MAX_FILE_BYTES = 1024 * 1024;
+const MAX_TOO_LARGE_FILES_REPORTED = 20;
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const MAX_FILES_SCANNED = 20_000;
 const MAX_LINE_CHARS = 2_000;
@@ -64,6 +66,8 @@ interface TextMatch {
 interface ScanResult {
   filesExcluded: number;
   filesWithheld: number;
+  filesSkippedTooLarge: number;
+  tooLargeFiles: string[];
   scanTruncated: boolean;
   filesScanned: number;
   filesMatched: number;
@@ -214,6 +218,8 @@ export function searchTextTool(
         ): Promise<ScanResult> => {
           let filesExcluded = 0;
           let filesWithheld = 0;
+          let filesSkippedTooLarge = 0;
+          const tooLargeFiles: string[] = [];
           let scanTruncated = walk?.truncated ?? false;
           let bytesRead = 0;
           let filesScanned = 0;
@@ -244,15 +250,27 @@ export function searchTextTool(
               scanTruncated = true;
               break;
             }
-            const content = await readScannableText(entry.absolute, MAX_FILE_BYTES);
-            if (content === undefined) continue; // binary or oversized: skipped
-            bytesRead += content.length;
-            filesScanned += 1;
             const prefix =
               rootKind === "directory" && relRoot !== "."
                 ? `${relRoot.replaceAll("\\", "/")}/`
                 : "";
             const file = `${prefix}${entry.relative}`;
+            const content = await readScannableText(entry.absolute, MAX_FILE_BYTES);
+            if (content === undefined) {
+              // The scanner also skips binary and unreadable files. Only a
+              // stat that proves the byte cap explains a too-large skip.
+              const info = await stat(entry.absolute).catch(() => undefined);
+              if (info && info.size > MAX_FILE_BYTES) {
+                scanTruncated = true;
+                filesSkippedTooLarge += 1;
+                if (tooLargeFiles.length < MAX_TOO_LARGE_FILES_REPORTED) {
+                  tooLargeFiles.push(file);
+                }
+              }
+              continue;
+            }
+            bytesRead += content.length;
+            filesScanned += 1;
             let matchedThisFile = false;
             const lines = content
               .split(/\r?\n/)
@@ -281,6 +299,8 @@ export function searchTextTool(
           return {
             filesExcluded,
             filesWithheld,
+            filesSkippedTooLarge,
+            tooLargeFiles,
             scanTruncated,
             filesScanned,
             filesMatched,
@@ -319,6 +339,13 @@ export function searchTextTool(
           filesExcluded: scan.filesExcluded,
           directoriesExcluded,
         });
+        if (scan.filesSkippedTooLarge > 0) {
+          const remaining = scan.filesSkippedTooLarge - scan.tooLargeFiles.length;
+          hints.unshift(
+            `${scan.filesSkippedTooLarge} file(s) exceeded the ${MAX_FILE_BYTES}-byte scan limit and were skipped: ` +
+              `${scan.tooLargeFiles.join(", ")}${remaining > 0 ? `, and ${remaining} more file(s)` : ""}.`,
+          );
+        }
         if (regexFallback) {
           hints.unshift(
             scan.totalMatches > 0
@@ -341,6 +368,12 @@ export function searchTextTool(
           filesMatched: scan.filesMatched,
           ...(excluded
             ? { filesExcluded: scan.filesExcluded, directoriesExcluded }
+            : {}),
+          ...(scan.filesSkippedTooLarge > 0
+            ? {
+                filesSkippedTooLarge: scan.filesSkippedTooLarge,
+                tooLargeFiles: scan.tooLargeFiles,
+              }
             : {}),
           ...(scan.filesWithheld > 0
             ? {

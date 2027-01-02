@@ -55,6 +55,7 @@ export const welcomeMode = byId<HTMLElement>("welcomeMode");
 export const welcomeTitle = byId<HTMLElement>("welcomeTitle");
 export const welcomeText = byId<HTMLElement>("welcomeText");
 export const composerHint = byId<HTMLElement>("composerHint");
+export const queueStatus = byId<HTMLElement>("queueStatus");
 export const suggestionButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-prompt]")];
 
 // The settings dialog.

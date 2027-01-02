@@ -39,6 +39,8 @@ export class StartupChatError extends Error {
 /** The part of a `WebSession` the startup choice uses. */
 export interface StartupChatSession {
   readonly chatRoot: string;
+  /** Flat directory used by this session; older test doubles may omit it. */
+  readonly chatDirectory?: string;
   readonly chatId: string;
   readonly untouched: boolean;
   resumeChat(id: string): Promise<boolean>;
@@ -48,9 +50,14 @@ export function defaultLastChatFile(): string {
   return join(homedir(), ".localharness", "web-last-chat.json");
 }
 
-/** The key a startup profile is remembered under; a host without `--profile` shares one. */
-export function lastChatKey(profile: string | undefined): string {
-  return profile ?? "(default profile)";
+/**
+ * The key a startup profile is remembered under; a host without `--profile`
+ * shares one. A workspace namespace keeps private and project histories apart,
+ * including projects with the same basename.
+ */
+export function lastChatKey(profile: string | undefined, chatRoot?: string): string {
+  const key = profile ?? "(default profile)";
+  return chatRoot === undefined ? key : `${key} @ ${chatRoot}`;
 }
 
 /** One write chain per memory file in this process, whichever instance writes. */
@@ -130,7 +137,7 @@ export async function chooseStartupChat(
       path = resolveChatPath(chatRoot, options.resume, directory);
     } catch {
       throw new StartupChatError(
-        `--resume ${options.resume} is not a chat of this host: its id is a transcript file name ending in -web-chat.jsonl`,
+        `--resume ${options.resume} is not a chat of this host: its id must be a transcript file name of the selected private area or workspace`,
       );
     }
     if (!(await exists(path))) {
@@ -168,9 +175,10 @@ export async function chooseStartupChat(
 export async function openStartupChat(
   session: StartupChatSession,
   id: string,
-  directory: string = transcriptsDirectory(),
+  directory?: string,
   options: { keepFreshOnFailure?: boolean } = {},
 ): Promise<void> {
+  const chatDirectory = directory ?? session.chatDirectory ?? transcriptsDirectory();
   const fresh = session.chatId;
   const untouched = session.untouched;
   let reopened = false;
@@ -183,7 +191,7 @@ export async function openStartupChat(
   // On failure the empty chat goes only when the caller is about to stop; a
   // caller that falls back may still need it as the chat it stays on.
   if (untouched && (reopened ? session.chatId !== fresh : options.keepFreshOnFailure !== true)) {
-    await deleteChat(session.chatRoot, fresh, directory).catch(() => undefined);
+    await deleteChat(session.chatRoot, fresh, chatDirectory).catch(() => undefined);
   }
   if (!reopened) throw new StartupChatError(`chat ${id} could not be reopened: ${reason}`);
 }
@@ -201,22 +209,23 @@ export async function openLastChat(
   session: StartupChatSession,
   id: string,
   warn: (line: string) => void,
-  directory: string = transcriptsDirectory(),
+  directory?: string,
 ): Promise<string | undefined> {
+  const chatDirectory = directory ?? session.chatDirectory ?? transcriptsDirectory();
   const tried = new Set<string>();
   let current: string | undefined = id;
   let note: string | undefined;
   while (current !== undefined) {
     tried.add(current);
     try {
-      await openStartupChat(session, current, directory, { keepFreshOnFailure: true });
+      await openStartupChat(session, current, chatDirectory, { keepFreshOnFailure: true });
       return note;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       let next: string | undefined;
       if (tried.size <= FALLBACK_ATTEMPTS) {
         try {
-          next = (await listChats(session.chatRoot, directory)).find(
+          next = (await listChats(session.chatRoot, chatDirectory)).find(
             (chat) => !tried.has(chat.id) && chat.id !== session.chatId,
           )?.id;
         } catch {

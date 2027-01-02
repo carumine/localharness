@@ -30,6 +30,7 @@ import {
   Transcript,
   transcriptJsonlBytes,
   TurnOrchestrator,
+  type DuringTurnMessage,
   type GenerateFn,
   type ImagesConfig,
   type LocalHarnessConfig,
@@ -44,6 +45,7 @@ import {
   createGenerateFn,
   createRunProjectionState,
   diagnosticCapabilities,
+  drainDuringTurnMessages,
   formatSessionCost,
   hostDiagnosticReport,
   contextWindow,
@@ -69,6 +71,7 @@ import {
   unknownChatCommandText,
   type ChatCommand,
   type ChatCommandName,
+  type QueuedChatMessage,
   applyRecordCommand,
   parseRecordCommand,
   recordingStatus,
@@ -139,9 +142,11 @@ import {
   sanitizeDocuments,
   sanitizeImages,
 } from "./presentation.js";
+import { resolveWorkspaceDirectory, workspaceChatRoot } from "./workspace.js";
 
 /** The slash commands the web chat box accepts (see @localharness/host chatCommands). */
 const WEB_CHAT_COMMANDS: readonly ChatCommandName[] = ["help", "status", "memory", "new", "profile", "compact", "record"];
+const MAX_QUEUED_MESSAGES = 20;
 
 export type WebPermissionMode = "profile" | "ask" | "allow" | "deny";
 export type WebSessionMode = "chat" | "workspace";
@@ -159,6 +164,11 @@ export interface WebSessionOptions {
   workspaceRoot: string;
   /** The web page uses chat mode with app-owned storage and no workspace tools. */
   mode?: WebSessionMode;
+  /** Stable chat-store identity; workspace mode derives one from the resolved root. */
+  chatRoot?: string;
+  /** Overrides for isolated tests and embedders; default under the selected home. */
+  transcriptsDirectory?: string;
+  runsDirectory?: string;
   profile?: string;
   env?: NodeJS.ProcessEnv;
 }
@@ -247,6 +257,10 @@ export interface WebSessionSnapshot {
    */
   missingConfig?: string;
   busy: boolean;
+  /** Messages waiting for the current turn, compaction or image request. */
+  queued: number;
+  /** This host accepts messages while a turn is running. */
+  queuesMessages: true;
   permissionMode: WebPermissionMode;
   /**
    * The SSH override, distinct from the effective policy in `policies`: a
@@ -453,8 +467,12 @@ export class WebSession {
     options: WebSessionOptions,
     publish: Publisher,
   ): Promise<WebSession> {
-    const workspaceRoot = resolve(options.workspaceRoot);
     const mode = options.mode ?? "workspace";
+    const env = { ...(options.env ?? process.env) };
+    if (options.profile) env.LOCALHARNESS_PROFILE = options.profile;
+    const workspaceRoot = mode === "workspace"
+      ? await resolveWorkspaceDirectory(options.workspaceRoot)
+      : resolve(options.workspaceRoot);
     const workspaceStat = await stat(workspaceRoot);
     if (!workspaceStat.isDirectory()) {
       throw new Error(`${workspaceRoot} is not a directory`);
@@ -463,8 +481,12 @@ export class WebSession {
     // Recovery is the first workspace operation. No prompt or tool may observe
     // a transaction that a previous process left half-published.
     const recovery = describeRecovery(await recoverJournals(workspaceRoot));
-    const env = { ...(options.env ?? process.env) };
-    if (options.profile) env.LOCALHARNESS_PROFILE = options.profile;
+    const chatStorageRoot = options.chatRoot ?? (mode === "workspace" ? workspaceChatRoot(workspaceRoot) : workspaceRoot);
+    const home = process.platform === "win32"
+      ? env.USERPROFILE ?? env.HOME ?? homedir()
+      : env.HOME ?? homedir();
+    const transcriptsDirectory = options.transcriptsDirectory ?? join(home, ".localharness", "transcripts");
+    const runsDirectory = options.runsDirectory ?? join(home, ".localharness", "runs");
     const catalog = await loadGlobalConfigCatalog(env);
     const workspacePolicy = mode === "workspace"
       ? await loadWorkspacePolicy(workspaceRoot)
@@ -487,13 +509,17 @@ export class WebSession {
     // Apply the fixed shared transcript cap before this session creates its own
     // file. A locked file or concurrent host may survive until the next
     // startup, but retention hygiene must never prevent a chat from opening.
-    await Promise.all([pruneTranscripts(), pruneRunEvents()]).catch(() => undefined);
+    await Promise.all([
+      pruneTranscripts(undefined, transcriptsDirectory),
+      pruneRunEvents(undefined, runsDirectory),
+    ]).catch(() => undefined);
 
-    // Background processes, MCP and LSP are started once per session and shared
-    // by every turn. Their lifecycle events are republished to the page as they
-    // happen, so a server that dies is visible in the UI rather than only in a
-    // later failure. A server that fails to start is recorded in the runtime's
-    // failure list and does not abort the session.
+    // Background processes and MCP are started once per session and shared by
+    // every turn. LSP servers start on demand per project root. Lifecycle events
+    // are republished to the page as they happen, so a server that dies is
+    // visible in the UI rather than only in a later failure. A server that
+    // fails to start is recorded in the runtime's failure list and does not
+    // abort the session.
     const processManager = new BackgroundProcessManager({
       onOutput: (event) => publish({ type: "process_output", ...event }),
     });
@@ -545,6 +571,8 @@ export class WebSession {
       ...(initialConfig.storage ? { encryption: initialConfig.storage.encryption } : {}),
       ...(storageKeys ? { keys: storageKeys } : {}),
       recording,
+      transcriptsDirectory,
+      runsDirectory,
     });
     // Memory across sessions, in both modes: a project remembers its
     // decisions, and the private chat its user.
@@ -555,6 +583,8 @@ export class WebSession {
     return new WebSession(
       workspaceRoot,
       mode,
+      chatStorageRoot,
+      transcriptsDirectory,
       catalog.profiles.map((profile) => ({ name: profile.name, config: profile.config })),
       catalog.active.name,
       initialConfig,
@@ -610,9 +640,23 @@ export class WebSession {
   /** Told whenever the active chat becomes another one (new or reopened). */
   private chatChangeListener: ((id: string) => void) | undefined;
   private running = false;
+  /** True for the turn/compaction/image operations that accept queued chat. */
+  private queueBusy = false;
   private disposed = false;
   private turnController: AbortController | undefined;
   private turnPromise: Promise<void> | undefined;
+  /** Messages waiting for the current turn or for a queued command to finish. */
+  private messageQueue: QueuedChatMessage[] = [];
+  /** The count last published, so that every checkpoint does not repeat it. */
+  private postedQueueCount = 0;
+  /** Serializes the end-of-turn queue loop, including nested finalizers. */
+  private queueProcessing = false;
+  /** Holds queued input after an interrupted turn until the user submits again. */
+  private holdQueuedMessages = false;
+  /** Lets the queue loop submit its own next item without overtaking the rest. */
+  private processingQueued = false;
+  /** A slash command or recording change that does not start a model turn. */
+  private commandPromise: Promise<void> | undefined;
   private activeRun:
     | {
         stream: RunEventBuffer;
@@ -623,6 +667,8 @@ export class WebSession {
   private constructor(
     private readonly workspaceRoot: string,
     private readonly mode: WebSessionMode,
+    private readonly chatStorageRoot: string,
+    private readonly transcriptDirectory: string,
     private readonly profileCatalog: Array<{ name: string; config: LocalHarnessConfig }>,
     profileName: string,
     initialConfig: LocalHarnessConfig,
@@ -650,7 +696,7 @@ export class WebSession {
     this.client = this.createClient(initialConfig);
     this.decisions = new DecisionCoordinator(publish);
     this.changeJournal = new ChangeJournal(workspaceRoot);
-    this.writer = storage.openWriter(workspaceRoot);
+    this.writer = storage.openWriter(this.chatRoot);
     // One transcript listener, three consumers, in this order: the durable
     // writer first, then the run-contract projection when a run is active, then
     // the browser. The page is last on purpose — an event is persisted before it
@@ -680,9 +726,14 @@ export class WebSession {
     this.publish({ type: "event", event });
   }
 
-  /** Directory whose transcripts belong to this surface; the chat store lists it. */
+  /** Stable identity whose transcripts belong to this surface; the chat store lists it. */
   get chatRoot(): string {
-    return this.workspaceRoot;
+    return this.chatStorageRoot;
+  }
+
+  /** The shared flat directory used by this session's chat store. */
+  get chatDirectory(): string {
+    return this.transcriptDirectory;
   }
 
   /**
@@ -748,7 +799,7 @@ export class WebSession {
     await this.writer.flush().catch(() => undefined);
     await this.writer.close?.().catch(() => undefined);
     this.persistedPrefix = [];
-    this.writer = this.storage.openWriter(this.workspaceRoot);
+    this.writer = this.storage.openWriter(this.chatRoot);
     this.transcript = new Transcript((event) => this.recordEvent(event));
     this.commitNoticeMemory = new Map<string, string>();
     const modesReset = this.resetSessionModes();
@@ -775,7 +826,7 @@ export class WebSession {
    */
   async resumeChat(id: string): Promise<boolean> {
     if (this.running || this.disposed) return false;
-    const filePath = resolveChatPath(this.workspaceRoot, id);
+    const filePath = resolveChatPath(this.chatRoot, id, this.chatDirectory);
     if (filePath === this.writer.filePath) {
       this.publish({ type: "bootstrap", state: this.snapshot() });
       return true;
@@ -787,7 +838,7 @@ export class WebSession {
 
     await this.writer.close?.().catch(() => undefined);
     this.persistedPrefix = [...events];
-    this.writer = this.storage.openWriter(this.workspaceRoot, { path: filePath, events });
+    this.writer = this.storage.openWriter(this.chatRoot, { path: filePath, events });
     const lastSeq = events.reduce(
       (maximum, event) => Math.max(maximum, Number.isInteger(event.seq) ? event.seq : -1),
       -1,
@@ -817,6 +868,39 @@ export class WebSession {
 
   get busy(): boolean {
     return this.running;
+  }
+
+  get queuedMessageCount(): number {
+    return this.messageQueue.length;
+  }
+
+  /** Tell the devices when the count changes; an idle queue stays silent. */
+  private postQueue(): void {
+    const count = this.messageQueue.length;
+    if (count === this.postedQueueCount) return;
+    this.postedQueueCount = count;
+    this.publish({ type: "queue_state", count });
+  }
+
+  private enqueue(message: QueuedChatMessage): boolean {
+    if (this.messageQueue.length >= MAX_QUEUED_MESSAGES) return false;
+    this.messageQueue.push(message);
+    this.postQueue();
+    if (!this.holdQueuedMessages && !this.running && !this.queueBusy && !this.commandPromise && !this.queueProcessing) {
+      void this.processQueuedMessage();
+    }
+    return true;
+  }
+
+  private trackCommand(work: Promise<void>): void {
+    this.commandPromise = work;
+    const clear = () => {
+      if (this.commandPromise === work) {
+        this.commandPromise = undefined;
+        this.continueQueuedMessages();
+      }
+    };
+    void work.then(clear, clear);
   }
 
   /**
@@ -1096,6 +1180,8 @@ export class WebSession {
         : {}),
       ...(this.missingConfig === undefined ? {} : { missingConfig: this.missingConfig }),
       busy: this.running,
+      queued: this.messageQueue.length,
+      queuesMessages: true,
       permissionMode: this.permissionMode,
       sshMode: this.sshMode,
       deniesHold: true,
@@ -1129,30 +1215,56 @@ export class WebSession {
    * refusal below applies to images alone. A message that carries nothing but
    * a document is a real message and must not be refused as empty.
    */
-  submit(text: string, rawImages?: unknown, rawDocuments?: unknown): boolean {
+  submit(text: string, rawImages?: unknown, rawDocuments?: unknown): "started" | "queued" | false {
     const images = sanitizeImages(rawImages);
     const documents = sanitizeDocuments(rawDocuments);
-    if (this.running || this.disposed) return false;
+    if (this.disposed) return false;
     if (text.trim() === "" && !images?.length && !documents?.length) return false;
+    // A new explicit submission releases an interrupted turn's held queue.
+    if (!this.running && !this.processingQueued) this.holdQueuedMessages = false;
+    // Refuse an unsupported attachment before looking at busy state: a queued
+    // message must never hide a request that can never reach this model.
+    if (images?.length && !this.supportsImages) {
+      this.publish({
+        type: "notice",
+        level: "error",
+        text: "The active model is text-only; the images were not sent.",
+      });
+      return false;
+    }
+    const queued: QueuedChatMessage = {
+      text,
+      ...(images ? { images } : {}),
+      ...(documents ? { documents } : {}),
+    };
+    // A non-empty queue also holds the session's order while a queued command
+    // is navigating to another chat or profile. The queue loop marks its own
+    // submissions so it can start the next item without overtaking the rest.
+    if (this.running && !this.queueBusy) return false;
+    if (this.commandPromise || this.queueBusy || (this.messageQueue.length > 0 && !this.processingQueued)) {
+      return this.enqueue(queued) ? "queued" : false;
+    }
     const record = images?.length || documents?.length ? undefined : parseRecordCommand(text);
     if (record) {
       if ("error" in record) {
         this.publish({ type: "notice", level: "warning", text: record.error });
       } else {
-        void applyRecordCommand(record.action, this.writer, this.storage).then((outcome) => {
-          this.publish({ type: "notice", level: outcome.level, text: outcome.text });
-          this.publish({ type: "bootstrap", state: this.snapshot() });
-        });
+        this.trackCommand(
+          applyRecordCommand(record.action, this.writer, this.storage).then((outcome) => {
+            this.publish({ type: "notice", level: outcome.level, text: outcome.text });
+            this.publish({ type: "bootstrap", state: this.snapshot() });
+          }),
+        );
       }
-      return true;
+      return "started";
     }
     const command = images?.length || documents?.length ? undefined : parseChatCommand(text, WEB_CHAT_COMMANDS);
     // `//text` sends `/text` as an ordinary message: no command parser reads it again.
     const literal = command?.kind === "message";
     if (command?.kind === "message") text = command.text;
     else if (command) {
-      void this.runChatCommand(command);
-      return true;
+      this.trackCommand(this.runChatCommand(command));
+      return "started";
     }
     if (this.writer.undecided) {
       // `ask` has no dialog on the page: the chat starts unrecorded and says how
@@ -1164,15 +1276,8 @@ export class WebSession {
         text: "This chat is not recorded. Type /record on to write it to disk from its start.",
       });
     }
-    if (images?.length && !this.supportsImages) {
-      this.publish({
-        type: "notice",
-        level: "error",
-        text: "The active model is text-only; the images were not sent.",
-      });
-      return false;
-    }
     this.running = true;
+    this.queueBusy = true;
     this.turnController = new AbortController();
     this.publish({ type: "turn_started" });
     // `/compact [focus]` alone in the box is the command, not a message: it
@@ -1185,7 +1290,7 @@ export class WebSession {
     void turn.finally(() => {
       if (this.turnPromise === turn) this.turnPromise = undefined;
     });
-    return true;
+    return "started";
   }
 
   /**
@@ -1251,6 +1356,82 @@ export class WebSession {
     }
   }
 
+  /** Release the next queued item, or forget everything during disposal. */
+  private continueQueuedMessages(): void {
+    if (this.disposed) {
+      this.messageQueue = [];
+      this.postQueue();
+      return;
+    }
+    if (this.holdQueuedMessages) return;
+    void this.processQueuedMessage();
+  }
+
+  /** Drain queued input into the current turn at the core's safe checkpoints. */
+  private async drainMessageQueue(): Promise<DuringTurnMessage[]> {
+    try {
+      return await drainDuringTurnMessages(
+        {
+          drain: () => {
+            const pending = this.messageQueue.splice(0);
+            this.postQueue();
+            return pending;
+          },
+          prepend: (messages) => {
+            this.messageQueue.unshift(...messages);
+            this.postQueue();
+          },
+        },
+        WEB_CHAT_COMMANDS,
+        (text) =>
+          parseRecordCommand(text) !== undefined ||
+          parseCompactCommand(text) !== undefined,
+        async (message) => {
+          const composed = await this.composeTurn(message.text, message.images, message.documents);
+          return {
+            text: composed.text,
+            ...(composed.images.length > 0 ? { images: composed.images } : {}),
+          };
+        },
+      );
+    } finally {
+      this.postQueue();
+    }
+  }
+
+  /** Start queued messages and commands in order after each busy operation. */
+  private async processQueuedMessage(): Promise<void> {
+    if (this.queueProcessing) return;
+    this.queueProcessing = true;
+    try {
+      while (!this.disposed && !this.running && !this.holdQueuedMessages) {
+        const next = this.messageQueue.shift();
+        this.postQueue();
+        if (!next) return;
+        this.processingQueued = true;
+        let admission: "started" | "queued" | false;
+        try {
+          admission = this.submit(next.text, next.images, next.documents);
+        } finally {
+          this.processingQueued = false;
+        }
+        if (admission === false) continue;
+        if (admission === "queued") return;
+        // submit() starts model turns synchronously but commands may finish
+        // later. Await either one so the next queued item cannot overtake it.
+        const turn = this.turnPromise;
+        if (turn) await turn.catch(() => undefined);
+        const command = this.commandPromise;
+        if (command) await command.catch(() => undefined);
+      }
+    } finally {
+      this.queueProcessing = false;
+      if (!this.disposed && !this.running && !this.holdQueuedMessages && this.messageQueue.length > 0) {
+        void this.processQueuedMessage();
+      }
+    }
+  }
+
   /**
    * Hand a request to the profile's image service instead of to the model.
    *
@@ -1269,7 +1450,9 @@ export class WebSession {
   submitImage(text: string, rawImages?: unknown): ImageAdmission {
     const service = this.imageService;
     if (!service) return { accepted: false, reason: "no_service" };
-    if (this.running || this.disposed) return { accepted: false, reason: "busy" };
+    if (this.running || this.disposed || this.messageQueue.length > 0) {
+      return { accepted: false, reason: "busy" };
+    }
     const prompt = text.trim();
     // An edit needs an instruction as much as a new picture needs a subject:
     // attachments alone say what to start from and nothing about where to go.
@@ -1290,6 +1473,7 @@ export class WebSession {
       return { accepted: false, reason: "unreadable_image" };
     }
     this.running = true;
+    this.queueBusy = true;
     this.turnController = new AbortController();
     this.publish({ type: "turn_started" });
     const turn = this.executeImageRequest(service, prompt, dataUrls, sources);
@@ -1496,9 +1680,13 @@ export class WebSession {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.queueBusy = false;
+    this.messageQueue = [];
+    this.postQueue();
     if (this.refreshTimer !== undefined) clearInterval(this.refreshTimer);
     this.cancel();
     await this.turnPromise?.catch(() => undefined);
+    await this.commandPromise?.catch(() => undefined);
     await Promise.allSettled([
       this.processManager.closeAll(),
       this.mcpRuntime.close(),
@@ -1598,6 +1786,7 @@ export class WebSession {
       config: this.effectiveConfig(),
       supportsImages: () => this.supportsImages,
       getContextSize: () => this.contextSize,
+      onReadFile: (file) => this.lspRuntime.warm(file),
       commitNoticeMemory: this.commitNoticeMemory,
       processManager: this.processManager,
       ...(this.memory.memory ? { memory: this.memory.memory } : {}),
@@ -1816,6 +2005,30 @@ export class WebSession {
     ]);
   }
 
+  /** Compose prose, mentions, uploads and images for the current model. */
+  private async composeTurn(
+    text: string,
+    images?: string[],
+    documents?: UploadedDocument[],
+  ): Promise<{ text: string; images: string[] }> {
+    const composed = await composeUserTurn(text, this.workspaceRoot, {
+      supportsImages: this.supportsImages,
+      ...(documents?.length ? { documents } : {}),
+      ...(this.mode === "workspace"
+        ? { readMcpResource: (server: string, uri: string) => this.mcpRuntime.readResource(server, uri) }
+        : {}),
+    });
+    const attached = composed.attached.map((note) => note.label);
+    const skipped = composed.skipped.map((note) => note.label);
+    if (attached.length > 0 || skipped.length > 0) {
+      this.publish({ type: "context", attached, skipped });
+    }
+    return {
+      text: composed.text,
+      images: [...composed.images, ...(images ?? [])],
+    };
+  }
+
   /**
    * Run one turn and write its RunEventV1 contract.
    *
@@ -1878,26 +2091,16 @@ export class WebSession {
     // or "failed" from this and nothing else.
     let outcome: "completed" | "stopped" | "failed" = "failed";
     try {
-      const composed = await composeUserTurn(text, this.workspaceRoot, {
-        supportsImages: this.supportsImages,
-        ...(documents?.length ? { documents } : {}),
-        ...(this.mode === "workspace"
-          ? { readMcpResource: (server: string, uri: string) => this.mcpRuntime.readResource(server, uri) }
-          : {}),
-      });
-      const attached = composed.attached.map((note) => note.label);
-      const skipped = composed.skipped.map((note) => note.label);
-      if (attached.length > 0 || skipped.length > 0) {
-        this.publish({ type: "context", attached, skipped });
-      }
-      const allImages = [...composed.images, ...(images ?? [])];
+      const composed = await this.composeTurn(text, images, documents);
       if (this.startupProbe) await this.startupProbe.catch(() => undefined);
       const result = await this.orchestrator.runTurn(
         composed.text,
-        allImages.length > 0 ? allImages : undefined,
+        composed.images.length > 0 ? composed.images : undefined,
         this.turnController?.signal,
+        () => this.drainMessageQueue(),
       );
       this.lastStopReason = result.stopReason;
+      if (result.stopReason === "interrupted") this.holdQueuedMessages = true;
       outcome = result.stopReason === "completed"
         ? "completed"
         : result.stopReason === "provider_error"
@@ -1950,8 +2153,10 @@ export class WebSession {
       });
       this.activeRun = undefined;
       this.running = false;
+      this.queueBusy = false;
       this.turnController = undefined;
       this.publish({ type: "turn_done", outcome });
+      this.continueQueuedMessages();
     }
   }
 
@@ -1982,8 +2187,10 @@ export class WebSession {
         });
       });
       this.running = false;
+      this.queueBusy = false;
       this.turnController = undefined;
       this.publish({ type: "turn_done" });
+      this.continueQueuedMessages();
     }
   }
 
@@ -2076,8 +2283,10 @@ export class WebSession {
         });
       });
       this.running = false;
+      this.queueBusy = false;
       this.turnController = undefined;
       this.publish({ type: "turn_done" });
+      this.continueQueuedMessages();
     }
   }
 }

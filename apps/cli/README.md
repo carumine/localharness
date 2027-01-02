@@ -141,7 +141,7 @@ full help of one command, from `CHAT_COMMAND_REFERENCE` in
 | `/permissions` | | shows the effective session permissions |
 | `/permissions <profile\|ask\|allow\|deny>` | `/permission` | applies an override to the current chat only |
 | `/ssh allow\|deny\|profile` | | admits or blocks SSH for the current chat only |
-| `/verbose` | | toggles tool output and detailed metrics |
+| `/verbose` | | toggles full tool output, detailed LSP results and metrics |
 | `/diagnostics` | `/diagnostic` | redacted support report, then offers to save it |
 | `/help` | `/?` | this list |
 | `/help <command>` | | the full help of one command |
@@ -153,13 +153,15 @@ that becomes a prompt is how a user ends up believing they switched profile
 when they did not.
 
 The default view is compact: the banner shows workspace, profile, model,
-permissions and archive; during a turn each tool takes two lines (request and
-outcome), the content that was read is not dumped into the terminal, and costs
-appear once, in the footer. `/verbose` reports tool observations and the metrics
-of every generation; `LOCALHARNESS_VERBOSE=1` enables them from startup. Colours
-and the spinner are active only on an interactive terminal. `NO_COLOR=1`
-disables colours; pipes, redirects and `run` mode stay machine output with no
-animation.
+permissions and archive. A successful tool call keeps only its title; a failure,
+denial or cancellation keeps its short reason. The content that was read is not
+dumped into the terminal, and costs appear once, in the footer. `/verbose`
+restores the previous tool outcome details, including verification results,
+complete errors and output, plus clean and skipped LSP results and the metrics
+of every generation; new LSP errors are visible in compact mode too.
+`LOCALHARNESS_VERBOSE=1` enables verbose output from startup. Colours and the
+spinner are active only on an interactive terminal. `NO_COLOR=1` disables
+colours; pipes, redirects and `run` mode stay machine output with no animation.
 
 `/undo` is deliberately fail-closed: it acts only on the last commit the host
 created on the dedicated `localharness/auto` branch, and only if every file still

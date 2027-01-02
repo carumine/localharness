@@ -13,7 +13,7 @@ import { type AnyRecord, conversation } from "../core/state.js";
 import { errorMessage, showToast } from "../core/ui.js";
 import { eventsUrl, reportPresence } from "../chrome/notifications.js";
 import { refreshHistory } from "../chrome/sidebar.js";
-import { applyState, setBusy } from "../chrome/topbar.js";
+import { applyState, setBusy, setQueued } from "../chrome/topbar.js";
 import { refreshSend } from "../composer/composer.js";
 import { setSessionCost } from "./contextMeter.js";
 import { pinToBottom } from "./scroll.js";
@@ -77,6 +77,9 @@ export function handleHostMessage(message: AnyRecord): void {
       } else {
         connectionBanner.hidden = true;
       }
+      break;
+    case "queue_state":
+      setQueued(message.count);
       break;
     case "turn_started":
       setBusy(true);

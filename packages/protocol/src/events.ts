@@ -17,6 +17,8 @@ import type { WorkspaceWarning } from "./warnings.js";
 export type StopReason =
   /** The model produced a final answer with no pending tool calls or promises. */
   | "completed"
+  /** The host stopped after empty answers exhausted the recovery allowance. */
+  | "interrupted"
   /**
    * The model stopped calling tools, but the provider cut the answer at the
    * output token limit (`finish_reason=length`). Not `completed`: the text the
@@ -151,6 +153,8 @@ export interface UserMessageEvent extends EventBase {
    * single source of truth. Absent for ordinary text-only messages.
    */
   images?: string[];
+  /** True when this message arrived while the current turn was running. */
+  duringTurn?: true;
 }
 
 export interface AssistantTextEvent extends EventBase {
@@ -256,7 +260,9 @@ export interface TurnContinuationEvent extends EventBase {
     /** A tool had something the answer may rest on and the model never saw. */
     | "pending_tool_notice"
     /** The generation ended with no visible text and no tool call. */
-    | "empty_answer";
+    | "empty_answer"
+    /** A no-tool answer left at least one host-plan step unfinished. */
+    | "incomplete_plan";
   /** Consecutive no-tool continuation number within the current turn. */
   attempt: number;
   /** Exact user-role envelope inserted by the host for the next generation. */

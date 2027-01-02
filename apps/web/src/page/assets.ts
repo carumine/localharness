@@ -145,6 +145,7 @@ export const WEB_HTML = `<!doctype html>
               </button>
               <input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif,text/*,.md,.markdown,.txt,.log,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.cfg,.conf,.xml,.html,.css,.js,.ts,.tsx,.jsx,.py,.rb,.go,.rs,.java,.c,.h,.cpp,.cs,.php,.sh,.ps1,.sql" multiple hidden>
               <span id="composerHint">Enter to send · Shift+Enter for a new line · /help for commands</span>
+              <span id="queueStatus" class="queue-status" role="status" hidden></span>
             </div>
             <button id="stop" class="stop-button" type="button" hidden><span class="stop-square" aria-hidden="true"></span><span data-i18n="stop">Stop</span></button>
             <button id="send" class="send-button" type="button" disabled aria-label="Send message" data-i18n-aria="send">
@@ -683,20 +684,27 @@ body.sidebar-collapsed .topbar-new { display: grid; }
 .tool-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
 .tool-card.success { border-color: rgba(var(--success-rgb), .22); }
 .tool-card.failed, .tool-card.denied { border-color: rgba(var(--danger-rgb), .28); }
-.tool-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-size: 13px; min-width: 0; }
-.tool-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 8px; background: var(--surface-2); color: var(--accent-text); font-size: 12px; }
-.tool-head strong { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tool-state { margin-left: auto; flex: none; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 650; }
-.tool-card.running .tool-state { color: var(--info); }
-.tool-card.success .tool-state { color: var(--success); background: rgba(var(--success-rgb), .1); }
-.tool-card.failed .tool-state, .tool-card.denied .tool-state { color: var(--danger); background: rgba(var(--danger-rgb), .1); }
 .tool-details { border-top: 1px solid var(--line); }
-.tool-details summary { padding: 7px 12px; cursor: pointer; color: var(--muted); font-size: 11.5px; }
+.tool-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-size: 13px; min-width: 0; cursor: pointer; list-style: none; color: var(--text); }
+.tool-head::-webkit-details-marker { display: none; }
+.tool-head::after { content: "▾"; flex: none; margin-left: 2px; color: var(--muted); font-size: 11px; }
+.tool-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tool-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--muted); animation: blink 1.2s ease-in-out infinite; }
+.tool-card.success .tool-dot { background: var(--success); animation: none; }
+.tool-card.failed .tool-dot, .tool-card.denied .tool-dot { background: var(--danger); animation: none; }
+.tool-card.cancelled .tool-dot, .tool-card.undone .tool-dot { background: var(--muted); animation: none; }
+.tool-head strong { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-state { margin-left: auto; flex: none; color: var(--muted); font-size: 11px; font-weight: 650; }
+.tool-state:empty { display: none; }
+.tool-card.failed .tool-state, .tool-card.denied .tool-state { color: var(--danger); }
+.tool-card.cancelled .tool-state, .tool-card.undone .tool-state { color: var(--muted); }
+.tool-detail-body { min-width: 0; }
 .tool-details pre { margin: 0; padding: 0 12px 12px; max-height: 260px; overflow: auto; color: var(--text-2); white-space: pre-wrap; font: 11.5px/1.55 var(--mono); }
-/* Live output from a running tool: one line, replaced in place and removed when
-   the call ends. It is a ticker, not a record — the authoritative output reaches
-   the transcript through the tool result. */
-.tool-ticker { padding: 0 12px 10px 48px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.5 var(--mono); }
+.tool-diagnostics { color: var(--muted) !important; }
+/* Live output belongs to the disclosure, not to the closed title. It is
+   replaced in place while running and removed when the authoritative outcome
+   arrives. */
+.tool-ticker { padding: 0 12px 10px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.5 var(--mono); }
 .artifact-links { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 11px 48px; }
 .artifact-links a { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(var(--accent-rgb), .3); border-radius: 9px; padding: 6px 10px; color: var(--accent-text); background: rgba(var(--accent-rgb), .07); font-size: 12px; font-weight: 600; text-decoration: none; }
 .artifact-links a:hover { border-color: rgba(var(--accent-rgb), .55); background: rgba(var(--accent-rgb), .12); }
@@ -737,6 +745,8 @@ body.sidebar-collapsed .topbar-new { display: grid; }
 .composer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 4px 8px 8px 10px; }
 .composer-tools { display: flex; align-items: center; gap: 2px; margin-right: auto; min-width: 0; }
 #composerHint { margin-left: 8px; color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue-status { margin-left: 8px; color: var(--accent-text); font-size: 11.5px; white-space: nowrap; }
+.queue-status[hidden] { display: none; }
 .attachments { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 16px 0; }
 .attachments:empty { display: none; }
 .attachment { position: relative; animation: rise .18s ease both; }

@@ -9,11 +9,13 @@
  *
  * Two behaviours are its own, because the web host has a different shape:
  *
- *   - **One turn at a time, many devices.** The host refuses a message while a
- *     turn runs (409). A message typed here during a turn — this device's or
- *     another's — is queued, as it is in local mode, and sent when the turn
- *     ends. If another device wins the race for the idle host, the message
- *     goes back to the composer with the reason, never silently lost.
+ *   - **One turn at a time, many devices.** A host with `queuesMessages`
+ *     accepts and orders messages while a turn runs; this controller sends
+ *     them immediately, one at a time, and displays the host's queue counter.
+ *     An older host still refuses them (409), so the controller keeps its
+ *     local queue until turn_done. If another device wins the race for the
+ *     idle host, the message goes back to the composer with the reason, never
+ *     silently lost.
  *   - **Laptop-only features.** The workspace pickers and the local
  *     transcript files do not exist for a chat whose files are on another
  *     machine, and each says so when used. The agent's changes are already
@@ -24,7 +26,7 @@
 
 import { parseChatCommand, parseRecordCommand, chatCommands, type ChatCommandName } from "@localharness/host";
 import { RemoteHostClient, type RemoteClientOptions, type RemoteConnection, type RemoteReply } from "./remoteClient.js";
-import { translateHostMessage, stateMessages, type RemoteSnapshot } from "./remoteAdapter.js";
+import { translateHostMessage, stateMessages, remoteHostLabel, type RemoteSnapshot } from "./remoteAdapter.js";
 import { RemoteChanges, type DiffSide, type RemoteChangesHost } from "./remoteChanges.js";
 import type { RemoteTarget } from "./remoteUrl.js";
 import { type ChatPermissionMode, isChatPermissionMode } from "../chat/permissions.js";
@@ -68,6 +70,9 @@ export class RemoteChatController {
   /** Policies the host reported while the chat followed its profile. */
   private profilePolicies: Record<string, string> | undefined;
   private busy = false;
+  private get hostQueues(): boolean {
+    return this.state?.queuesMessages === true;
+  }
   private sending = false;
   /** Turns the stream has seen end; tells a fast turn from one not started yet. */
   private turnsDone = 0;
@@ -125,8 +130,12 @@ export class RemoteChatController {
         if (typeof m.text === "string") this.submit(m.text, remoteImages(m.images));
         return;
       case "cancel_turn":
-        this.queue = [];
-        this.postQueue();
+        // An old host has only this controller's queue. A queueing host owns
+        // its queue and deliberately starts it again after Stop.
+        if (!this.hostQueues) {
+          this.queue = [];
+          this.postQueue();
+        }
         void this.action("/api/stop", {}, "Stop");
         return;
       case "approval_decision":
@@ -231,16 +240,31 @@ export class RemoteChatController {
       if (translated.state.permissionMode === "profile" && translated.state.policies) {
         this.profilePolicies = translated.state.policies;
       }
+      this.postRemoteState();
     }
     const type = (message as { type?: unknown }).type;
+    if (type === "queue_state" && this.state) {
+      const count = (message as { count?: unknown }).count;
+      if (typeof count === "number" && count >= 0) this.state = { ...this.state, queued: count };
+    }
     if (type === "turn_started") this.busy = true;
     if (type === "turn_done") {
       this.busy = false;
       this.turnsDone += 1;
     }
-    for (const outgoing of translated.webview) this.host.post(outgoing);
+    for (const outgoing of translated.webview) {
+      if (
+        this.hostQueues &&
+        typeof outgoing === "object" && outgoing !== null &&
+        (outgoing as { type?: unknown }).type === "queue_state"
+      ) {
+        this.host.post({ ...(outgoing as Record<string, unknown>), hostOwned: true });
+      } else {
+        this.host.post(outgoing);
+      }
+    }
     // A reset zeroed the webview's queue counter: say again what is waiting.
-    if (translated.bootstrap && this.queue.length > 0) this.postQueue();
+    if (translated.bootstrap && !this.hostQueues && this.queue.length > 0) this.postQueue();
     // A warning pending on the host when this device (re)connects arrives only inside the bootstrap: ask it here,
     // otherwise the turn waits on the host with no question on this device.
     if (translated.bootstrap) {
@@ -261,7 +285,7 @@ export class RemoteChatController {
     ) {
       this.changes.scheduleRefresh(100, translated.bootstrap === true);
     }
-    if (!this.busy) void this.drain();
+    if (!this.busy || this.hostQueues) void this.drain();
   }
 
   private onConnection(state: RemoteConnection): void {
@@ -279,7 +303,8 @@ export class RemoteChatController {
 
   /** The banner: where this chat runs, and whether the link is up. */
   private postRemoteState(): void {
-    const where = `remote: ${this.label} — files and terminal are on that machine`;
+    const label = remoteHostLabel(this.label, this.state);
+    const where = `remote: ${label} — files and terminal are on that machine`;
     const connection = this.connection;
     const text =
       connection.state === "connected"
@@ -291,7 +316,7 @@ export class RemoteChatController {
             : `${where} · disconnected`;
     this.host.post({
       type: "remote_state",
-      label: this.label,
+      label,
       state: connection.state,
       text,
     });
@@ -303,7 +328,7 @@ export class RemoteChatController {
     if (text.trim() === "" && !images?.length) return;
     const message: QueuedMessage = { text, ...(images?.length ? { images } : {}) };
     this.queue.push(message);
-    if (this.busy || this.sending) {
+    if (!this.hostQueues && (this.busy || this.sending)) {
       this.postQueue();
       return;
     }
@@ -311,10 +336,12 @@ export class RemoteChatController {
   }
 
   private async drain(): Promise<void> {
-    if (this.busy || this.sending || this.disposed) return;
+    if ((this.busy && !this.hostQueues) || this.sending || this.disposed) return;
     const next = this.queue.shift();
     if (!next) return;
-    this.postQueue();
+    // With a queueing host the counter belongs to the host, not to this
+    // outgoing FIFO. Older hosts still use the local counter.
+    if (!this.hostQueues) this.postQueue();
     await this.send(next);
   }
 
@@ -340,7 +367,7 @@ export class RemoteChatController {
         // A command is answered with a card and no turn: release the composer.
         this.host.post({ type: "turn_done" });
       }
-      if (!this.busy) void this.drain();
+      if (!this.busy || this.hostQueues) void this.drain();
       return;
     }
     if (reply.status === 409 && reply.body?.code === "vision_unavailable") {

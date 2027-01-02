@@ -92,6 +92,7 @@ describe("write_file", () => {
     const raw = await writeFileTool(root).execute({ path: "../outside.txt", content: "x" });
 
     expect(raw.error?.code).toBe("PATH_OUTSIDE_WORKSPACE");
+    expect(raw.error?.message).toContain("run_command");
   });
 
   // The guarantees are the transaction's, so they hold here without being

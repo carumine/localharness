@@ -198,6 +198,31 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     },
   },
   {
+    id: "workspace_chat_isolation",
+    meaning:
+      "A web host started with --workspace keeps private chats, each project's chats and last-chat memory separate.",
+    byHost: {
+      vscode: {
+        state: "no",
+        note: "remote.url selects a web host; project selection and its chat namespaces belong to that host",
+      },
+      cli: {
+        state: "no",
+        note: "the CLI has its own workspace argument; webHost.workspace is a web-host setting",
+      },
+      web: {
+        state: "yes",
+        note: "--workspace and webHost.workspace select a resolved root and a stable chat namespace",
+      },
+    },
+    evidence: {
+      web: {
+        file: "apps/web/src/host/startupChat.ts",
+        mustContain: ["lastChatKey(profile: string | undefined, chatRoot?: string)", "listChats(chatRoot, directory)"],
+      },
+    },
+  },
+  {
     id: "profile_switch_keeps_chat",
     meaning:
       "Switching profile keeps the conversation: the next message reaches the new endpoint with the whole history behind it.",

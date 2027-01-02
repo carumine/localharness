@@ -19,6 +19,7 @@ import {
   Transcript,
   transcriptJsonlBytes,
   TurnOrchestrator,
+  type DuringTurnMessage,
   type GenerateFn,
   type TranscriptDraft,
   type LocalHarnessConfig,
@@ -26,6 +27,7 @@ import {
 import {
   composeUserTurn,
   createGenerateFn,
+  drainDuringTurnMessages,
   contextWindow,
   imageSupport,
   observeProviderFailure,
@@ -189,6 +191,8 @@ export class ChatSession {
   private readonly idleWaiters = new Set<() => void>();
   /** Queued messages waiting for the current turn to finish. */
   private messageQueue: Array<{ text: string; images?: string[] }> = [];
+  /** Serializes the end-of-turn queue loop, including nested turn finalizers. */
+  private queueProcessing = false;
   private readonly client: LlamaCppClient;
   private readonly apiBase: string;
   /**
@@ -675,6 +679,7 @@ export class ChatSession {
         outgoing,
         allImages.length > 0 ? allImages : undefined,
         this.turnController.signal,
+        () => this.drainMessageQueue(),
       );
       this.lastStopReason = result.stopReason;
       const final = runResultOutcome(
@@ -851,16 +856,62 @@ export class ChatSession {
   }
 
   /**
-   * Process the next queued message, if any. Called after a turn completes.
+   * Drain queued input into the current turn. Composition is asynchronous, so
+   * the helper snapshots the queue and preserves lines typed while it runs.
+   */
+  private async drainMessageQueue(): Promise<DuringTurnMessage[]> {
+    try {
+      return await drainDuringTurnMessages(
+        {
+          drain: () => this.messageQueue.splice(0),
+          prepend: (messages) => this.messageQueue.unshift(...messages),
+        },
+        VSCODE_CHAT_COMMANDS,
+        (text) =>
+          parseRecordCommand(text) !== undefined ||
+          parseCompactCommand(text) !== undefined,
+        async (message) => {
+          const composed = await this.composeTurn(message.text, message.images);
+          return {
+            text: composed.text,
+            ...(composed.images.length > 0 ? { images: composed.images } : {}),
+          };
+        },
+      );
+    } finally {
+      this.post({ type: "queue_state", count: this.messageQueue.length });
+    }
+  }
+
+  /**
+   * Process queued messages after a turn completes. A normal message starts a
+   * new turn; a command returns without one. In both cases the loop can move
+   * to the next line. The flag keeps the nested finalizer from starting a
+   * second loop while this one is awaiting a turn.
    */
   private async processQueuedMessage(): Promise<void> {
-    const next = this.messageQueue.shift();
-    this.post({ type: "queue_state", count: this.messageQueue.length });
-    if (!next) {
-      this.resolveIdleWaiters();
-      return;
+    if (this.queueProcessing) return;
+    this.queueProcessing = true;
+    try {
+      while (!this.disposed && !this.running) {
+        const next = this.messageQueue.shift();
+        this.post({ type: "queue_state", count: this.messageQueue.length });
+        if (!next) {
+          this.resolveIdleWaiters();
+          return;
+        }
+        const command = next.images?.length
+          ? undefined
+          : parseChatCommand(next.text.trim(), VSCODE_CHAT_COMMANDS);
+        const sessionAction = command?.kind === "new" || command?.kind === "profile";
+        await this.handleUserMessage(next.text, next.images);
+        // Navigation owns the next session; do not run the old one's queue
+        // before the webview has received the command action.
+        if (sessionAction) return;
+      }
+    } finally {
+      this.queueProcessing = false;
     }
-    await this.handleUserMessage(next.text, next.images);
   }
 
   /**

@@ -114,6 +114,7 @@ host prove what happened:
 | Command palette | What it does |
 |---|---|
 | **LocalHarness: Open Chat** | Show the chat view (the same as **LocalHarness: Focus on Chat View**) |
+| **LocalHarness: Toggle Full-Screen Chat** | Move the chat to the secondary sidebar and maximize it; use the same button again to return |
 | **LocalHarness: Show Support Report** | Print a redacted report of this session in the output channel, then offer to copy or save it; nothing is sent anywhere |
 | **LocalHarness: Open Current Transcript** | Open the chat's JSONL record in the editor (local mode) |
 | **LocalHarness: Connect to Remote Host** | Ask for a `localharness-web` URL, store it in `localharness.remote.url` and reload the chat in remote mode |
@@ -122,8 +123,11 @@ host prove what happened:
 | **LocalHarness: Open Configuration File** | Open `~/.localharness/config.yaml` (or `LOCALHARNESS_CONFIG`); when it does not exist, offer to create it with one profile for `http://127.0.0.1:8080/v1`, then reload the chat |
 
 These settings are **overrides**: the remote host can be written once in the
-root of `~/.localharness/config.yaml` (`remote: { url }`). A setting left empty
-leaves the file in charge; precedence: setting > `config.yaml`.
+root of `~/.localharness/config.yaml` (`remote: { url, authTokenFile }`). A
+setting left empty leaves the file in charge; precedence: setting >
+`config.yaml`. The optional `authTokenFile` is a private token file for the
+same origin, read and checked again on every connection; a manually stored
+token for that origin wins, and a different setting origin disables the file.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -155,7 +159,10 @@ files are switched off with a message. The host runs one turn at a time: a messa
 turn is queued, and one that cannot be sent goes back to the message box. A
 host started with `--auth-token-file` wants its token: run **LocalHarness: Set
 Remote Host Token** (kept in the system keychain for that host, never in
-settings). The chat tells the host whether you are looking at it: only while
+settings), or set `remote.authTokenFile` in `config.yaml` for the same origin.
+The file must be private (mode `600` on POSIX), at least 24 printable characters
+on one line; it is reread on every connection. File errors name the path and
+rule in chat without showing the token. The chat tells the host whether you are looking at it: only while
 the VS Code window has the focus and the chat view is visible. Otherwise the
 host counts this editor as away, and its phone notifications go out. Expose the host only on a private network such as Tailscale, with
 `--allowed-host` and the token, never on a public address. See [Remote host](https://github.com/carumine/localharness#remote-host).

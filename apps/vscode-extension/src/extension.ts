@@ -15,6 +15,7 @@ import { runWorkspaceRecovery } from "./recoveryBarrier.js";
 import { runVsCodeDiagnosticReport } from "./diagnostics.js";
 import { SessionHealthReporter } from "./chat/sessionHealth.js";
 import { openConfigurationFile } from "./openConfig.js";
+import { ChatFullscreenController } from "./view/chatFullscreen.js";
 
 /**
  * KAT-TS-03 measurement hooks, local observability only.
@@ -130,6 +131,7 @@ export function activate(context: vscode.ExtensionContext): {
   // The storage key, once unlocked, is cached in the system keychain
   // (context.secrets: DPAPI, Keychain, libsecret), never in a file.
   const provider = new ChatViewProvider(context.extensionUri, health, context.secrets);
+  const fullscreen = new ChatFullscreenController();
   activeProvider = provider;
   context.subscriptions.push(
     // The provider itself is disposable: it owns the MCP server processes,
@@ -144,15 +146,23 @@ export function activate(context: vscode.ExtensionContext): {
         // and therefore no session with workspace authority — resolves
         // before the repair has finished, however slow it is.
         resolveWebviewView: (view) => {
-          void recovery.then(() => provider.resolveWebviewView(view));
+          void recovery.then(() => {
+            // The provider loads the page, so listening just before it still
+            // catches the renderer's first message.
+            context.subscriptions.push(fullscreen.attach(view));
+            return provider.resolveWebviewView(view);
+          });
         },
       },
       { webviewOptions: { retainContextWhenHidden: true } },
     ),
-    // Kept for muscle memory: "Open Chat" now focuses the sidebar view
-    // (VS Code also auto-provides "LocalHarness: Focus on Chat View").
+    vscode.commands.registerCommand("localharness.toggleFullscreen", () =>
+      fullscreen.toggle(),
+    ),
+    // Open Chat also restores the original sidebar after a file was opened
+    // while the phone layout was maximized.
     vscode.commands.registerCommand("localharness.openChat", () =>
-      vscode.commands.executeCommand("localharness.chatView.focus"),
+      fullscreen.openChat(),
     ),
     vscode.commands.registerCommand("localharness.supportReport", () =>
       recovery.then(() =>
@@ -193,6 +203,11 @@ export function activate(context: vscode.ExtensionContext): {
       }
     }),
   );
+  // A view that has never been opened has no renderer to report a phone.
+  // Focus it only in VS Code for Web; desktop activation stays unchanged.
+  if (vscode.env.uiKind !== undefined && vscode.env.uiKind === vscode.UIKind.Web) {
+    void vscode.commands.executeCommand("localharness.chatView.focus");
+  }
   if (KAT_ENABLED) {
     __kat.activateEnd = Date.now();
     return { __katWarmup, __kat };

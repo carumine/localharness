@@ -49,7 +49,7 @@ describe("host turn guards", () => {
       toolResultContextShare: 0.2,
       selfCorrection: { maxAttempts: 20, maxDiagnostics: 20, settleMs: 500 },
       maxReadFileChars: 262_144,
-      keepRecentRatio: 0.3,
+      keepRecentRatio: 0.15,
       restoreRatio: 0.1,
     });
 

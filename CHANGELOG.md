@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Handoffs keep the facts of the work.** After a context handoff the model sees
+  every request it has not read yet in full, and for each passed command which
+  files changed after it and which did not.
+- **An answer that only repeats the model's reasoning is not a delivery.** When a
+  long final answer is mostly a copy of earlier reasoning, the host keeps it out
+  of the history, asks once more, and otherwise ends the turn as interrupted.
+- **Full-screen chat in VS Code.** `LocalHarness: Toggle Full-Screen Chat` opens the
+  conversation without the side areas, for narrow and phone-sized windows.
+- **Action cards show only their title.** Output and details open on click, in the
+  web page and in VS Code.
+- **Messages typed during a model turn.** The CLI and VS Code queue human input
+  while the model is working and deliver it at the next safe step. A command in
+  that queue remains a barrier for the following lines, and `//text` still
+  escapes a command as an ordinary message. The web host and remote VS Code chat
+  queue them too, with the host's counter visible during the turn.
 - **`view_image` for vision profiles.** A read-only workspace tool returns a
   textual path/size/hash observation plus an `image_url` part to the model.
   It is offered only when the profile or runtime probe supports images;
@@ -23,14 +38,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   beside the picture. A picture that cannot be marked is refused, not stored.
   README: *Responsible use and the EU AI Act*.
 - **`config.yaml` is the one place a setting is written.** Two machine
-  sections sit next to `profiles:`: `remote:` (`url`; VS Code only) and
+  sections sit next to `profiles:`: `remote:` (`url`, `authTokenFile`; VS Code only) and
   `webHost:` (one key per `localharness-web` option: `host`, `port`,
-  `allowedHosts`, `authTokenFile`, `resumeLast`, `notifications.*`,
+  `allowedHosts`, `authTokenFile`, `workspace`, `resumeLast`, `notifications.*`,
   `published.*`). They are validated like a profile section (unknown keys
   refused, token paths absolute or under `~`). Flags and VS Code settings
   remain as overrides, with one precedence: option > VS Code setting >
   environment variable > `config.yaml` > default. The web host's startup lines
   name the `webHost` keys it used.
+- **`remote.authTokenFile` for VS Code.** The remote chat reads the host's
+  private token file again on every connection, with the same ownership,
+  length and one-line checks as the web host. A manually stored key for the
+  origin wins; a different `localharness.remote.url` disables the file. Failures
+  name the path and rule in chat without exposing the token.
+- **`localharness-web --workspace <dir>` / `webHost.workspace`.** The host can
+  run its agent in a validated project folder while keeping private chats,
+  project chats and `--resume-last` memory separate. The web page and remote
+  VS Code chat show only the project basename beside the host name.
 - **`FEATURES.md`**, one page that lists every feature by surface and section
   with a pointer to where it is explained, and a CI workflow (`.github/workflows/ci.yml`)
   that runs the gates of `CONTRIBUTING.md` on Node 22 and 24, next to the
@@ -85,6 +109,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `localharness transcript reasoning --input <file> [--format text|jsonl]`
   pairs reasoning and actions per generation from a chat transcript or a run
   file, plain or encrypted.
+- **On-demand LSP servers.** The CLI and web workspace host no longer start
+  every `lsp:` server at session startup or use the whole workspace as its
+  root. The first matching file operation starts one supervised process per
+  server and project root; successful `read_file` calls warm it in the
+  background. Project markers select the root, with a `.git` fallback, and each
+  server keeps at most two roots (LRU eviction) with a 10-minute idle timeout.
+  Missing executables are still reported without breaking the session.
 - **`localharness --lsp-doctor`.** Starts each language server of the
   profile's `lsp:` section once and prints whether its executable is found,
   whether it answers `initialize` within 15 s, its main capabilities, whether

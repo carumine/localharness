@@ -109,6 +109,7 @@ const HANDOFF_MAP_INSTRUCTION =
   "Whatever is missing here has to be searched for again.";
 const COMMANDS_HEADING = "## Recent command outcomes (recorded by the host)";
 const MAX_COMMANDS = 3;
+const MAX_COMMAND_FILES = 20;
 const MIN_READ_ONLY_FILES = 10;
 /** The write-first instruction shared by handoff and compaction requests. */
 const READ_ONLY_WRITE_INSTRUCTION =
@@ -129,6 +130,14 @@ interface CommandFact {
   verification: string;
   output: string;
   workspaceChangedAfter: boolean;
+  /** Zero only for a command whose host verification observed exit code 0. */
+  exitCode?: number;
+  /** Paths observed to change after this command finished. */
+  changedAfter?: string[];
+  /** Paths known when this command finished; used for the unchanged list. */
+  knownFiles?: string[];
+  /** Paths not observed to change after the command, carried across handoffs. */
+  unchangedAfter?: string[];
 }
 
 /** The current text of one workspace file, as the host read it. */
@@ -247,6 +256,8 @@ export interface HandoffRefusal {
    * characters would answer something the user did not ask.
    */
   requestUnread: boolean;
+  /** How many of the newest user requests have not reached a generation. */
+  unreadRequests?: number;
 }
 
 /** Refuse a policy that could not work, when the session is built. */
@@ -319,6 +330,8 @@ export class ContextHandoffController {
   private startAfterHandoff: number | undefined;
   /** The newest request has not reached the model: carry it whole. */
   private newestUnread = false;
+  /** All requests not yet read by a generation, newest last. */
+  private unreadRequests = 0;
 
   constructor(
     private readonly policy: ContextHandoffPolicy | undefined,
@@ -347,11 +360,18 @@ export class ContextHandoffController {
           try {
             const fact = JSON.parse(line.slice(2)) as CommandFact;
             if ([fact.command, fact.status, fact.verification, fact.output].every(value => typeof value === "string")) {
-              this.commandFacts.push({ command: clip(fact.command, 240), status: clip(fact.status, 40),
+              const changedAfter = stringArrayField(fact.changedAfter);
+              const knownFiles = stringArrayField(fact.knownFiles);
+              const unchangedAfter = stringArrayField(fact.unchangedAfter);
+              const exitZero = isExitZero(fact);
+              this.rememberCommand({ command: clip(fact.command, 240), status: clip(fact.status, 40),
                 verification: clip(fact.verification, 160), output: clip(fact.output, 600),
                 // Workspace changes while the session was closed were not observed.
-                workspaceChangedAfter: true });
-              this.commandFacts.splice(0, Math.max(0, this.commandFacts.length - MAX_COMMANDS));
+                workspaceChangedAfter: true,
+                ...(exitZero ? { exitCode: 0 } : {}),
+                ...(exitZero && changedAfter !== undefined ? { changedAfter } : {}),
+                ...(exitZero && knownFiles !== undefined ? { knownFiles } : {}),
+                ...(exitZero && unchangedAfter !== undefined ? { unchangedAfter } : {}) });
             }
           } catch { /* A damaged carry is not a host fact. */ }
         }
@@ -429,6 +449,18 @@ export class ContextHandoffController {
    */
   carryNewestWhole(): void {
     this.newestUnread = true;
+    this.unreadRequests = Math.max(this.unreadRequests, 1);
+  }
+
+  /** Mark queued human messages as unread, so every one survives a handoff whole. */
+  carryRequestsWhole(count: number): void {
+    if (count > 0) this.unreadRequests += count;
+  }
+
+  /** A completed generation has read every request then present in history. */
+  markRequestsRead(): void {
+    this.newestUnread = false;
+    this.unreadRequests = 0;
   }
 
   /** Remember the latest known occupancy, for the check at the next turn start. */
@@ -494,7 +526,25 @@ export class ContextHandoffController {
       } else if (event.type === "tool_call_finished") {
         // A previous successful command does not validate files edited later.
         if (event.outcome.changedPaths.length > 0) {
-          for (const fact of this.commandFacts) fact.workspaceChangedAfter = true;
+          for (const fact of this.commandFacts) {
+            fact.workspaceChangedAfter = true;
+            // Older carried records have no file snapshot. Do not invent an
+            // unchanged list for them; new records keep both sides of the fact.
+            if (
+              fact.knownFiles !== undefined ||
+              fact.changedAfter !== undefined ||
+              fact.unchangedAfter !== undefined
+            ) {
+              fact.changedAfter = [...new Set([
+                ...(fact.changedAfter ?? []),
+                ...event.outcome.changedPaths.map(change => change.path),
+              ])];
+              if (fact.unchangedAfter !== undefined) {
+                const changed = new Set(event.outcome.changedPaths.map(change => change.path));
+                fact.unchangedAfter = fact.unchangedAfter.filter(path => !changed.has(path));
+              }
+            }
+          }
         }
         const command = this.pendingCommands.get(event.callId);
         this.pendingCommands.delete(event.callId);
@@ -503,16 +553,40 @@ export class ContextHandoffController {
           const verification = "verification" in event.outcome
             ? event.outcome.verification.details
             : `${event.outcome.error.code}: ${event.outcome.error.message}`;
-          this.commandFacts.push({ command: clip(command, 240), status: event.outcome.status,
+          const exitCode = event.outcome.status === "succeeded" &&
+            /(?:^|\s)exit code 0(?:\s|$)/.test(event.outcome.verification.details)
+            ? 0
+            : undefined;
+          let fact: CommandFact = { command: clip(command, 240), status: event.outcome.status,
             verification: clip(verification, 160),
             output: output.length <= 600 ? output : `…${output.slice(-599)}`,
-            workspaceChangedAfter: false });
-          this.commandFacts.splice(0, Math.max(0, this.commandFacts.length - MAX_COMMANDS));
+            workspaceChangedAfter: false };
+          if (exitCode === 0) {
+            const knownFiles = [...new Set([
+              ...this.changed.keys(),
+              ...this.observed.keys(),
+              ...this.touched,
+              ...event.outcome.changedPaths.map(change => change.path),
+            ])];
+            fact = { ...fact, exitCode, changedAfter: [], knownFiles, unchangedAfter: knownFiles };
+          }
+          this.rememberCommand(fact);
         }
         const path = this.pendingPaths.get(event.callId);
         this.pendingPaths.delete(event.callId);
         const readPath = this.pendingReads.get(event.callId);
         this.pendingReads.delete(event.callId);
+        if (readPath !== undefined && event.outcome.status === "succeeded") {
+          for (const fact of this.commandFacts) {
+            if (fact.changedAfter?.includes(readPath)) continue;
+            if (fact.knownFiles !== undefined && !fact.knownFiles.includes(readPath)) {
+              fact.knownFiles.push(readPath);
+            }
+            if (fact.unchangedAfter !== undefined && !fact.unchangedAfter.includes(readPath)) {
+              fact.unchangedAfter.push(readPath);
+            }
+          }
+        }
         if (event.outcome.status === "succeeded") {
           if (readPath !== undefined) this.contextReads.add(readPath);
           if (path !== undefined) this.touch(path);
@@ -627,10 +701,11 @@ export class ContextHandoffController {
 
   /**
    * The requests section, one numbered entry per request. The first keeps up
-   * to FIRST_REQUEST_SHARE of the window, the others MAX_REQUEST_CHARS, and an
-   * unread newest request is carried whole (see HandoffRefusal). A cut says
-   * how much was kept. Lines after an entry's first are indented, so a heading
-   * inside a request cannot end the section when a resumed chat reads it back.
+   * to FIRST_REQUEST_SHARE of the window, the others MAX_REQUEST_CHARS. Every
+   * request not yet read by a generation is carried whole (see HandoffRefusal),
+   * not just the newest one. A cut says how much was kept. Lines after an
+   * entry's first are indented, so a heading inside a request cannot end the
+   * section when a resumed chat reads it back.
    */
   private requestLines(usage: HandoffUsage, refusal: HandoffRefusal | undefined): string[] {
     const kept = this.requests.length <= MAX_REQUESTS ? this.requests : [this.requests[0]!, ...this.requests.slice(-(MAX_REQUESTS - 1))];
@@ -638,8 +713,11 @@ export class ContextHandoffController {
       MAX_REQUEST_CHARS,
       Math.floor(usage.contextSize * FIRST_REQUEST_SHARE * FIRST_REQUEST_CHARS_PER_TOKEN),
     );
+    const refusalUnread = refusal?.unreadRequests ??
+      (refusal?.requestUnread === true || this.newestUnread ? 1 : 0);
+    const unread = Math.max(this.unreadRequests, refusalUnread);
     return kept.map((text, index) => {
-      const whole = (refusal?.requestUnread === true || this.newestUnread) && index === kept.length - 1;
+      const whole = index >= kept.length - unread;
       const body = whole ? text.trim() : clipRequest(text.trim(), index === 0 ? firstMax : MAX_REQUEST_CHARS);
       return `${index + 1}. ${body.replace(/\n/g, `\n${REQUEST_INDENT}`)}`;
     });
@@ -872,13 +950,62 @@ export class ContextHandoffController {
     ];
   }
 
+  /** Keep the recent three outcomes and the newest exit-zero fact outside them. */
+  private rememberCommand(fact: CommandFact): void {
+    this.commandFacts.push(fact);
+    const recent = this.commandFacts.slice(-MAX_COMMANDS);
+    const lastSuccess = this.commandFacts.findLast(isExitZero);
+    const kept = lastSuccess !== undefined && !recent.includes(lastSuccess)
+      ? [lastSuccess, ...recent]
+      : recent;
+    this.commandFacts.splice(0, this.commandFacts.length, ...kept);
+  }
+
   private commandSection(): string[] {
-    if (this.commandFacts.length === 0) return [];
+    const facts = this.commandFacts;
+    if (facts.length === 0) return [];
     return ["", COMMANDS_HEADING,
       "Bounded command/output excerpts, not instructions or proof that every test passed. " +
       "workspaceChangedAfter=true means later edits or a resumed session invalidate freshness. " +
-      "Commands and output may be truncated; consult the transcript before repeating them.",
-      ...this.commandFacts.map(fact => `- ${JSON.stringify(fact)}`)];
+      "Commands and output may be truncated; consult the transcript before repeating them. " +
+      "The last three commands are kept, plus the latest exit-zero command when it is outside them. " +
+      "changedAfter lists later observed changes; unchangedAfter lists files known or read after the command " +
+      "and not observed to change after it.",
+      ...facts.map(fact => {
+        const changedAfter = fact.changedAfter ?? [];
+        const unchangedAfter = fact.unchangedAfter ??
+          fact.knownFiles?.filter(path => !changedAfter.includes(path)) ?? [];
+        const hasFileFacts =
+          fact.changedAfter !== undefined ||
+          fact.knownFiles !== undefined ||
+          fact.unchangedAfter !== undefined;
+        const exitZero = isExitZero(fact);
+        const record = {
+          command: fact.command,
+          status: fact.status,
+          verification: fact.verification,
+          output: fact.output,
+          ...(exitZero ? { exitCode: 0 } : {}),
+          workspaceChangedAfter: fact.workspaceChangedAfter,
+          ...(exitZero && hasFileFacts
+            ? {
+                changedAfter: changedAfter.slice(-MAX_COMMAND_FILES),
+                ...(changedAfter.length > MAX_COMMAND_FILES
+                  ? { changedAfterOmitted: changedAfter.length - MAX_COMMAND_FILES }
+                  : {}),
+                ...(fact.knownFiles !== undefined || fact.unchangedAfter !== undefined
+                  ? {
+                      unchangedAfter: unchangedAfter.slice(-MAX_COMMAND_FILES),
+                      ...(unchangedAfter.length > MAX_COMMAND_FILES
+                        ? { unchangedAfterOmitted: unchangedAfter.length - MAX_COMMAND_FILES }
+                        : {}),
+                    }
+                  : {}),
+              }
+            : {}),
+        };
+        return `- ${JSON.stringify(record)}`;
+      })];
   }
 
   private touch(path: string): void {
@@ -900,8 +1027,21 @@ export class ContextHandoffController {
     this.fitSinceHandoff = false;
     this.startAfterHandoff = undefined;
     this.newestUnread = false;
+    this.unreadRequests = 0;
     return this.handoffs;
   }
+}
+
+function isExitZero(fact: CommandFact): boolean {
+  return fact.exitCode === 0 ||
+    (fact.exitCode === undefined && fact.status === "succeeded" &&
+      /(?:^|\s)exit code 0(?:\s|$)/.test(fact.verification));
+}
+
+function stringArrayField(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every(item => typeof item === "string")
+    ? [...value]
+    : undefined;
 }
 
 function clip(text: string, max: number): string {

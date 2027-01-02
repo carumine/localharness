@@ -109,6 +109,28 @@ describe("sending", () => {
     expect(toastTexts().at(-1)).toContain("qwen-text");
   });
 
+  it("queues a chat message during a turn and shows the host counter", async () => {
+    const fake = stubHost({ "POST /api/messages": { status: 202, body: { accepted: true, queued: true } } });
+    topbar.applyState(snapshot({ busy: true, queuesMessages: true, queued: 0 }));
+    dom.prompt.value = "next message";
+    dom.prompt.dispatchEvent(new Event("input"));
+    expect(dom.sendButton.hidden).toBe(false);
+    expect(dom.sendButton.disabled).toBe(false);
+    expect(dom.stopButton.hidden).toBe(false);
+    expect(dom.attachButton.disabled).toBe(false);
+    await composer.submit();
+    expect(fake.calls.at(-1)).toMatchObject({
+      path: "/api/messages",
+      body: { text: "next message", images: [], documents: [] },
+    });
+    host.handleHostMessage({ type: "queue_state", count: 1 });
+    expect(dom.queueStatus.hidden).toBe(false);
+    expect(dom.queueStatus.textContent).toBe("1 queued");
+    host.handleHostMessage({ type: "queue_state", count: 0 });
+    expect(dom.queueStatus.hidden).toBe(true);
+    topbar.setBusy(false);
+  });
+
   it("sends with Enter, or only with Ctrl+Enter when the reader chose it", async () => {
     const fake = stubHost({ "POST /api/messages": { status: 202, body: { accepted: true } } });
     const press = (init: KeyboardEventInit) => dom.prompt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...init }));

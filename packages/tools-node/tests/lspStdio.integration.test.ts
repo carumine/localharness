@@ -1,4 +1,4 @@
-/** Integration: connectLspServers spawns, routes and reads diagnostics. */
+/** Integration: connectLspServers starts on demand, routes and reads diagnostics. */
 
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,7 +38,7 @@ describe("stdio LSP diagnostics", () => {
   it("connected the scripted server", () => {
     expect(runtime.failures).toEqual([]);
     expect(runtime.bridge).toBeDefined();
-    expect(runtime.summaries[0]).toContain("scripted: ready");
+    expect(runtime.summaries[0]).toContain("scripted: on demand (.ts)");
   });
 
   it("returns the server's diagnostics through the shared bridge", async () => {

@@ -13,6 +13,7 @@ import {
   type WebOptions,
 } from "./options.js";
 import { WebSession, webPackageVersion } from "./host/session.js";
+import { resolveWorkspaceDirectory, WorkspaceError, workspaceChatRoot } from "./host/workspace.js";
 import { AuthTokenError, readAuthToken, tokenMatches } from "./host/authToken.js";
 import {
   defaultPublishedDirectory,
@@ -79,6 +80,10 @@ export async function startWeb(
     return;
   }
 
+  // Resolve and validate a project before credentials, stores or a listener are
+  // created. In particular, a typo must never leave a seemingly healthy port.
+  const projectRoot = options.workspace === undefined ? undefined : await resolveWorkspaceDirectory(options.workspace);
+
   // Read before anything starts: a token file that is missing, too open or
   // too short stops the host rather than leaving it up without a credential.
   const authToken = options.authTokenFile ? await readAuthToken(options.authTokenFile) : undefined;
@@ -88,8 +93,11 @@ export async function startWeb(
   // at all, not even to serve the pages it already has.
   const published = await buildPublishedHub(options, authToken);
   const broker = new EventBroker();
-  const chatStorageRoot = join(homedir(), ".localharness", "web-chat");
-  await mkdir(chatStorageRoot, { recursive: true, mode: 0o700 });
+  // Where the tools work, and the identity its chats are filed under: one
+  // private area for every chat, or the project and a namespace of its own.
+  const workspaceRoot = projectRoot ?? join(homedir(), ".localharness", "web-chat");
+  const chatRoot = projectRoot === undefined ? workspaceRoot : workspaceChatRoot(projectRoot);
+  if (projectRoot === undefined) await mkdir(workspaceRoot, { recursive: true, mode: 0o700 });
 
   // An explicit key file is checked now, so a wrong one stops the service;
   // the default one is created only when a page first enables notifications.
@@ -106,13 +114,16 @@ export async function startWeb(
     profile: () => session?.profile ?? options.profile ?? "default",
   });
 
-  const memory = options.resumeLast ? new LastChatMemory(lastChatKey(options.profile)) : undefined;
-  const startupChat = await chooseStartupChat(chatStorageRoot, options, memory);
+  const memory = options.resumeLast
+    ? new LastChatMemory(lastChatKey(options.profile, projectRoot === undefined ? undefined : chatRoot))
+    : undefined;
+  const startupChat = await chooseStartupChat(chatRoot, options, memory);
 
   session = await WebSession.create(
     {
-      workspaceRoot: chatStorageRoot,
-      mode: "chat",
+      workspaceRoot,
+      mode: projectRoot === undefined ? "chat" : "workspace",
+      chatRoot,
       ...(options.profile ? { profile: options.profile } : {}),
     },
     (message) => {
@@ -170,7 +181,9 @@ export async function startWeb(
       ...(options.fromConfig && hostSettings
         ? [`From ${hostSettings.path} (webHost): ${options.fromConfig.join(", ")}; flags given on the command line win.`]
         : []),
-      "Mode: private artifact workspace (web, scripts and file tools follow profile policy)",
+      projectRoot === undefined
+        ? "Mode: private artifact workspace (web, scripts and file tools follow profile policy)"
+        : `Mode: project ${projectRoot} (web, scripts and file tools follow profile policy)`,
       ...(isLoopbackAddress(options.host) && options.allowedHosts.length === 0
         ? []
         : [`Listening on ${options.host}, answering ${options.allowedHosts.join(", ") || "loopback only"}.`]),
@@ -253,20 +266,24 @@ async function buildPublishedHub(options: WebOptions, authToken: string | undefi
 
 // A usage mistake prints the usage and exits 1; anything else prints the reason.
 // Neither throws: an unhandled rejection here would lose the message that says
-// what went wrong.
-void startWeb().catch((error) => {
-  if (
-    error instanceof ConfigError ||
-    error instanceof AuthTokenError ||
-    error instanceof ArtifactHubConfigError ||
-    error instanceof StartupChatError ||
-    error instanceof PushStoreError
-  ) {
-    process.stderr.write(`LocalHarness Web could not start: ${error.message}\n`);
-  } else if (error instanceof WebUsageError) {
-    process.stderr.write(`${error.message}\n\n${WEB_USAGE}\n`);
-  } else {
-    process.stderr.write(`LocalHarness Web could not start: ${String(error)}\n`);
-  }
-  process.exitCode = 1;
-});
+// what went wrong. Only the executable entry point starts the host: tests import
+// startWeb.
+if (require.main === module) {
+  void startWeb().catch((error) => {
+    if (
+      error instanceof ConfigError ||
+      error instanceof AuthTokenError ||
+      error instanceof ArtifactHubConfigError ||
+      error instanceof WorkspaceError ||
+      error instanceof StartupChatError ||
+      error instanceof PushStoreError
+    ) {
+      process.stderr.write(`LocalHarness Web could not start: ${error.message}\n`);
+    } else if (error instanceof WebUsageError) {
+      process.stderr.write(`${error.message}\n\n${WEB_USAGE}\n`);
+    } else {
+      process.stderr.write(`LocalHarness Web could not start: ${String(error)}\n`);
+    }
+    process.exitCode = 1;
+  });
+}

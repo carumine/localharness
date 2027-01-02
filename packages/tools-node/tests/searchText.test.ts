@@ -62,11 +62,14 @@ describe("searchTextTool", () => {
       "utf8",
     );
     const raw = await searchTextTool(workspace).execute({ query: "TODO" });
-    const files = JSON.parse(raw.observations[0]!.message).results.map(
-      (match: { file: string }) => match.file,
-    );
+    const result = JSON.parse(raw.observations[0]!.message);
+    const files = result.results.map((match: { file: string }) => match.file);
     expect(files).not.toContain("src/huge.log");
     expect(files).toContain("src/alpha.ts");
+    expect(result.filesSkippedTooLarge).toBe(1);
+    expect(result.tooLargeFiles).toEqual(["src/huge.log"]);
+    expect(result.hints.join("\n")).toContain("src/huge.log");
+    expect(result.scanTruncated).toBe(true);
   });
 
   it("skips dependency directories and binary files", async () => {

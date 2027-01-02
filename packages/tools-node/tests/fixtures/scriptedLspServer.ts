@@ -3,7 +3,9 @@
  * Content-Length framing over stdio and is spawned with process.execPath.
  * It declares navigation capabilities for doctor compatibility, but only
  * implements diagnostics. argv[2] is the workspace root; argv[3] selects
- * normal, push, silent or die-once behavior.
+ * normal, push, silent, slow-init, die-once or die-init behavior (die-init
+ * cannot start until start-ok.flag exists in the root). A file named busy.ts
+ * is answered after a while.
  */
 
 import { writeFile } from "node:fs/promises";
@@ -13,7 +15,13 @@ export const SCRIPTED_LSP_SERVER_SOURCE = String.raw`"use strict";
 const path = require("node:path");
 const root = process.argv[2] || process.cwd();
 const mode = process.argv[3] || "normal";
+const log = process.argv[4];
 const pull = mode !== "push" && mode !== "silent";
+function record(event, details = {}) {
+  if (!log) return;
+  require("node:fs").appendFileSync(log, JSON.stringify({ event, pid: process.pid, cwd: process.cwd(), ...details }) + "\n");
+}
+record("spawn");
 
 let buffer = Buffer.alloc(0);
 let expected = -1;
@@ -38,7 +46,9 @@ function handle(msg) {
   const { id, method, params } = msg;
   if (typeof method !== "string") return;
   if (method === "initialize") {
-    send({
+    record("initialize", { rootUri: params.rootUri });
+    if (mode === "die-init" && !require("node:fs").existsSync(path.join(root, "start-ok.flag"))) process.exit(3);
+    const respond = () => send({
       jsonrpc: "2.0",
       id,
       result: {
@@ -54,6 +64,8 @@ function handle(msg) {
         serverInfo: { name: "scripted-lsp", version: "1.0.0" },
       },
     });
+    if (mode === "slow-init") setTimeout(respond, 300);
+    else respond();
     return;
   }
   if (method === "initialized") {
@@ -90,14 +102,17 @@ function handle(msg) {
       result: { kind: "full", items: [warning()] },
     });
     if (params.textDocument.uri.endsWith("slow.ts")) setTimeout(respond, 5000);
+    else if (params.textDocument.uri.endsWith("busy.ts")) setTimeout(respond, 400);
     else respond();
     return;
   }
   if (method === "shutdown") {
+    record("shutdown");
     send({ jsonrpc: "2.0", id, result: null });
     return;
   }
   if (method === "exit") {
+    record("exit");
     process.exit(0);
   }
   if (id !== undefined && id !== null) {

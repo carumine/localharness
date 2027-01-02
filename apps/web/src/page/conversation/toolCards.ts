@@ -20,23 +20,22 @@ import {
   removeWelcome,
 } from "./transcript.js";
 
-const TOOL_GLYPHS: Record<string, string> = {
-  edit_file: "✎",
-  write_file: "✎",
-  delete_file: "✎",
-  run_command: "›_",
-  read_file: "▤",
-  list_directory: "☰",
-  search_text: "⌕",
-  find_files: "⌕",
-  web_search: "◍",
-  web_fetch: "↧",
-};
+interface ToolEntry {
+  card: HTMLElement;
+  state: HTMLElement;
+  detail: HTMLDetailsElement;
+  body: HTMLElement;
+  dot: HTMLElement;
+}
+
+const TRANSACTIONAL_TOOLS = new Set(["edit_file", "write_file", "delete_file"]);
 
 // Open tool cards and approval cards, keyed by the host's own ids so a later
 // event updates the card it belongs to rather than the most recent one.
-const tools = new Map<string, { card: HTMLElement; state: HTMLElement; detail: HTMLElement }>();
+const tools = new Map<string, ToolEntry>();
 const decisions = new Map<string, HTMLElement>();
+const modificationCalls = new Set<string>();
+let lastModificationCallId: string | undefined;
 let planCard: HTMLElement | undefined;
 // Live process output and MCP progress carry no callId, so — as on the VS Code
 // surface — they are shown against the call that is currently running, and go
@@ -47,6 +46,8 @@ let activeToolCallId: string | undefined;
 export function resetToolCards(): void {
   tools.clear();
   decisions.clear();
+  modificationCalls.clear();
+  lastModificationCallId = undefined;
   planCard = undefined;
   activeToolCallId = undefined;
 }
@@ -83,48 +84,86 @@ export function proposedTool(request: AnyRecord): void {
   endAnswerSegment();
   const card = document.createElement("section");
   card.className = "tool-card";
-  const head = document.createElement("div");
+  const detail = document.createElement("details");
+  detail.className = "tool-details";
+  detail.open = false;
+  // The card's header is the disclosure itself. Artifact links and decision
+  // cards are appended to the outer section later, so they remain visible
+  // even while this details element is closed.
+  const head = document.createElement("summary");
   head.className = "tool-head";
-  const glyph = document.createElement("span");
-  glyph.className = "tool-icon";
-  glyph.textContent = TOOL_GLYPHS[request.name] ?? "◇";
+  head.setAttribute("aria-expanded", "false");
+  const dot = document.createElement("span");
+  dot.className = "tool-dot";
+  dot.setAttribute("role", "img");
+  dot.setAttribute("aria-label", t("statusProposed"));
   const label = document.createElement("strong");
   label.textContent = toolSummary(request);
   label.title = label.textContent;
   const state = document.createElement("span");
   state.className = "tool-state";
-  state.textContent = t("statusProposed");
-  head.append(glyph, label, state);
-  const detail = document.createElement("details");
-  detail.className = "tool-details";
-  const summary = document.createElement("summary");
-  summary.textContent = t("requestDetails");
+  state.setAttribute("aria-live", "polite");
+  head.append(dot, label, state);
+  const body = document.createElement("div");
+  body.className = "tool-detail-body";
   const pre = document.createElement("pre");
   pre.textContent = JSON.stringify(request.arguments ?? {}, null, 2);
-  detail.append(summary, pre);
-  card.append(head, detail);
+  body.appendChild(pre);
+  detail.append(head, body);
+  card.appendChild(detail);
+  detail.addEventListener("toggle", () => {
+    head.setAttribute("aria-expanded", detail.open ? "true" : "false");
+  });
+  head.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " " && event.key !== "Spacebar") return;
+    event.preventDefault();
+    detail.open = !detail.open;
+  });
   appendToTurn(card);
-  tools.set(request.callId, { card, state, detail });
+  tools.set(request.callId, { card, state, detail, body, dot });
+  if (TRANSACTIONAL_TOOLS.has(request.name)) {
+    modificationCalls.add(request.callId);
+    lastModificationCallId = request.callId;
+  }
   activeToolCallId = request.callId;
+}
+
+function setToolState(
+  entry: ToolEntry,
+  state: "running" | "success" | "failed" | "denied" | "cancelled" | "undone",
+): void {
+  entry.card.classList.remove("running", "success", "failed", "denied", "cancelled", "undone");
+  entry.card.classList.add(state);
+  const words = {
+    running: "",
+    success: "",
+    failed: t("statusFailed").toLowerCase(),
+    denied: t("statusDenied").toLowerCase(),
+    cancelled: t("statusCancelled").toLowerCase(),
+    undone: "undone",
+  } as const;
+  entry.state.textContent = words[state] ? ` · ${words[state]}` : "";
+  const accessible = state === "success"
+    ? t("statusVerified")
+    : state === "running"
+      ? t("statusRunning")
+      : words[state] || state;
+  entry.dot.setAttribute("aria-label", accessible);
 }
 
 export function markToolPolicy(event: AnyRecord): void {
   const entry = tools.get(event.callId);
-  if (entry && event.decision?.ruling === "denied") {
-    entry.card.classList.add("denied");
-    entry.state.textContent = t("statusDenied");
-  } else if (entry && event.decision?.ruling === "allowed") {
-    entry.card.classList.add("running");
-    entry.state.textContent = t("statusRunning");
+  if (!entry) return;
+  if (event.decision?.ruling === "denied") {
+    setToolState(entry, "denied");
+  } else if (event.decision?.ruling === "allowed") {
+    setToolState(entry, "running");
   }
 }
 
 export function markToolStarted(event: AnyRecord): void {
   const entry = tools.get(event.callId);
-  if (entry) {
-    entry.card.classList.add("running");
-    entry.state.textContent = t("statusRunning");
-  }
+  if (entry) setToolState(entry, "running");
   activeToolCallId = event.callId;
 }
 
@@ -139,11 +178,11 @@ export function markToolStarted(event: AnyRecord): void {
 export function toolTicker(text: string): void {
   const entry = activeToolCallId ? tools.get(activeToolCallId) : undefined;
   if (!entry) return;
-  let ticker = entry.card.querySelector<HTMLElement>(".tool-ticker");
+  let ticker = entry.body.querySelector<HTMLElement>(".tool-ticker");
   if (!ticker) {
     ticker = document.createElement("div");
     ticker.className = "tool-ticker";
-    entry.card.appendChild(ticker);
+    entry.body.appendChild(ticker);
   }
   ticker.textContent = text;
   follow();
@@ -153,28 +192,43 @@ export function finishTool(event: AnyRecord): void {
   const entry = tools.get(event.callId);
   if (!entry) return;
   if (activeToolCallId === event.callId) activeToolCallId = undefined;
-  // The ticker described a call that is now over; the outcome below is what
-  // the card keeps.
-  entry.card.querySelector(".tool-ticker")?.remove();
+  // The ticker described a call that is now over; the authoritative outcome
+  // below is what the detail keeps.
+  entry.body.querySelector(".tool-ticker")?.remove();
   const outcome = event.outcome ?? {};
-  entry.card.classList.remove("denied", "running");
+  const wasDenied = entry.card.classList.contains("denied") ||
+    outcome.error?.code === "POLICY_DENIED";
   if (outcome.status === "succeeded") {
-    entry.card.classList.add("success");
-    entry.state.textContent = `✓ ${t("statusVerified")}`;
+    setToolState(entry, "success");
+  } else if (wasDenied) {
+    setToolState(entry, "denied");
+  } else if (outcome.status === "cancelled" && outcome.error?.code === "USER_UNDONE") {
+    setToolState(entry, "undone");
+  } else if (outcome.status === "cancelled") {
+    setToolState(entry, "cancelled");
   } else {
-    entry.card.classList.add("failed");
-    entry.state.textContent = outcome.status === "cancelled" ? t("statusCancelled") : t("statusFailed");
+    setToolState(entry, "failed");
+  }
+  if (Array.isArray(outcome.changedPaths) && outcome.changedPaths.length > 0) {
+    modificationCalls.add(event.callId);
+    lastModificationCallId = event.callId;
   }
   const lines: string[] = [];
   if (outcome.verification?.details) lines.push(outcome.verification.details);
-  if (outcome.error?.message) lines.push(`${outcome.error.code}: ${outcome.error.message}`);
+  if (outcome.verification?.evidence) lines.push(outcome.verification.evidence);
+  if (outcome.error?.message) {
+    lines.push(
+      `${outcome.error.code}: ${outcome.error.message}` +
+        (outcome.error.details === undefined ? "" : ` ${JSON.stringify(outcome.error.details)}`),
+    );
+  }
   if (Array.isArray(outcome.observations)) {
     for (const observation of outcome.observations) {
       if (observation?.source !== "system" && observation?.message) lines.push(observation.message);
     }
   }
   if (lines.length > 0) {
-    const pre = entry.detail.querySelector("pre");
+    const pre = entry.body.querySelector("pre");
     if (pre) pre.textContent += `\n\n${t("outcome")}\n${lines.join("\n")}`;
   }
   const downloadable = Array.isArray(outcome.changedPaths)
@@ -195,9 +249,41 @@ export function finishTool(event: AnyRecord): void {
       link.append(icon(ICON.download), document.createTextNode(t("download", { name: change.path })));
       links.appendChild(link);
     }
+    // Deliberately outside the details element: downloads stay visible when
+    // the action itself is closed.
     entry.card.appendChild(links);
   }
   dismissDecision(event.callId);
+}
+
+/**
+ * Put an LSP result in the disclosure of the modification that produced it.
+ * Returns false when there is no such card, leaving the caller to draw the
+ * same fallback note used for diagnostics without a modification.
+ */
+export function renderToolDiagnostics(event: AnyRecord): boolean {
+  const direct = event.callId ? tools.get(event.callId) : undefined;
+  const entry = direct && event.callId && modificationCalls.has(event.callId)
+    ? direct
+    : lastModificationCallId
+      ? tools.get(lastModificationCallId)
+      : undefined;
+  if (!entry) return false;
+  const rows = [t("codeDiagnostics", { detail: event.detail })];
+  if (Array.isArray(event.diagnostics)) {
+    for (const diagnostic of event.diagnostics) {
+      const start = diagnostic?.range?.start;
+      const location = start
+        ? `${diagnostic.file}:${start.line + 1}:${start.character + 1}`
+        : diagnostic?.file ?? "unknown file";
+      rows.push(`${location} ${diagnostic?.message ?? ""}`);
+    }
+  }
+  const row = document.createElement("pre");
+  row.className = "tool-diagnostics";
+  row.textContent = rows.join("\n");
+  entry.body.appendChild(row);
+  return true;
 }
 
 export function renderPlan(event: AnyRecord): void {

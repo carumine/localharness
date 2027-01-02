@@ -110,6 +110,7 @@ const EN = {
   cancelRecording: "Discard the recording",
   composerHint: "Enter to send · Shift+Enter for a new line · /help for commands",
   composerHintCtrl: "Ctrl+Enter to send · Enter for a new line · /help for commands",
+  queuedMessages: "{count} queued",
   stop: "Stop",
   send: "Send message",
   disclaimer:
@@ -221,7 +222,6 @@ const EN = {
   statusFailed: "Failed",
   statusCancelled: "Cancelled",
   statusDenied: "Denied",
-  requestDetails: "Request details",
   outcome: "Outcome",
   download: "Download {name}",
   plan: "Plan",
@@ -409,6 +409,7 @@ const IT: Record<StringKey, string> = {
   cancelRecording: "Annulla la registrazione",
   composerHint: "Invio per inviare · Maiusc+Invio per andare a capo · /help per i comandi",
   composerHintCtrl: "Ctrl+Invio per inviare · Invio per andare a capo · /help per i comandi",
+  queuedMessages: "{count} in coda",
   stop: "Ferma",
   send: "Invia il messaggio",
   disclaimer:
@@ -520,7 +521,6 @@ const IT: Record<StringKey, string> = {
   statusFailed: "Fallito",
   statusCancelled: "Annullato",
   statusDenied: "Negato",
-  requestDetails: "Dettagli della richiesta",
   outcome: "Esito",
   download: "Scarica {name}",
   plan: "Piano",

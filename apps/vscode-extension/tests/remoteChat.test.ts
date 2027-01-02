@@ -64,6 +64,32 @@ describe("remote chat controller", () => {
     expect(context.of("status")[0]).toMatchObject({ ok: true, text: `remote: 127.0.0.1:${context.host.port}` });
   });
 
+  it("puts only the workspace basename in the remote banner", async () => {
+    const context = await setup();
+    const path = "/home/alice/private/project";
+    context.host.state = snapshot({ workspace: { name: "project", path } });
+    await ready(context);
+    await until(() => context.of("remote_state").some((message) => message.state === "connected"), 3_000, "connected");
+    const banner = context.of("remote_state").at(-1)!;
+    expect(banner.text).toContain(`remote: 127.0.0.1:${context.host.port} · project`);
+    expect(banner.text).not.toContain(path);
+    expect(context.of("status")[0]).toMatchObject({ text: `remote: 127.0.0.1:${context.host.port} · project` });
+  });
+
+  it("names the project once, also after a mode change", async () => {
+    const context = await setup();
+    context.host.state = snapshot({ workspace: { name: "project", path: "/srv/project" } });
+    context.host.handlers.set("/api/permissions", (body) => ({
+      status: 200,
+      body: { state: { ...context.host.state, permissionMode: body.mode } },
+    }));
+    await ready(context);
+    const before = context.of("status").length;
+    context.controller.handleWebviewMessage({ type: "set_permission_mode", mode: "ask" });
+    await until(() => context.of("status").length > before, 3_000, "status after the mode change");
+    expect(context.of("status").at(-1)!.text).toBe(`remote: 127.0.0.1:${context.host.port} · project`);
+  });
+
   it("sends a message with the configured Origin", async () => {
     const context = await setup();
     context.host.handlers.set("/api/messages", () => ({ status: 202, body: { accepted: true } }));
@@ -281,6 +307,52 @@ describe("remote chat controller", () => {
     expect(context.clipboard).toEqual(["ls -la"]);
     // Nothing of the above reached the host.
     expect(context.host.requests.filter((request) => request.method === "POST")).toEqual([]);
+  });
+
+  it("sends immediately and in order when the host queues messages", async () => {
+    const context = await setup();
+    context.host.state = snapshot({ queuesMessages: true, queued: 0 });
+    context.host.handlers.set("/api/messages", () => ({
+      status: 202,
+      body: { accepted: true, queued: true },
+    }));
+    await ready(context);
+    context.host.publish({ type: "turn_started" });
+    await until(() => context.of("turn_started").length === 1, 3_000, "turn_started");
+    context.controller.handleWebviewMessage({ type: "user_message", text: "one" });
+    context.controller.handleWebviewMessage({ type: "user_message", text: "two" });
+    await until(() => context.host.posts("/api/messages").length === 2, 3_000, "two immediate posts");
+    expect(context.host.posts("/api/messages").map((post) => post.body)).toEqual([
+      { text: "one" },
+      { text: "two" },
+    ]);
+    // The controller does not invent a transcript row or a local counter.
+    expect(context.of("event")).toEqual([]);
+    expect(context.of("queue_state").at(-1)).toMatchObject({ count: 0 });
+    context.host.publish({ type: "queue_state", count: 2 });
+    await until(() => context.of("queue_state").at(-1)?.count === 2, 3_000, "host counter");
+    expect(context.of("queue_state").at(-1)).toMatchObject({ count: 2, hostOwned: true });
+    context.host.publish({ type: "event", event: { type: "user_message", text: "one" } });
+    await until(() => context.of("event").length === 1, 3_000, "host transcript row");
+    expect(context.of("event")[0]!.event).toMatchObject({ type: "user_message", text: "one" });
+  });
+
+  it("restores the host queue counter on a new connection", async () => {
+    const context = await setup();
+    context.host.state = snapshot({ queuesMessages: true, queued: 2, busy: true });
+    await ready(context);
+    expect(context.of("queue_state").at(-1)).toMatchObject({ count: 2, hostOwned: true });
+  });
+
+  it("leaves a queueing host's counter alone on Stop", async () => {
+    const context = await setup();
+    context.host.state = snapshot({ queuesMessages: true, queued: 2, busy: true });
+    context.host.handlers.set("/api/stop", () => ({ status: 202, body: { accepted: true } }));
+    await ready(context);
+    context.controller.handleWebviewMessage({ type: "cancel_turn" });
+    await until(() => context.host.posts("/api/stop").length === 1, 3_000, "stop");
+    expect(context.of("queue_state").at(-1)).toMatchObject({ count: 2, hostOwned: true });
+    expect(context.host.posts("/api/messages")).toEqual([]);
   });
 
   it("Stop clears the local queue and asks the host to cancel", async () => {

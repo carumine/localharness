@@ -513,6 +513,8 @@ export interface LocalHarnessConfig {
 export interface RemoteConfig {
   /** One origin: `http(s)://host[:port]`, no path, no credentials. */
   url: string;
+  /** Private file holding the host's shared token, for this origin only. */
+  authTokenFile?: string;
 }
 
 /** `webHost.notifications`: phone notifications of `localharness-web`. */
@@ -542,6 +544,8 @@ export interface WebHostConfig {
   port?: number;
   allowedHosts?: string[];
   authTokenFile?: string;
+  /** Project folder the web agent works in; absent keeps private chat mode. */
+  workspace?: string;
   resumeLast?: boolean;
   notifications?: WebHostNotificationsConfig;
   published?: WebHostPublishedConfig;

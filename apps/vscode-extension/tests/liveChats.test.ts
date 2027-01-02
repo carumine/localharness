@@ -76,6 +76,23 @@ describe("LiveChats", () => {
     });
   });
 
+  it("reports a busy server only for another chat on the same endpoint", () => {
+    const pool = new LiveChats<FakeSession, string>();
+    const first = session("first.jsonl");
+    const second = session("second.jsonl");
+    const third = session("third.jsonl");
+    pool.register(first, { profileName: "a", config: "a", serverKey: "http://model/v1" });
+    pool.register(second, { profileName: "b", config: "b", serverKey: "http://model/v1" });
+    pool.register(third, { profileName: "c", config: "c", serverKey: "http://other/v1" });
+    pool.activate(first);
+    second.busy = true;
+    third.busy = true;
+
+    expect(pool.serverBusy()).toBe(true);
+    second.busy = false;
+    expect(pool.serverBusy()).toBe(false);
+  });
+
   it("compacts completed streaming messages to the durable timeline", () => {
     const pool = new LiveChats<FakeSession, string>();
     const first = session("first.jsonl");
@@ -91,6 +108,22 @@ describe("LiveChats", () => {
       { type: "event", event: { type: "user_message" } },
       { type: "event", event: { type: "assistant_message" } },
     ]);
+  });
+
+  it("replays a during-turn user event once without ending the turn", () => {
+    const pool = new LiveChats<FakeSession, string>();
+    const first = session("first.jsonl");
+    pool.register(first, { profileName: "a", config: "a" });
+    const event = {
+      type: "event",
+      event: { type: "user_message", text: "follow up", duringTurn: true },
+    };
+
+    pool.record(first, event);
+    expect(pool.activate(first)).toEqual([event]);
+    pool.record(first, { type: "turn_done" });
+
+    expect(pool.activate(first).filter((message) => message === event)).toHaveLength(1);
   });
 
   it("disposes every foreground and background session", async () => {

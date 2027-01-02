@@ -61,6 +61,8 @@ export function continuationLabel(reason: string): string {
       return "background output never read: asked the model to check it";
     case "empty_answer":
       return "empty answer: asked the model to continue";
+    case "incomplete_plan":
+      return "incomplete plan with no call";
     default:
       return `turn resumed (${reason})`;
   }
@@ -195,6 +197,11 @@ export function renderEvent(
     case "generation_metrics":
       if (options.verbose) renderGenerationMetrics(event.metrics, out);
       break;
+    case "user_message":
+      if (event.duringTurn) {
+        out.write(statusLine("info", `message added to turn · ${compactTerminalText(event.text, 80)}`, out));
+      }
+      break;
     case "turn_continuation":
       out.write(`  ${paint("↻", "yellow", out)} ${continuationLabel(event.reason)} · attempt ${event.attempt}\n`);
       break;
@@ -233,7 +240,9 @@ export function renderEvent(
       out.write(statusLine("warning", `${event.dropped} tool calls over the ${event.limit} limit (${event.tools.join(", ")})`, out));
       break;
     case "change_diagnostics":
-      out.write(statusLine(event.status === "errors" ? "warning" : "ok", event.detail, out));
+      if (event.status === "errors" || options.verbose) {
+        out.write(statusLine(event.status === "errors" ? "warning" : "ok", event.detail, out));
+      }
       break;
     case "plan_updated": {
       const done = event.items.filter((item) => item.status === "done").length;
@@ -284,6 +293,9 @@ export function renderToolOutcome(
   options: RenderOptions = {},
 ): void {
   const succeeded = outcome.status === "succeeded";
+  // A compact successful call is just its proposed title. Artifact lines are
+  // rendered separately, and /verbose retains the complete old outcome.
+  if (succeeded && !options.verbose) return;
   const rawDetail = succeeded
     ? outcome.verification.details
     : `${outcome.error.code}: ${outcome.error.message}`;

@@ -64,6 +64,20 @@ describe("host settings", () => {
       });
     });
 
+    it("takes a private token file path with the webHost path rules", () => {
+      expect(
+        settings({ remote: { url: "https://ws.example-tailnet.ts.net", authTokenFile: "~/.localharness/remote-token" } }),
+      ).toEqual({
+        remote: {
+          url: "https://ws.example-tailnet.ts.net",
+          authTokenFile: "~/.localharness/remote-token",
+        },
+      });
+      expect(() => settings({ remote: { url: "http://host:4317", authTokenFile: "web-token" } })).toThrow(
+        /remote.authTokenFile.*absolute path/u,
+      );
+    });
+
     it("refuses a path, credentials and an empty section", () => {
       expect(() => settings({ remote: { url: "http://host:4317/chat" } })).toThrow(/without a path/u);
       expect(() => settings({ remote: { url: "http://a:b@host:4317" } })).toThrow(/credentials/u);
@@ -80,6 +94,7 @@ describe("host settings", () => {
             port: 8080,
             allowedHosts: ["WS.example-tailnet.ts.net", "ws.example-tailnet.ts.net", "100.64.0.7:8080"],
             authTokenFile: "~/.localharness/web-token",
+            workspace: "~/src/project",
             resumeLast: true,
             notifications: {
               vapidKeyFile: "~/.localharness/web-push/vapid.json",
@@ -101,6 +116,7 @@ describe("host settings", () => {
           port: 8080,
           allowedHosts: ["ws.example-tailnet.ts.net", "100.64.0.7:8080"],
           authTokenFile: "~/.localharness/web-token",
+          workspace: "~/src/project",
           resumeLast: true,
           notifications: {
             vapidKeyFile: "~/.localharness/web-push/vapid.json",
@@ -125,6 +141,7 @@ describe("host settings", () => {
       expect(() => settings({ webHost: { allowedHosts: "a" } })).toThrow(/must be a list/u);
       expect(() => settings({ webHost: { allowedHosts: ["*.example.org"] } })).toThrow(ConfigError);
       expect(() => settings({ webHost: { authTokenFile: "web-token" } })).toThrow(/absolute path/u);
+      expect(() => settings({ webHost: { workspace: "src/project" } })).toThrow(/absolute path/u);
       expect(() => settings({ webHost: { notifications: { vapidSubject: "me@example.org" } } })).toThrow(
         /mailto:/u,
       );

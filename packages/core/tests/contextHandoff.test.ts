@@ -1434,6 +1434,25 @@ describe("handoff note sizing and host read history", () => {
     }
   });
 
+  it("carries every unread request whole, not only the newest", () => {
+    const first = `first request: ${"x".repeat(5_000)}`;
+    const second = `second request: ${"y".repeat(5_000)}`;
+    const controller = new ContextHandoffController({ triggerRatio: 0.8 }, [
+      { role: "user", content: "an already read request" },
+      { role: "user", content: first },
+      { role: "user", content: second },
+    ]);
+
+    const message = controller.compose("Goal: preserve both.", usage, undefined, {
+      requestUnread: true,
+      unreadRequests: 2,
+      unseen: [],
+    });
+
+    expect(message).toContain(first);
+    expect(message).toContain(second);
+  });
+
   it("does not count a failed read", () => {
     const transcript = new Transcript();
     appendReads(transcript, "successful", paths(9));

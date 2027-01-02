@@ -6,7 +6,8 @@
  * that reads it sees the current choice without being told it changed.
  */
 import { pickLocale, translate, type Locale, type StringKey } from "../i18n.js";
-import { composerHint, newChatButton } from "./dom.js";
+import { composerHint, newChatButton, queueStatus } from "./dom.js";
+import { session } from "./state.js";
 
 export type ThemeSetting = "auto" | "dark" | "light";
 export type SizeSetting = "small" | "medium" | "large";
@@ -104,6 +105,14 @@ export function t(key: StringKey, vars?: Record<string, string | number>): strin
   return translate(locale, key, vars);
 }
 
+/** Draw the host-owned queue count, in the currently selected language. */
+export function refreshQueueStatus(): void {
+  if (!queueStatus) return;
+  const count = session.queued;
+  queueStatus.hidden = !session.queuesMessages || count <= 0;
+  queueStatus.textContent = queueStatus.hidden ? "" : t("queuedMessages", { count });
+}
+
 export function numberFormat(value: number, digits?: number): string {
   return value.toLocaleString(locale === "it" ? "it-IT" : "en-US", {
     ...(digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits }),
@@ -127,6 +136,7 @@ export function applyTranslations(): void {
   }
   composerHint.textContent = settings.sendKey === "ctrl" ? t("composerHintCtrl") : t("composerHint");
   newChatButton.title = `${t("newChat")} (Ctrl+Shift+O)`;
+  refreshQueueStatus();
 }
 
 const lightScheme = window.matchMedia("(prefers-color-scheme: light)");

@@ -32,7 +32,9 @@ import {
 import { imageModeOn, nothingToSend, toggleImageMode } from "./imageMode.js";
 
 export function refreshSend(): void {
-  sendButton.disabled = session.busy || nothingToSend(prompt.value, attachmentCount());
+  const queueing = session.busy && session.queuesMessages && !imageModeOn();
+  sendButton.disabled = (session.busy && !queueing) || nothingToSend(prompt.value, attachmentCount());
+  sendButton.hidden = session.busy && !session.queuesMessages;
   prompt.style.height = "auto";
   // Guard against scrollHeight being 0 during a reflow (e.g. after bootstrap
   // or when the textarea is briefly off-viewport). Fall back to a minimum
@@ -71,7 +73,10 @@ export function insertDictation(text: string): void {
  */
 export async function submit(): Promise<void> {
   const text = prompt.value.trim();
-  if (session.busy || nothingToSend(text, attachmentCount())) return;
+  if (nothingToSend(text, attachmentCount())) return;
+  // The host queues chat messages during a turn. The image service does not,
+  // and an older host still refuses both routes while busy.
+  if (session.busy && (!session.queuesMessages || imageModeOn())) return;
   if (imageModeOn()) {
     await submitImageRequest(text);
     return;

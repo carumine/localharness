@@ -13,6 +13,8 @@
  * is the common case ("find_files('plans.routes.ts')").
  */
 
+import { lstat } from "node:fs/promises";
+import { isAbsolute, relative, resolve } from "node:path";
 import type { RawExecution, ToolAdapter, Verification } from "@localharness/protocol";
 import { guardedExecute, observe, requireString, resolveRealWithinWorkspace } from "../common.js";
 import { walkWorkspace } from "./workspaceWalk.js";
@@ -81,6 +83,17 @@ function basename(relative: string): string {
   return cut === -1 ? relative : relative.slice(cut + 1);
 }
 
+/** The literal directory before the first glob operator, when it is safe to walk there. */
+function fixedPatternDirectory(pattern: string): string | undefined {
+  const magic = pattern.search(/[*?]/);
+  const fixed = magic === -1 ? pattern : pattern.slice(0, magic);
+  const slash = fixed.lastIndexOf("/");
+  if (slash <= 0) return undefined;
+  const directory = fixed.slice(0, slash);
+  if (isAbsolute(directory) || directory.split("/").includes("..")) return undefined;
+  return directory;
+}
+
 export function findFilesTool(workspaceRoot: string): ToolAdapter {
   return {
     spec: {
@@ -132,11 +145,41 @@ export function findFilesTool(workspaceRoot: string): ToolAdapter {
       const requested = typeof args.max_results === "number" ? args.max_results : DEFAULT_MAX_RESULTS;
       const limit = Math.max(1, Math.min(HARD_MAX_RESULTS, Math.trunc(requested)));
 
-      const { entries, truncated } = await walkWorkspace(searchRoot, {
+      const fixedDirectory = fixedPatternDirectory(pattern);
+      let walkRoot = searchRoot;
+      let useFixedDirectory = false;
+      if (fixedDirectory) {
+        const candidate = resolve(workspaceRoot, subtree ?? ".", fixedDirectory);
+        let stats: Awaited<ReturnType<typeof lstat>> | undefined;
+        try {
+          stats = await lstat(candidate);
+        } catch {
+          // A missing fixed prefix is not a reason to lose the empty-result
+          // suggestions from the search root.
+        }
+        if (stats?.isDirectory() && !stats.isSymbolicLink()) {
+          try {
+            // Keep the physical confinement check for real directories, while
+            // treating a link in the fixed prefix as a reason to use searchRoot.
+            await resolveRealWithinWorkspace(workspaceRoot, candidate);
+            walkRoot = candidate;
+            useFixedDirectory = true;
+          } catch (error) {
+            if ((error as { code?: string }).code !== "PATH_OUTSIDE_WORKSPACE") throw error;
+          }
+        }
+      }
+      const { entries, truncated } = await walkWorkspace(walkRoot, {
         maxEntries: MAX_FILES_SCANNED,
         signal: context?.signal,
       });
-      const files = entries.filter((entry) => entry.kind === "file");
+      const files = entries
+        .filter((entry) => entry.kind === "file")
+        .map((entry) =>
+          useFixedDirectory
+            ? { ...entry, relative: relative(searchRoot, entry.absolute).replaceAll("\\", "/") }
+            : entry,
+        );
 
       // A pattern without a separator is a question about the NAME, which is
       // what a model asking "where is X" actually means.
@@ -159,12 +202,18 @@ export function findFilesTool(workspaceRoot: string): ToolAdapter {
           .sort((left, right) => right.score - left.score)
           .slice(0, SUGGESTIONS);
         const scope = subtree ? `"${subtree}"` : "the workspace";
+        const absence = truncated
+          ? " The walk was truncated, so absence is not proven."
+          : near.length === 0
+            ? " No similarly named file exists either; the file may be absent from this workspace."
+            : "";
         const message =
           `No file matches "${pattern}" in ${scope} (${files.length} file(s) scanned` +
           `${truncated ? `, walk truncated at ${MAX_FILES_SCANNED} entries` : ""}).` +
           (near.length > 0
             ? `\nClosest names: ${near.map((entry) => entry.path).join(", ")}`
-            : " No similarly named file exists either; the file may be absent from this workspace.");
+            : "") +
+          absence;
         return { observations: [observe("system", message)], changedPaths: [] };
       }
 
@@ -172,7 +221,11 @@ export function findFilesTool(workspaceRoot: string): ToolAdapter {
       const header =
         `${matched.length} file(s) match "${pattern}"` +
         (matched.length > shown.length ? `, showing first ${shown.length}` : "") +
-        (truncated ? " (walk truncated: results may be incomplete)" : "");
+        (truncated
+          ? " (walk truncated: results may be incomplete)"
+          : matched.length > shown.length
+            ? " (results may be incomplete)"
+            : "");
       return {
         observations: [observe("system", `${header}\n${shown.join("\n")}`)],
         changedPaths: [],

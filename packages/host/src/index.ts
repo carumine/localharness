@@ -67,6 +67,12 @@ export {
 } from "./artifacts.js";
 export { parseCompactCommand } from "./compact.js";
 export {
+  drainDuringTurnMessages,
+  type ComposeQueuedMessage,
+  type DuringTurnQueue,
+  type QueuedChatMessage,
+} from "./duringTurn.js";
+export {
   drainHistoryQueue,
   HistoryClient,
   historyPromptBlock,

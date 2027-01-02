@@ -70,25 +70,18 @@ const TRANSACTIONAL_TOOLS = new Set([
   "delete_file",
 ]);
 
-/**
- * The host verification block stays recorded but unrendered: the tool chip
- * already carries admission and outcome, and repeating the full audit under
- * every call crowded the transcript. The rows are still built and updated on a
- * detached panel, so flipping this to true restores the block as it was.
- */
-const SHOW_HOST_VERIFICATION: boolean = false;
-
 export class TranscriptRenderer {
   private streamEl: HTMLElement | null = null;
   private streamRaw = "";
   private thoughtBody: HTMLElement | null = null;
   private thoughtRaw = "";
   private readonly chips = new Map<string, HTMLElement>();
-  private readonly chipLabels = new WeakMap<HTMLElement, HTMLElement>();
   private readonly commandIos = new Map<string, CommandIo>();
   private readonly audits = new Map<string, ToolAudit>();
   private readonly decisionCards = new DecisionCards(this.chips);
-  private activeToolChip: { chip: HTMLElement; base: string } | undefined;
+  private readonly modificationCalls = new Set<string>();
+  private lastModificationCallId: string | undefined;
+  private activeToolChip: { chip: HTMLElement; callId: string } | undefined;
 
   constructor() {
     watchTailScrolling();
@@ -100,6 +93,8 @@ export class TranscriptRenderer {
     this.chips.clear();
     this.commandIos.clear();
     this.audits.clear();
+    this.modificationCalls.clear();
+    this.lastModificationCallId = undefined;
     this.decisionCards.reset();
     this.endGeneration();
     this.activeToolChip = undefined;
@@ -230,17 +225,17 @@ export class TranscriptRenderer {
 
   onToolProgress(message: AnyRecord): void {
     if (!this.activeToolChip) return;
+    const io = this.commandIos.get(this.activeToolChip.callId);
+    if (!io) return;
     if (message.type === "mcp_progress") {
       const ratio = message.total === undefined
         ? `${message.progress}`
         : `${message.progress}/${message.total}`;
-      this.chipLabel(this.activeToolChip.chip).textContent =
-        `${this.activeToolChip.base}\n⏳ ${ratio}${message.message ? ` — ${message.message}` : ""}`;
+      io.setProgress(`⏳ ${ratio}${message.message ? ` — ${message.message}` : ""}`);
       return;
     }
     if (message.type === "process_output") {
-      this.chipLabel(this.activeToolChip.chip).textContent =
-        `${this.activeToolChip.base}\n⏳ ${message.id} ${message.stream}: ${message.text}`;
+      io.setProgress(`⏳ ${message.id} ${message.stream}: ${message.text}`);
     }
   }
 
@@ -309,24 +304,27 @@ export class TranscriptRenderer {
         label.className = "chip-label";
         label.textContent = this.toolSummary(ev.request);
         chip.appendChild(label);
-        this.chipLabels.set(chip, label);
         this.chips.set(ev.request.callId, chip);
-        this.activeToolChip = { chip, base: label.textContent ?? "" };
-        const input = verbatimInput(ev.request);
-        if (input !== undefined) {
-          const io = renderCommandIo(chip, input, label);
-          this.chipLabels.set(chip, io.summary);
-          this.commandIos.set(ev.request.callId, io);
+        this.activeToolChip = { chip, callId: ev.request.callId };
+        const input = verbatimInput(ev.request) ??
+          JSON.stringify(ev.request.arguments ?? {}, null, 2);
+        const io = renderCommandIo(chip, input, label);
+        io.setStatus("", "running");
+        this.commandIos.set(ev.request.callId, io);
+        if (TRANSACTIONAL_TOOLS.has(ev.request.name)) {
+          this.modificationCalls.add(ev.request.callId);
+          this.lastModificationCallId = ev.request.callId;
         }
         this.audits.set(
           ev.request.callId,
-          this.renderAudit(chip, ev.request.name),
+          this.renderAudit(io, ev.request.name),
         );
         break;
       }
       case "tool_call_policy": {
         const chip = this.chips.get(ev.callId);
         const audit = this.audits.get(ev.callId);
+        const io = this.commandIos.get(ev.callId);
         if (audit) {
           audit.policyReason = ev.decision.reason;
           const state = ev.decision.ruling === "allowed"
@@ -336,29 +334,42 @@ export class TranscriptRenderer {
               : "Approval required";
           this.setAuditRow(audit, "admission", `${state} — ${ev.decision.reason}`);
         }
-        // A command or edit nobody was asked about, on a profile that asks:
-        // marked on the chip itself, so it survives every later relabel.
-        if (chip && isChatApproval(ev.decision)) chip.classList.add("unasked");
+        // This is a real row in the disclosure. In particular, do not put it
+        // in CSS: generated content is neither reliable nor consistently
+        // available to a screen reader.
+        if (chip && isChatApproval(ev.decision)) {
+          if (!chip.classList.contains("unasked")) {
+            io?.addDetail("ran without asking — Allow", "unasked");
+          }
+          chip.classList.add("unasked");
+        }
         if (chip && ev.decision.ruling === "denied") {
-          chip.classList.add("err");
-          this.chipLabel(chip).textContent += `\n✗ denied: ${ev.decision.reason}`;
+          chip.classList.remove("ok", "undone", "cancelled");
+          chip.classList.add("err", "denied");
+          io?.setStatus("denied");
+        } else if (chip && ev.decision.ruling === "allowed") {
+          chip.classList.remove("denied", "err");
+          io?.setStatus("", "running");
         }
         break;
       }
       case "tool_call_finished": {
         const chip = this.chips.get(ev.callId);
         if (!chip) break;
-        if (this.activeToolChip?.chip === chip) {
-          this.chipLabel(chip).textContent = this.activeToolChip.base;
-          this.activeToolChip = undefined;
-        }
-        this.decisionCards.finish(ev.callId);
-        chip.classList.remove("reviewing");
         const outcome = ev.outcome;
+        const io = this.commandIos.get(ev.callId);
+        const wasDenied = chip.classList.contains("denied") ||
+          outcome.error?.code === "POLICY_DENIED";
+        if (this.activeToolChip?.chip === chip) this.activeToolChip = undefined;
+        io?.clearProgress();
+        this.decisionCards.finish(ev.callId);
+        chip.classList.remove(
+          "reviewing", "ok", "err", "failed", "denied", "undone", "cancelled", "running",
+        );
         const audit = this.audits.get(ev.callId);
         if (outcome.status === "succeeded") {
           chip.classList.add("ok");
-          this.chipLabel(chip).textContent += `\n✓ ${outcome.verification.details}`;
+          io?.setStatus("", "succeeded");
           if (audit) {
             this.setAuditRow(
               audit,
@@ -366,45 +377,49 @@ export class TranscriptRenderer {
               `Verified — ${outcome.verification.details}`,
             );
             if (outcome.verification.evidence) {
-              this.setAuditRow(
-                audit,
-                "evidence",
-                this.bounded(outcome.verification.evidence, 400),
-              );
+              this.setAuditRow(audit, "evidence", outcome.verification.evidence);
             }
           }
-        } else if (outcome.error.code === "USER_UNDONE") {
-          chip.classList.add("undone");
-          this.chipLabel(chip).textContent += "\n↶ Undone — no changes kept";
-          if (audit) {
-            this.setAuditRow(audit, "postcondition", "Verified — previous content restored");
-            this.setAuditRow(audit, "review", "Undone — no changes kept");
-          }
         } else {
-          chip.classList.add("err");
-          this.chipLabel(chip).textContent +=
-            `\n✗ ${outcome.status} — ${outcome.error.code}: ${outcome.error.message}`;
+          const errorText = `${outcome.error.code}: ${outcome.error.message}` +
+            (outcome.error.details === undefined
+              ? ""
+              : ` ${JSON.stringify(outcome.error.details)}`);
+          io?.addDetail(errorText, "error");
+          if (wasDenied) {
+            chip.classList.add("err", "denied");
+            io?.setStatus("denied");
+          } else if (outcome.status === "cancelled" && outcome.error.code === "USER_UNDONE") {
+            chip.classList.add("undone");
+            io?.setStatus("undone");
+          } else if (outcome.status === "cancelled") {
+            chip.classList.add("cancelled");
+            io?.setStatus("cancelled");
+          } else {
+            chip.classList.add("err", "failed");
+            io?.setStatus("failed");
+          }
           if (audit) {
             this.setAuditRow(
               audit,
               "postcondition",
-              `Not verified — ${outcome.error.code}: ${outcome.error.message}`,
+              outcome.status === "cancelled" && outcome.error.code === "USER_UNDONE"
+                ? "Verified — previous content restored"
+                : `Not verified — ${errorText}`,
             );
+            if (outcome.status === "cancelled" && outcome.error.code === "USER_UNDONE") {
+              this.setAuditRow(audit, "review", "Undone — no changes kept");
+            }
           }
         }
         if (audit) this.finishAudit(audit, outcome);
-        const output = outcome.observations
+        const output = (Array.isArray(outcome.observations) ? outcome.observations : [])
           .filter((observation: AnyRecord) => observation.source !== "system")
           .map((observation: AnyRecord) => observation.message)
           .join("\n");
-        const io = this.commandIos.get(ev.callId);
-        if (io) {
-          io.setOutput(output);
-          this.commandIos.delete(ev.callId);
-        } else if (output) {
-          this.chipLabel(chip).textContent +=
-            `\n${output.length > 600 ? `${output.slice(0, 600)}…` : output}`;
-        }
+        // Keep the io registered: a later change_diagnostics event belongs to
+        // this modification and must still be able to find its detail body.
+        io?.setOutput(output);
         break;
       }
       case "turn_stopped":
@@ -459,16 +474,23 @@ export class TranscriptRenderer {
           `host: ${ev.dropped} calls over the per-generation ceiling of ${ev.limit} (${ev.tools.join(", ")})`,
         );
         break;
-      case "change_diagnostics":
-        el(
-          ev.status === "errors" ? "banner" : "note",
-          ev.status === "errors"
-            ? `LSP found ${ev.diagnostics.length} new error(s); automatic correction ${ev.attempt}/${ev.maxAttempts}`
-            : ev.status === "skipped"
-              ? `LSP not run: ${ev.detail}`
-              : `LSP: ${ev.detail}`,
-        );
+      case "change_diagnostics": {
+        const message = ev.status === "errors"
+          ? `LSP found ${Array.isArray(ev.diagnostics) ? ev.diagnostics.length : 0} new error(s); automatic correction ${ev.attempt}/${ev.maxAttempts}`
+          : ev.status === "skipped"
+            ? `LSP not run: ${ev.detail}`
+            : `LSP: ${ev.detail}`;
+        const io = this.diagnosticsTarget(ev.callId);
+        if (io) io.addDetail(this.diagnosticsDetail(ev, message), "diagnostics");
+        // New errors remain an immediately visible host warning. Clean and
+        // skipped results are useful only in the modification's disclosure;
+        // without a modification there is no place to put them, so keep the
+        // old note as the fallback.
+        if (ev.status === "errors" || !io) {
+          el(ev.status === "errors" ? "banner" : "note", message);
+        }
         break;
+      }
       // A plan is not a line in the log: planPanel.ts projects it into the
       // top-bar dropdown, where it stays reachable after the turn that filed
       // it has scrolled past.
@@ -477,11 +499,31 @@ export class TranscriptRenderer {
     }
   }
 
-  private chipLabel(chip: HTMLElement): HTMLElement {
-    return this.chipLabels.get(chip) ?? chip;
+  private diagnosticsTarget(callId: string): CommandIo | undefined {
+    if (this.modificationCalls.has(callId)) {
+      const direct = this.commandIos.get(callId);
+      if (direct) return direct;
+    }
+    return this.lastModificationCallId
+      ? this.commandIos.get(this.lastModificationCallId)
+      : undefined;
   }
 
-  private renderAudit(chip: HTMLElement, tool: string): ToolAudit {
+  private diagnosticsDetail(event: AnyRecord, message: string): string {
+    const rows = [message];
+    if (Array.isArray(event.diagnostics)) {
+      for (const diagnostic of event.diagnostics) {
+        const start = diagnostic?.range?.start;
+        const location = start
+          ? `${diagnostic.file}:${start.line + 1}:${start.character + 1}`
+          : diagnostic?.file ?? "unknown file";
+        rows.push(`${location} ${diagnostic?.message ?? ""}`);
+      }
+    }
+    return rows.join("\n");
+  }
+
+  private renderAudit(io: CommandIo, tool: string): ToolAudit {
     const panel = document.createElement("div");
     panel.className = "audit";
     const heading = document.createElement("div");
@@ -527,7 +569,7 @@ export class TranscriptRenderer {
         ? "Pending active policy"
         : "Not available for this action",
     );
-    if (SHOW_HOST_VERIFICATION) chip.appendChild(panel);
+    io.body.appendChild(panel);
     return { tool, panel, rows, reviewRequested: false };
   }
 
@@ -588,10 +630,6 @@ export class TranscriptRenderer {
         ? `Not declared — ${changes} changed path(s) reported`
         : "No workspace mutation reported",
     );
-  }
-
-  private bounded(value: string, limit: number): string {
-    return value.length > limit ? `${value.slice(0, limit)}…` : value;
   }
 
   private toolSummary(request: AnyRecord): string {

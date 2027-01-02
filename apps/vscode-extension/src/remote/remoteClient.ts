@@ -55,8 +55,11 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface RemoteClientOptions {
   target: RemoteTarget;
-  /** The host's shared token (`--auth-token-file`), from the editor's secret store. */
-  authToken?: string;
+  /**
+   * The host's shared token. A function is resolved again for every request
+   * and connection, so a changed token file is used without reloading the view.
+   */
+  authToken?: string | (() => string | undefined | Promise<string | undefined>);
   onMessage: (message: unknown) => void;
   onConnection: (state: RemoteConnection) => void;
   fetch?: FetchLike;
@@ -261,9 +264,15 @@ export class RemoteHostClient {
     return this.request("POST", path, body, timeoutMs ?? this.postTimeoutMs);
   }
 
+  /** Resolve the current credential without ever putting it in an error. */
+  private async currentAuthToken(): Promise<string | undefined> {
+    const configured = this.options.authToken;
+    return typeof configured === "function" ? await configured() : configured;
+  }
+
   /** `Authorization` for a host that wants the shared token; nothing otherwise. */
-  private authorization(): Record<string, string> {
-    return this.options.authToken ? { authorization: `Bearer ${this.options.authToken}` } : {};
+  private authorization(authToken: string | undefined): Record<string, string> {
+    return authToken ? { authorization: `Bearer ${authToken}` } : {};
   }
 
   /** Build a URL on the configured origin, and refuse any that would leave it. */
@@ -282,8 +291,10 @@ export class RemoteHostClient {
   ): Promise<RemoteReply> {
     for (let attempt = 0; attempt < 2; attempt++) {
       let cookie: string;
+      let authToken: string | undefined;
       try {
-        cookie = await this.sessionCookie(attempt > 0);
+        authToken = await this.currentAuthToken();
+        cookie = await this.sessionCookie(attempt > 0, authToken);
       } catch (error) {
         return { status: error instanceof RemoteHttpError ? error.status : 0, error: describeFailure(error) };
       }
@@ -294,7 +305,7 @@ export class RemoteHostClient {
           redirect: "error",
           signal: AbortSignal.timeout(timeoutMs),
           headers: {
-            ...this.authorization(),
+            ...this.authorization(authToken),
             cookie: `${REMOTE_COOKIE_NAME}=${cookie}`,
             accept: "application/json",
             ...(method === "POST"
@@ -322,27 +333,27 @@ export class RemoteHostClient {
    * Concurrent callers share one request, so a burst of actions after a host
    * restart costs one page load, not one each.
    */
-  private sessionCookie(fresh = false): Promise<string> {
+  private sessionCookie(fresh: boolean, authToken: string | undefined): Promise<string> {
     if (fresh) this.cookie = undefined;
     if (this.cookie !== undefined) return Promise.resolve(this.cookie);
-    this.cookieRequest ??= this.fetchCookie().finally(() => {
+    this.cookieRequest ??= this.fetchCookie(authToken).finally(() => {
       this.cookieRequest = undefined;
     });
     return this.cookieRequest;
   }
 
-  private async fetchCookie(): Promise<string> {
+  private async fetchCookie(authToken: string | undefined): Promise<string> {
     const response = await this.fetch(this.url("/"), {
       method: "GET",
       redirect: "error",
       signal: AbortSignal.timeout(this.requestTimeoutMs),
-      headers: { ...this.authorization(), accept: "text/html" },
+      headers: { ...this.authorization(authToken), accept: "text/html" },
     });
     await response.body?.cancel().catch(() => undefined);
     if (response.status === 401) {
       throw new RemoteHttpError(
         401,
-        this.options.authToken
+        authToken
           ? "the host refused the token: set the right one with LocalHarness: Set Remote Host Token"
           : "the host requires a token: set it with LocalHarness: Set Remote Host Token",
       );
@@ -403,7 +414,8 @@ export class RemoteHostClient {
 
   /** Resolves when the stream ends; "unauthorized" when the cookie was refused. */
   private async openStream(freshCookie: boolean): Promise<"ended" | "unauthorized"> {
-    const cookie = await this.sessionCookie(freshCookie);
+    const authToken = await this.currentAuthToken();
+    const cookie = await this.sessionCookie(freshCookie, authToken);
     const controller = new AbortController();
     this.stream = controller;
     let silence: ReturnType<typeof setTimeout> | undefined;
@@ -425,7 +437,7 @@ export class RemoteHostClient {
         redirect: "error",
         signal: controller.signal,
         headers: {
-          ...this.authorization(),
+          ...this.authorization(authToken),
           cookie: `${REMOTE_COOKIE_NAME}=${cookie}`,
           accept: "text/event-stream",
         },

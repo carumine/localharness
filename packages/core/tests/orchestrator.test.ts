@@ -456,6 +456,7 @@ describe("TurnOrchestrator", () => {
       ),
       toolCallMessage("fake_tool", {}, "fake-1"),
       { role: "assistant", content: "done" },
+      { role: "assistant", content: "done after the plan reminder" },
     ]);
     const transcript = new Transcript();
     await new TurnOrchestrator({
@@ -464,7 +465,7 @@ describe("TurnOrchestrator", () => {
       transcript,
     }).runTurn("go");
 
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
     expect(calls[0]?.some((message) =>
       message.content.includes("<host-policy-reminder>"),
     )).toBe(false);

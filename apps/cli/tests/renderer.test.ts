@@ -71,7 +71,7 @@ describe("mentionLine", () => {
 });
 
 describe("renderToolOutcome succeeded", () => {
-  it("prints status green with verification details", () => {
+  it("stays silent in compact mode and keeps the old line in verbose mode", () => {
     const out = sink();
     const outcome: ToolOutcome = {
       status: "succeeded",
@@ -80,12 +80,15 @@ describe("renderToolOutcome succeeded", () => {
       verification: { status: "success", details: "file written" },
     };
     renderToolOutcome(outcome, out);
-    const line = out.lines[0]!;
-    expect(line).toContain("✓");
-    expect(line).toContain("file written");
+    expect(out.lines).toEqual([]);
+
+    const verbose = sink();
+    renderToolOutcome(outcome, verbose, { verbose: true });
+    expect(verbose.lines[0]).toContain("✓");
+    expect(verbose.lines[0]).toContain("file written");
   });
 
-  it("includes byte cost when observations have content", () => {
+  it("includes byte cost only in verbose mode", () => {
     const out = sink();
     const outcome: ToolOutcome = {
       status: "succeeded",
@@ -94,8 +97,11 @@ describe("renderToolOutcome succeeded", () => {
       verification: { status: "success", details: "ok" },
     };
     renderToolOutcome(outcome, out);
-    const line = out.lines[0]!;
-    expect(line).toContain("· 2,0 KB");
+    expect(out.lines).toEqual([]);
+
+    const verbose = sink();
+    renderToolOutcome(outcome, verbose, { verbose: true });
+    expect(verbose.lines[0]).toContain("· 2,0 KB");
   });
 
   it("hides raw observations in compact mode", () => {
@@ -263,7 +269,7 @@ describe("renderEvent", () => {
     expect(out.lines[0]).toContain("100→50 tok");
   });
 
-  it("renders tool_call_finished by delegating to renderToolOutcome", () => {
+  it("keeps a successful finish silent unless verbose is requested", () => {
     const out = sink();
     const event: TranscriptEvent = {
       type: "tool_call_finished",
@@ -278,7 +284,11 @@ describe("renderEvent", () => {
       },
     };
     renderEvent(event, out);
-    expect(out.lines[0]).toContain("✓ ok");
+    expect(out.lines).toEqual([]);
+
+    const verbose = sink();
+    renderEvent(event, verbose, { verbose: true });
+    expect(verbose.lines[0]).toContain("✓ ok");
   });
 
   it("does not render turn_stopped when reason is completed", () => {
@@ -356,6 +366,39 @@ describe("renderEvent", () => {
     );
     const line = out.lines.join("");
     expect(line).toContain("history · 2 entries from the model · kept in this transcript · area/project · Change tried");
+  });
+});
+
+describe("change_diagnostics presentation", () => {
+  const event = (status: "clean" | "errors" | "skipped"): TranscriptEvent => ({
+    type: "change_diagnostics",
+    seq: 1,
+    timestamp: "2026-01-01T00:00:00.000Z",
+    callId: "call_1",
+    status,
+    files: ["src/a.ts"],
+    diagnostics: status === "errors"
+      ? [{ file: "src/a.ts", message: "broken", severity: "error", range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }]
+      : [],
+    detail: status === "clean" ? "no new error diagnostics in 1 file(s)" : "not run",
+    attempt: 1,
+    maxAttempts: 2,
+  });
+
+  it("shows only new errors in compact mode", () => {
+    const clean = sink();
+    renderEvent(event("clean"), clean);
+    expect(clean.lines).toEqual([]);
+
+    const errors = sink();
+    renderEvent(event("errors"), errors);
+    expect(errors.lines.join("")).toContain("not run");
+  });
+
+  it("keeps clean and skipped results in verbose mode", () => {
+    const out = sink();
+    renderEvent(event("clean"), out, { verbose: true });
+    expect(out.lines.join("")).toContain("no new error diagnostics");
   });
 });
 

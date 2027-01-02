@@ -48,6 +48,17 @@ describe("the top bar", () => {
     expect(dom.micButton.hidden).toBe(true);
   });
 
+  it("shows only the project basename in workspace mode", () => {
+    const path = "/home/alice/private/project";
+    topbar.applyState(snapshot({ mode: "workspace", workspace: { name: "project", path } }));
+    expect(dom.surfaceMode.textContent).toBe(`${en("surfaceWorkspace")} · project`);
+    expect(dom.surfaceMode.textContent).not.toContain(path);
+    expect(document.querySelector("#welcomeMode")?.textContent).toContain("project");
+    expect(document.querySelector("#welcomeMode")?.textContent).not.toContain(path);
+    topbar.applyState(snapshot({ mode: "chat" }));
+    expect(dom.surfaceMode.textContent).toBe(en("surfaceChat"));
+  });
+
   it("tells a dead transcription service from a missing one", () => {
     topbar.applyState(snapshot({ transcription: { maxSeconds: 60, available: false } }));
     expect(chips()).toContain(en("capDictationDown"));

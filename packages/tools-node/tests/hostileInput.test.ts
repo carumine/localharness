@@ -46,6 +46,7 @@ describe("hostile workspace content", () => {
     }
     const raw = await readFileTool(root).execute({ path: "link/secret.txt" });
     expect(raw.error?.code).toBe("PATH_OUTSIDE_WORKSPACE");
+    expect(raw.error?.message).toContain("run_command");
     const search = await searchTextTool(root).execute({ query: "SEGRETO" });
     const rendered = search.observations.map((observation) => observation.message).join("");
     // The query is echoed back, so its presence proves nothing: what must be

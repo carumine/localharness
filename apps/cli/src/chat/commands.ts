@@ -59,12 +59,16 @@ export const SESSION_HELP = [
   "/help <command> explains one: arguments, effects, examples. Permission and",
   "SSH modes go back to the profile with /new, /resume <id> and /profile <name>.",
   "Everything else is a message. @path attaches a file.",
+  "A message typed while the model works is delivered at the next step.",
 ].join("\n");
 
 /** Classify one line of input; only a leading "/" makes it a command. */
 export function parseSessionInput(line: string): SessionCommand {
   const trimmed = line.trim();
   if (!trimmed.startsWith("/")) return { kind: "message", text: trimmed };
+  // A double slash escapes a command: the model receives the single-slash
+  // text, rather than an unknown command.
+  if (trimmed.startsWith("//")) return { kind: "message", text: trimmed.slice(1) };
   const [head, ...rest] = trimmed.slice(1).split(/\s+/);
   const argument = rest.join(" ").trim();
   switch ((head ?? "").toLowerCase()) {

@@ -13,7 +13,7 @@ export const DEFAULT_RESTART_BACKOFF_MS: readonly number[] = [0, 5_000, 25_000];
 /** Lifecycle notification a host can surface as a banner. */
 export interface ServerLifecycleEvent {
   server: string;
-  kind: "died" | "restarted" | "gave_up";
+  kind: "died" | "restarted" | "gave_up" | "failed";
   detail: string;
 }
 

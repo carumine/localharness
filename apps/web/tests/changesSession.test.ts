@@ -87,9 +87,9 @@ describe("web session changes", () => {
     expect(session.changesView()).toMatchObject({ available: true, changes: [], undo: { allowed: true } });
 
     // Two turns, two verified writes.
-    expect(session.submit("write the notes")).toBe(true);
+    expect(session.submit("write the notes")).toBe("started");
     await until(() => !session.busy, "first turn");
-    expect(session.submit("and another")).toBe(true);
+    expect(session.submit("and another")).toBe("started");
     await until(() => !session.busy, "second turn");
     expect(published.filter((message) => message.type === "changes_updated").length).toBe(2);
     const view = session.changesView();
@@ -104,7 +104,7 @@ describe("web session changes", () => {
     expect(session.changeFile(first!.id, "keep.txt", "after")).toEqual({ status: "not_found" });
 
     // During a turn: refused, nothing written.
-    expect(session.submit("keep going")).toBe(true);
+    expect(session.submit("keep going")).toBe("started");
     await until(() => session.busy, "turn running");
     expect(session.changesView()).toMatchObject({ undo: { allowed: false } });
     expect(await session.undoChanges({ all: true })).toMatchObject({ ok: false, code: "busy" });

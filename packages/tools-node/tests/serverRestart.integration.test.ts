@@ -126,7 +126,6 @@ describe("LSP supervisor", () => {
       workspace,
       {
         onServerEvent: (event) => events.push(event),
-        restartBackoffMs: [0, 0, 0],
       },
     );
     expect(runtime.failures).toEqual([]);

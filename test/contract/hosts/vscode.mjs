@@ -65,7 +65,8 @@ export const VSCODE = {
 
     /** Everything the host posted to the renderer, in order. */
     const posted = [];
-    let receive;
+    const listeners = new Set();
+    const receive = (message) => listeners.forEach((listener) => listener(message));
     let consentDecision = "allow";
     let turnsDone = 0;
     let answeredReviews = 0;
@@ -76,9 +77,10 @@ export const VSCODE = {
       html: "",
       cspSource: "vscode-resource:",
       asWebviewUri: (uri) => ({ toString: () => `vscode-resource:${uri.fsPath}` }),
+      // An event, as in the editor: every listener gets every message.
       onDidReceiveMessage(listener) {
-        receive = listener;
-        return { dispose() {} };
+        listeners.add(listener);
+        return { dispose: () => listeners.delete(listener) };
       },
       postMessage(message) {
         posted.push(message);
@@ -144,7 +146,8 @@ export const VSCODE = {
     // once the host has registered its listener, which is the same ordering
     // rule the extension documents for the real bootstrap. Waiting for it is
     // also what proves the recovery barrier let the view through.
-    await waitFor("the VS Code host to register its message listener", () => receive !== undefined);
+    // The page is loaded last, so its HTML is the sign that the host listens.
+    await waitFor("the VS Code host to load its page", () => webview.html !== "");
     receive({ type: "webview_ready" });
     await waitFor(
       "the VS Code host to publish its profile state",

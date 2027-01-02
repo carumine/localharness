@@ -36,12 +36,13 @@ import { stripRetiredKeys } from "./retired.js";
 
 /** Root keys of the document besides `defaultProfile` and `profiles`. */
 export const HOST_SETTINGS_KEYS = ["remote", "webHost"] as const;
-export const REMOTE_KEYS = ["url"] as const;
+export const REMOTE_KEYS = ["url", "authTokenFile"] as const;
 export const WEB_HOST_KEYS = [
   "host",
   "port",
   "allowedHosts",
   "authTokenFile",
+  "workspace",
   "resumeLast",
   "notifications",
   "published",
@@ -87,7 +88,11 @@ function buildRemote(raw: Record<string, unknown>): RemoteConfig {
       `"remote.url" takes only the host and port, without a path (got ${JSON.stringify(raw.url)})`,
     );
   }
-  return { url: url.origin };
+  const authTokenFile = pathValue(raw, "remote", "authTokenFile");
+  return {
+    url: url.origin,
+    ...(authTokenFile === undefined ? {} : { authTokenFile }),
+  };
 }
 
 /** A bare bind address or Host name: no scheme, path, space or wildcard. */
@@ -178,6 +183,7 @@ function buildWebHost(raw: Record<string, unknown>): WebHostConfig {
     ];
   }
   const authTokenFile = pathValue(raw, "webHost", "authTokenFile");
+  const workspace = pathValue(raw, "webHost", "workspace");
   const resumeLast = optionalBoolean(raw, "webHost", "resumeLast");
 
   const builtNotifications = raw.notifications === undefined ? undefined : buildNotifications(notifications);
@@ -187,6 +193,7 @@ function buildWebHost(raw: Record<string, unknown>): WebHostConfig {
     ...(port === undefined ? {} : { port }),
     ...(allowedHosts === undefined ? {} : { allowedHosts }),
     ...(authTokenFile === undefined ? {} : { authTokenFile }),
+    ...(workspace === undefined ? {} : { workspace }),
     ...(resumeLast === undefined ? {} : { resumeLast }),
     ...(builtNotifications === undefined ? {} : { notifications: builtNotifications }),
     ...(builtPublished === undefined ? {} : { published: builtPublished }),

@@ -15,6 +15,10 @@ export const session = {
   // Whether a host snapshot has ever reported the busy state. The first one is
   // a transition too — it is what puts the caret in the composer on load.
   busyKnown: false,
+  /** Whether this host accepts messages into its session queue during a turn. */
+  queuesMessages: false,
+  /** The host's queue length; zero when the capability is not reported. */
+  queued: 0,
   supportsImages: false,
   lastState: {} as AnyRecord,
   /**

@@ -52,6 +52,8 @@ const MAX_LINE_RANGE = 2_000;
 export interface ReadFileOptions {
   /** Maximum text characters returned in one observation, or a live limit. */
   maxContentChars?: number | (() => number | undefined);
+  /** Best-effort host hook after a successful UTF-8 read (absolute path). */
+  onReadFile?: (absolutePath: string) => void;
   /**
    * Return a pointer on the first unchanged repeat of the same path and range,
    * then alternate it with a full copy. Defaults to enabled; hosts that evict
@@ -161,6 +163,16 @@ export function readFileTool(
         };
       }
       const content = buffer.toString("utf8");
+      // Warming is an optimization only: a host callback must never turn a
+      // successful read into a failed tool observation. It is called only on
+      // the successful return paths below, after argument validation.
+      const warm = (): void => {
+        try {
+          options.onReadFile?.(absolute);
+        } catch {
+          // Ignore host lifecycle errors, just as the LSP warm-up itself does.
+        }
+      };
       const observedSha256 = sha256(content);
       const range = requestedLineRange(args, content);
       const selected = range?.text ?? content;
@@ -182,6 +194,7 @@ export function readFileTool(
         !previous.lastWasPointer
       ) {
         served.set(key, { ...previous, lastWasPointer: true });
+        warm();
         return {
           observations: [observe("system", repeatPointer(args.path, range, previous))],
           changedPaths: [],
@@ -212,6 +225,7 @@ export function readFileTool(
             text: selected,
             firstLine,
           });
+          warm();
           return {
             observations: [
               observe(
@@ -238,6 +252,7 @@ export function readFileTool(
           ? `${selected.slice(0, limit)}\n[... read_file truncated: first ${limit} of ${selected.length} selected chars; full-file sha256=${observedSha256}]`
           : `${content.slice(0, limit)}\n[... read_file truncated: first ${limit} of ${content.length} chars; full sha256=${observedSha256}]`
         : selected;
+      warm();
       return {
         observations: [
           ...(range

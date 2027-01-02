@@ -346,6 +346,20 @@ describe("readFileTool", () => {
 });
 
 describe("default toolset", () => {
+  it("forwards successful read_file paths to the warm-up hook", async () => {
+    const workspace = await makeWorkspace();
+    await writeFile(join(workspace, "hello.txt"), "hello\n", "utf8");
+    const warmed: string[] = [];
+    const tools = createDefaultTools(workspace, {
+      onReadFile: (file) => warmed.push(file),
+    });
+    const read = tools.find((tool) => tool.spec.name === "read_file")!;
+    await read.execute({ path: "hello.txt", start_line: 0 });
+    expect(warmed).toEqual([]);
+    await read.execute({ path: "hello.txt" });
+    expect(warmed).toEqual([join(workspace, "hello.txt")]);
+  });
+
   // Until 2026-10 apply_patch stood alone. write_file and edit_file came back
   // as two more ways into the SAME transaction (editing/transaction.ts), for
   // the two edits a patch grammar serves worst: a new file and one replacement.

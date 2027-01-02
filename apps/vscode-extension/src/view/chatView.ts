@@ -67,6 +67,7 @@ import { sanitizeImages, simpleMessageHtml } from "../chat/presentation.js";
 import type { SessionHealthReporter } from "../chat/sessionHealth.js";
 import { pickMentionPaths } from "./mentionPicker.js";
 import { chooseRemoteUrl, type RemoteTarget } from "../remote/remoteUrl.js";
+import { resolveRemoteAuthToken } from "../remote/remoteAuth.js";
 import { RemoteChatController } from "../remote/remoteChat.js";
 import { parseRemoteDiffUri } from "../remote/remoteChanges.js";
 
@@ -276,7 +277,7 @@ export class ChatViewProvider
         void vscode.window.showErrorMessage(`LocalHarness: localharness.remote.url — ${remote.result.error}`);
         return;
       }
-      await this.initializeRemote(webviewView, remote.result.target);
+      await this.initializeRemote(webviewView, remote.result.target, this.hostSettings?.remote);
       return;
     }
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -431,11 +432,20 @@ export class ChatViewProvider
    * another machine. No session, MCP server, background process or local
    * tool is created; the controller only relays (see remote/remoteChat.ts).
    */
-  private async initializeRemote(webviewView: vscode.WebviewView, target: RemoteTarget): Promise<void> {
-    const authToken = await this.secrets?.get(remoteTokenKey(target.origin)).then(
-      (value) => value,
-      () => undefined,
-    );
+  private async initializeRemote(
+    webviewView: vscode.WebviewView,
+    target: RemoteTarget,
+    fileRemote: RemoteConfig | undefined,
+  ): Promise<void> {
+    // Resolve the credential for every connection: the keychain entry is the
+    // explicit override, otherwise only this origin's config.yaml file applies.
+    const authToken = async (): Promise<string | undefined> => {
+      const stored = await this.secrets?.get(remoteTokenKey(target.origin)).then(
+        (value) => value,
+        () => undefined,
+      );
+      return resolveRemoteAuthToken(target, fileRemote, stored);
+    };
     // Someone is here only while this window has the focus and the chat is on
     // screen; otherwise the host counts this device as away, and its phone
     // notifications go out even with the editor connected.
@@ -461,7 +471,7 @@ export class ChatViewProvider
       },
       confirmUndo: async (question, detail, action) =>
         (await vscode.window.showWarningMessage(question, { modal: true, detail }, action)) === action,
-    }, { ...(authToken ? { authToken } : {}), active: watched() });
+    }, { authToken, active: watched() });
     this.remote = controller;
     const reportWatched = (): void => controller.setActive(watched());
     this.viewListeners.push(
@@ -880,7 +890,7 @@ export class ChatViewProvider
     this.sessionResources.set(session, resources);
     this.liveChats.register(
       session,
-      { profileName, config },
+      { profileName, config, serverKey: config.model.apiBase },
       (resume?.events ?? []).map((event) => ({ type: "event", event })),
     );
     return session;
@@ -1043,6 +1053,7 @@ export class ChatViewProvider
     this.post({
       type: "background_activity",
       ...this.liveChats.backgroundActivity(),
+      serverBusy: this.liveChats.serverBusy(),
     });
   }
 

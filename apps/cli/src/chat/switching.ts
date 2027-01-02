@@ -35,7 +35,7 @@ export function decideProfileSwitch(args: {
   }
   if (JSON.stringify(args.current.lsp) !== JSON.stringify(args.next.lsp)) {
     notes.push(
-      "note: LSP servers are session-scoped and keep running with the startup profile's configuration",
+      "note: LSP servers are session-scoped, start on demand, and keep the startup profile's configuration",
     );
   }
   return {

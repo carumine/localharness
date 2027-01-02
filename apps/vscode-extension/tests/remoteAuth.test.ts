@@ -3,7 +3,11 @@
  * shared token (`--auth-token-file`): the session behind it is a stub, the
  * admission is the real one.
  */
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { resolveRemoteAuthToken } from "../src/remote/remoteAuth.js";
 import { RemoteHostClient, type RemoteConnection } from "../src/remote/remoteClient.js";
 import { parseRemoteUrl, type RemoteTarget } from "../src/remote/remoteUrl.js";
 import { until } from "./remoteFakeHost.js";
@@ -59,7 +63,7 @@ describe("remote client and a host that requires a token", () => {
     await handle.close();
   });
 
-  function client(authToken?: string) {
+  function client(authToken?: string | (() => Promise<string | undefined>)) {
     const messages: unknown[] = [];
     const states: RemoteConnection[] = [];
     const created = new RemoteHostClient({
@@ -105,5 +109,25 @@ describe("remote client and a host that requires a token", () => {
     expect(reply.status).toBe(202);
     expect(stops).toBe(1);
     expect(JSON.stringify(states)).not.toContain(TOKEN);
+  });
+
+  it("with remote.authTokenFile: reads the private file and connects to the real host", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lh-remote-real-token-"));
+    const path = join(root, "web-token");
+    await writeFile(path, `${TOKEN}\n`, { mode: 0o600 });
+    await chmod(path, 0o600);
+    const { client: authorized, messages, states } = client(() =>
+      resolveRemoteAuthToken(target, { url: target.origin, authTokenFile: path }, undefined),
+    );
+    try {
+      authorized.start();
+      await until(() => messages.length > 0, 3_000, "file-token bootstrap");
+      expect(states.map((state) => state.state)).toContain("connected");
+      expect((await authorized.post("/api/stop", {})).status).toBe(202);
+      expect(JSON.stringify({ messages, states })).not.toContain(TOKEN);
+    } finally {
+      authorized.dispose();
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
   });
 });

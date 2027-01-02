@@ -346,6 +346,24 @@ describe("LlamaCppClient live metrics", () => {
     expect(requestBody).not.toHaveProperty("reasoning_effort");
   });
 
+  it("forwards prior reasoning in chat history", async () => {
+    let requestBody: Record<string, unknown> | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        requestBody = JSON.parse(String(init?.body));
+        return sseResponse([{ choices: [{ delta: { content: "Hi" }, finish_reason: "stop" }] }]);
+      }),
+    );
+    const client = new LlamaCppClient({ apiBase: "http://127.0.0.1:8080/v1" });
+    const messages = [
+      { role: "assistant" as const, content: "done", reasoning_content: "past reasoning" },
+    ];
+
+    for await (const _ of client.streamChat({ messages }));
+    expect(requestBody?.messages).toEqual(messages);
+  });
+
   it("forwards reasoning effort and explicit template kwargs", async () => {
     let requestBody: Record<string, unknown> | undefined;
     vi.stubGlobal(

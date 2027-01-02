@@ -60,7 +60,7 @@ that prove each claim (`npm run check-surface`).
   file path or variable name and never written in it.
 - **Machine sections** at the root, the same for every profile: `remote:`
   (`url` — VS Code only) and `webHost:` (one key per `localharness-web` flag:
-  listener, token, notifications, artifact hub). VS Code reads
+  listener, token, `workspace`, notifications, artifact hub). VS Code reads
   them before any profile, so a profile mistake does not block remote mode.
 - **Overrides**: flags and `localharness.*` settings win over the file; the web
   host's startup lines name the `webHost` keys it used.
@@ -153,7 +153,10 @@ is answered as a refusal, not as a malformed call.
 `/verbose`, `/diagnostics`, `/exit`, with a per-surface table in
 [Session commands](README.md#session-commands). A `/` in an empty VS Code box
 opens a menu; an unknown `/word` is refused and never sent to the model;
-`//text` escapes. Answers are shown to the person only, outside the transcript.
+`//text` escapes. In the CLI and VS Code, a message typed while the model is
+working is queued and delivered at the next safe step. The web host and remote
+VS Code chat use the same queue, with a live count in the composer. Answers are
+shown to the person only, outside the transcript.
 
 ## Recording, encryption, memory, history
 
@@ -242,6 +245,8 @@ before.
   say `--no-auth`.
 - `--resume <chat-id>` and `--resume-last` for running as a service
   (`deploy/systemd/localharness-web.service` is a template with placeholders).
+- `--workspace <dir>` / `webHost.workspace` selects a validated project root;
+  private chats, project chats and last-chat memory are namespaced per root.
 - Every option but `--profile`, `--resume` and `--no-auth` also as a key of
   `webHost:` in `config.yaml`; a flag wins over its key.
 - Same-origin and content-type checks on every mutating route; the cookie is
@@ -251,9 +256,11 @@ before.
 
 - The VS Code extension can drive a `localharness-web` host instead of a local
   session (`remote.url` in `config.yaml`, or the `localharness.remote.url`
-  setting over it; token in the OS keychain through *Set Remote Host Token*). The chat, profile, tools, files and terminal are
+  setting over it; token in the OS keychain through *Set Remote Host Token*, or
+  `remote.authTokenFile` for the same origin in `config.yaml`, read and checked on every connection). The chat, profile, tools, files and terminal are
   the host's; every connected device sees the same conversation, one turn at a
-  time, under one permission mode.
+  time, under one permission mode. A workspace host shows only the project
+  basename next to the host name, never its full path.
 - The host's changes arrive as cards with **View diff** and **Undo**; artifacts
   are listed from the host's chat and previewed from its server.
 - Settings are read from user scope only, so a checked-out workspace cannot
@@ -278,7 +285,9 @@ over HTTPS.
   pictures through a service the profile names; results are stored and named
   in the transcript, each labelled AI-generated in the page and in the PNG's
   metadata (IPTC `DigitalSourceType`). Photos can be attached by drag and drop or from a phone
-  camera and are sent at the pixels the vision model uses.
+  camera and are sent at the pixels the vision model uses. Image generation is
+  private-chat only: workspace mode leaves it off so no picture bypasses the
+  project's ruled file tools.
 - **Vision probe**: the web host re-probes its endpoint while a page is
   watching, so a model swap is noticed.
 
@@ -305,8 +314,14 @@ a bounded correction; the language-server operations are not added to the
 catalogue.
 
 - **LSP bridge**: VS Code uses the editor's providers; the CLI and the web host
-  connect stdio language servers declared in `lsp.servers` for the same
-  automatic diagnostics. `localharness --lsp-doctor` still checks each server.
+  use stdio language servers declared in `lsp.servers` for the same automatic
+  diagnostics. Startup only checks that each executable exists: no server
+  process is launched until the first operation on a matching file (or a
+  background `read_file` warm-up). The server gets that file's project root as
+  `rootUri` and working directory, using family markers and `.git` fallback.
+  Each server keeps at most two project roots, evicts the least recently used
+  root on a third, and closes after 10 minutes idle. `localharness --lsp-doctor`
+  still explicitly starts each server once to check it.
 - **Server configuration**: each entry under `lsp.servers.<name>` keeps its
   `command`, optional `args`, `env`, `shell`, `timeoutMs` and `extensions`.
   For example:

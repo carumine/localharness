@@ -217,7 +217,7 @@ function isImageFile(file: File): boolean {
 /**
  * Attach the files a drop, paste or picker produced.
  *
- * Bounded, and refused entirely while busy. In image mode a picture needs no
+ * Bounded, and refused while busy unless the host queues chat messages. In image mode a picture needs no
  * model that can see — it is going to the service that draws — and a document
  * is refused instead, because that service cannot read one. Otherwise an image
  * against a model that cannot see is refused out loud — but only after the host has looked at the
@@ -323,7 +323,9 @@ function isTextDocument(file: File): boolean {
  * is only about whether this session can take a message at all.
  */
 export function attachmentAllowed(): boolean {
-  return !session.busy;
+  // Chat documents and images can wait in the host queue. The image service
+  // cannot: it keeps the old busy refusal even on a queueing host.
+  return !session.busy || (session.queuesMessages && !imageModeOn());
 }
 
 /** Browsers and webviews expose external file drags through either collection. */

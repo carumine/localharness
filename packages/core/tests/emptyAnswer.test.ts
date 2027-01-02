@@ -3,7 +3,7 @@
  * In a benchmark task Qwen closed a turn with 104 tokens of
  * reasoning only, after reading eight files and changing none, and the turn was
  * recorded as completed. The host now reminds the model, a bounded number of
- * times per turn, and only then records the turn as completed.
+ * times per turn, and only then records the turn as interrupted.
  */
 
 import { describe, expect, it } from "vitest";
@@ -64,11 +64,11 @@ describe("an empty answer", () => {
     ]);
   });
 
-  it("does not hold the turn open: after the allowance it still completes, and says why", async () => {
+  it("does not hold the turn open: after the allowance it is interrupted, and says why", async () => {
     const { turn, sent, transcript } = run([{ text: "" }, { text: "" }, { text: "" }]);
     const result = await turn;
 
-    expect(result.stopReason).toBe("completed");
+    expect(result.stopReason).toBe("interrupted");
     expect(result.detail).toContain("empty answer after 1 host reminder(s)");
     expect(sent).toHaveLength(2);
     expect(continuations(transcript)).toHaveLength(1);
@@ -86,11 +86,11 @@ describe("an empty answer", () => {
     expect(continuations(transcript).map((event) => event.attempt)).toEqual([1, 2, 3]);
   });
 
-  it("with an allowance of zero completes at once, as before", async () => {
+  it("with an allowance of zero is interrupted at once", async () => {
     const { turn, sent, transcript } = run([{ text: "" }], { maxDegenerateOutputRetries: 0 });
     const result = await turn;
 
-    expect(result.stopReason).toBe("completed");
+    expect(result.stopReason).toBe("interrupted");
     expect(sent).toHaveLength(1);
     expect(continuations(transcript)).toHaveLength(0);
   });

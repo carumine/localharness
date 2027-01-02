@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bootstrapMessages,
+  remoteHostLabel,
   translateHostMessage,
   webviewPermissionMode,
   type RemoteSnapshot,
@@ -44,6 +45,20 @@ describe("remote adapter: host stream to webview messages", () => {
       tool: "run_command",
       detail: "Command:\nls",
     });
+  });
+
+  it("shows the workspace basename next to the host and never its path", () => {
+    const path = "/home/alice/private/project";
+    const state = snapshot({ workspace: { name: "project", path } }) as unknown as RemoteSnapshot;
+    expect(remoteHostLabel(label, state)).toBe(`${label} · project`);
+    const messages = bootstrapMessages(state, label) as Array<Record<string, unknown>>;
+    expect(messages.find((message) => message.type === "status")).toMatchObject({
+      text: `remote: ${label} · project`,
+    });
+    expect(JSON.stringify(messages)).not.toContain(path);
+    expect(remoteHostLabel(label, snapshot({ workspace: { name: "/tmp/project", path } }) as unknown as RemoteSnapshot)).toBe(
+      `${label} · project`,
+    );
   });
 
   it("says the remote model is unreachable when the host cannot reach it", () => {
@@ -94,6 +109,28 @@ describe("remote adapter: host stream to webview messages", () => {
     expect(translateHostMessage({ type: "service_event" }, label).webview).toEqual([]);
     expect(translateHostMessage({ type: "bootstrap", state: { nope: true } }, label).webview).toEqual([]);
     expect(translateHostMessage("garbage", label).webview).toEqual([]);
+  });
+
+  it("carries the host queue counter through live events and bootstraps", () => {
+    const state = snapshot({ queuesMessages: true, queued: 3 }) as unknown as RemoteSnapshot;
+    const messages = bootstrapMessages(state, label) as Array<Record<string, unknown>>;
+    expect(messages.at(-1)).toEqual({ type: "queue_state", count: 3, hostOwned: true });
+    expect(translateHostMessage({ type: "queue_state", count: 2 }, label).webview).toEqual([
+      { type: "queue_state", count: 2 },
+    ]);
+    expect(bootstrapMessages(snapshot() as unknown as RemoteSnapshot, label).some((message) =>
+      (message as { type?: string }).type === "queue_state"
+    )).toBe(false);
+  });
+
+  it("marks the host counter in a busy bootstrap before the busy announcement", () => {
+    const state = snapshot({ queuesMessages: true, queued: 2, busy: true }) as unknown as RemoteSnapshot;
+    const messages = bootstrapMessages(state, label) as Array<Record<string, unknown>>;
+    const queueIndex = messages.findIndex((message) => message.type === "queue_state");
+    const turnIndex = messages.findIndex((message) => message.type === "turn_started");
+    expect(queueIndex).toBeGreaterThanOrEqual(0);
+    expect(turnIndex).toBeGreaterThan(queueIndex);
+    expect(messages[queueIndex]).toMatchObject({ count: 2, hostOwned: true });
   });
 
   it("shows the host's mode as it is: the selector has the same four", () => {

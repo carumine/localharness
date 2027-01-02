@@ -73,6 +73,21 @@ export const EMPTY_ANSWER_RECOVERY =
   "If work remains, continue now with a tool call. If the work is done, write the final answer as plain text: what you changed and how you verified it.\n" +
   "</host-turn-continuation>";
 
+/** Recovery after a visible answer that merely published its reasoning. */
+export const COPIED_REASONING_RECOVERY =
+  "<host-turn-continuation>\n" +
+  "Your previous answer repeated your reasoning instead of delivering a final answer. " +
+  "The host discarded that answer; it was not added to the chat history. " +
+  "If work remains, continue now with a tool call. If the work is done, write the final answer in your own words: what you changed and how you verified it.\n" +
+  "</host-turn-continuation>";
+
+/** One host request when a final-looking answer leaves plan steps unfinished. */
+export const INCOMPLETE_PLAN_RECOVERY =
+  "<host-turn-continuation>\n" +
+  "The host plan still has unfinished steps, listed in the plan reminder. Continue the work now with a tool call, or explain why the work is complete. " +
+  "This is the host's one continuation request for this turn.\n" +
+  "</host-turn-continuation>";
+
 /**
  * Tool-call markup written as plain text: the model meant to call a tool, but
  * the call never reached the host. In a benchmark task GLM

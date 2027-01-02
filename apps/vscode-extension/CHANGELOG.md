@@ -33,6 +33,8 @@ other is the CLI, and they share host, policies and run contract.
   files and terminal, laptop-only features switched off with a message. It
   counts as watching the chat only while the window has the focus and the
   chat view is visible, so the host's phone notifications go out otherwise.
+  `remote.authTokenFile` can supply the token from a private file for the same
+  origin, reread on every connection; the manually stored key still wins.
 - **Show Support Report** shared with the CLI, redacted before any copy or
   save.
 - **Chat commands with their help**: `/help` lists them, `/help <command>`

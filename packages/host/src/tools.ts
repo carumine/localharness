@@ -52,6 +52,8 @@ export interface HostToolComposition {
   supportsImages?: boolean | (() => boolean);
   /** Current server window, read when a tool executes rather than at composition. */
   getContextSize?: () => number | undefined;
+  /** Best-effort hook after read_file, used to warm project language servers. */
+  onReadFile?: (absolutePath: string) => void;
   /** Host-owned lifecycle for long-running process tools. */
   processManager?: BackgroundProcessManager;
   /**
@@ -142,6 +144,7 @@ export function composeHostTools(input: HostToolComposition): ToolAdapter[] {
   const tools = [
     ...createDefaultTools(workspaceRoot, {
       maxReadFileChars: readFileLimit(config, input.getContextSize),
+      onReadFile: input.onReadFile,
       // The policy rules on a credential file named in a call; a search over
       // the tree names none, so it is told which files not to open.
       ...((config.tools.sensitiveFiles ?? "allow") === "allow"

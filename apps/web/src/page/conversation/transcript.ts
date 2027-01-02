@@ -27,6 +27,7 @@ import {
   markToolStarted,
   proposedTool,
   renderPlan,
+  renderToolDiagnostics,
   resetToolCards,
 } from "./toolCards.js";
 
@@ -753,9 +754,16 @@ export function renderTranscriptEvent(event: AnyRecord): void {
         "warning",
       );
       break;
-    case "change_diagnostics":
-      note(t("codeDiagnostics", { detail: event.detail }), event.status === "errors" ? "warning" : "");
+    case "change_diagnostics": {
+      const inDetail = renderToolDiagnostics(event);
+      // Errors stay visible as host warnings even when their full finding is
+      // also in the modification. Other results need no transcript note when
+      // there is a card to hold them; without one, keep the old fallback.
+      if (event.status === "errors" || !inDetail) {
+        note(t("codeDiagnostics", { detail: event.detail }), event.status === "errors" ? "warning" : "");
+      }
       break;
+    }
     case "warning_opened":
       note(t("workspaceWarning", { message: event.warning?.message ?? t("workspaceWarningFallback") }), "warning");
       break;

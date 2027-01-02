@@ -93,6 +93,8 @@ let chatReadOnly = false;
 // Safe until the host confirms `multimodal` from llama-server /models.
 let supportsImages = false;
 let queuedMessageCount = 0;
+// Remote hosts own this counter; local sessions still own their FIFO.
+let hostQueueing = false;
 let imageDragDepth = 0;
 
 const transcriptRenderer = new TranscriptRenderer();
@@ -329,6 +331,7 @@ function resetChat(): void {
     : "Ask anything — '@' adds a file (text-only)";
   clearAttachments();
   queuedMessageCount = 0;
+  hostQueueing = false;
   updateSendButton();
   // A reset never leaves the list open over what it just cleared. Whether the
   // emptied chat now shows the starting page is the host's next message to
@@ -506,7 +509,7 @@ function submit(): void {
   pinToTail();
   vscode.postMessage({ type: "user_message", text, images });
   if (queued) {
-    queuedMessageCount++;
+    if (!hostQueueing) queuedMessageCount++;
     updateSendButton();
   }
 }
@@ -523,9 +526,12 @@ stopBtn.addEventListener("click", () => {
   if (stopBtn.disabled) return;
   stopBtn.disabled = true;
   vscode.postMessage({ type: "cancel_turn" });
-  // Clear queued messages on explicit stop.
-  queuedMessageCount = 0;
-  updateSendButton();
+  // A local Stop empties the local FIFO. A queueing remote host keeps its
+  // queue and publishes the authoritative count again as it drains.
+  if (!hostQueueing) {
+    queuedMessageCount = 0;
+    updateSendButton();
+  }
 });
 
 /**
@@ -629,6 +635,17 @@ function applyImageCapability(m: AnyRecord): void {
 let recordingState: { text: string; title: string; warn: boolean } | undefined;
 
 let recordingPill: HTMLElement | undefined;
+let serverBusy = false;
+let serverBusyPill: HTMLElement | undefined;
+
+function appendServerBusyPill(): void {
+  serverBusyPill?.remove();
+  serverBusyPill = undefined;
+  if (!serverBusy) return;
+  serverBusyPill = pill("server busy · another chat", "context");
+  serverBusyPill.title = "Another live chat is using this model endpoint";
+  statusArea.appendChild(serverBusyPill);
+}
 
 function appendRecordingPill(): void {
   recordingPill?.remove();
@@ -654,6 +671,7 @@ function applyRecordingState(m: AnyRecord): void {
 /** Reflect a server/connection status report in the topbar and composer. */
 function renderStatus(m: AnyRecord): void {
   statusArea.replaceChildren();
+  appendServerBusyPill();
   // The dot in front of the status (CSS) follows this attribute.
   statusArea.dataset.state = m.ok ? "ok" : "err";
   applyImageCapability(m);
@@ -670,7 +688,7 @@ function renderStatus(m: AnyRecord): void {
     return;
   }
   if (m.model) statusArea.appendChild(pill(m.model, "model"));
-  if (m.profile && m.profile !== m.model) statusArea.appendChild(pill(m.profile));
+  if (m.profile && m.profile !== m.model) statusArea.appendChild(pill(m.profile, "profile"));
   if (m.modelListed === false) {
     const warning = pill("model not listed by endpoint", "err");
     warning.title = m.reportedModel
@@ -684,7 +702,7 @@ function renderStatus(m: AnyRecord): void {
     statusArea.appendChild(warning);
   }
   if (m.contextSize) {
-    const ctx = pill(`${Math.round(m.contextSize / 1000)}K context`);
+    const ctx = pill(`${Math.round(m.contextSize / 1000)}K context`, "context");
     ctx.title = `n_ctx ${fmt(m.contextSize)}`;
     statusArea.appendChild(ctx);
   }
@@ -817,11 +835,10 @@ window.addEventListener("message", (e) => {
       // composer's submit; this is their busy announcement, and it is what
       // arms the Stop button for them.
       setBusy(true);
-      // If a turn starts while the indicator is lit, a queued message is what
-      // is starting: decrement by one. Zeroing it on turn_done was wrong with
-      // more than one message waiting, because the first one to finish shut
-      // off the count for the others.
-      if (queuedMessageCount > 0) {
+      // For a local session, a turn starts while the local indicator is lit:
+      // decrement by one. A remote host owns its counter and has already
+      // published the remaining count, so it must not be consumed here.
+      if (!hostQueueing && queuedMessageCount > 0) {
         queuedMessageCount -= 1;
         updateSendButton();
       }
@@ -889,6 +906,7 @@ window.addEventListener("message", (e) => {
       if (mainPane !== "log") vscode.postMessage({ type: "list_chats" });
       break;
     case "queue_state":
+      hostQueueing = m.hostOwned === true;
       queuedMessageCount = Number.isInteger(m.count) && m.count >= 0 ? m.count : 0;
       updateSendButton();
       break;
@@ -908,14 +926,18 @@ function updateBackgroundIndicator(value: AnyRecord | undefined): void {
   const unread = Number(value?.unread) || 0;
   const attention = Number(value?.attention) || 0;
   const total = Number(value?.total) || Math.max(running, unread, attention);
+  serverBusy = value?.serverBusy === true;
+  appendServerBusyPill();
   chatsBtn.textContent = total > 0 ? `☰ ${total}` : "☰";
-  chatsBtn.title = attention > 0
-    ? `${attention} background chat(s) need approval`
-    : running > 0
-      ? `${running} background chat(s) running`
-      : unread > 0
-        ? `${unread} background chat(s) updated`
-        : "Chat history";
+  chatsBtn.title = serverBusy
+    ? "server busy · another chat is using this server"
+    : attention > 0
+      ? `${attention} background chat(s) need approval`
+      : running > 0
+        ? `${running} background chat(s) running`
+        : unread > 0
+          ? `${unread} background chat(s) updated`
+          : "Chat history";
 }
 // At bootstrap the chat on screen holds nothing, so the starting page is what
 // the reader gets: claim the space (the HTML ships it, this keeps the renderer
@@ -924,3 +946,9 @@ function updateBackgroundIndicator(value: AnyRecord | undefined): void {
 setMainPane("welcome");
 vscode.postMessage({ type: "list_chats" });
 vscode.postMessage({ type: "webview_ready" });
+const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+vscode.postMessage({
+  type: "device_info",
+  screen: { width: window.screen.width, height: window.screen.height },
+  coarse: coarsePointer,
+});

@@ -64,6 +64,37 @@ it("bounds command history and preserves it through resumed compaction without c
   expect(compose(resumed)).toContain('"workspaceChangedAfter":true');
 });
 
+it("keeps the last three failed commands and the last exit-zero command", () => {
+  const t = new Transcript();
+  command(t, "ok", "npm test");
+  for (let index = 1; index <= 3; index += 1) {
+    command(t, `bad-${index}`, `npm test -- --broken-${index}`, true);
+  }
+  const c = new ContextHandoffController({triggerRatio:.75}); c.collect(t.all());
+  const note = compose(c);
+  const records = note.split("\n").filter((line) => line.startsWith("- {"));
+
+  expect(records).toHaveLength(4);
+  for (const command of ["npm test", "npm test -- --broken-1", "npm test -- --broken-2", "npm test -- --broken-3"]) {
+    expect(note).toContain(`"command":"${command}"`);
+  }
+  expect(records.find((line) => line.includes('"command":"npm test"'))).toContain('"exitCode":0');
+  const failed = records.filter((line) => line.includes('"status":"failed"'));
+  expect(failed).toHaveLength(3);
+  for (const record of failed) {
+    expect(record).not.toContain('"changedAfter"');
+    expect(record).not.toContain('"unchangedAfter"');
+  }
+
+  const resumed = new ContextHandoffController({triggerRatio:.75}, [{role:"user",content:note}]);
+  const carried = compose(resumed);
+  const carriedRecords = carried.split("\n").filter((line) => line.startsWith("- {"));
+  expect(carriedRecords).toHaveLength(4);
+  for (const command of ["npm test", "npm test -- --broken-1", "npm test -- --broken-2", "npm test -- --broken-3"]) {
+    expect(carried).toContain(`"command":"${command}"`);
+  }
+});
+
 it("restores changed source before more recent read-only files and excludes later deletions", () => {
   const t = new Transcript(); finish(t, "edit", [{path:"src/target.ts",operation:"update"}]);
   for (const path of ["README.md", "package.json", "schema.sql", "compose.yaml", "fixture.txt"]) {
@@ -82,6 +113,31 @@ it("uses seeded verified changes as restore candidates after resuming a compacte
   const c = new ContextHandoffController({triggerRatio:.75}); c.collect(t.all());
   const resumed = new ContextHandoffController({triggerRatio:.75}, [{role:"user",content:compose(c)}]);
   expect(resumed.recentFiles()).toContain("src/target.ts");
+});
+
+it("carries exit-zero commands and later file facts with the original instructions", () => {
+  const t = new Transcript();
+  finish(t, "before", [{path:"src/before.ts",operation:"update"}]);
+  command(t, "ok", "npm test");
+  t.append({type:"tool_call_proposed",request:{callId:"read",name:"read_file",arguments:{path:"src/read.ts"}}});
+  finish(t, "read");
+  command(t, "bad", "npm test -- --broken", true);
+  finish(t, "after", [{path:"src/after.ts",operation:"update"}]);
+  const c = new ContextHandoffController({triggerRatio:.75}); c.collect(t.all());
+  const note = compose(c);
+
+  expect(note).toContain('"command":"npm test"');
+  expect(note).toContain('"exitCode":0');
+  expect(note).toContain('"changedAfter":["src/after.ts"]');
+  expect(note).toContain('"unchangedAfter":["src/before.ts","src/read.ts"]');
+  expect(note).toContain('"command":"npm test -- --broken"');
+  expect(note).toContain("Any other file has to be read again before you change it");
+  expect(note).toContain("Carry on from the next step in the summary.");
+
+  const resumed = new ContextHandoffController({triggerRatio:.75}, [{role:"user",content:note}]);
+  const carried = compose(resumed);
+  expect(carried).toContain('"changedAfter":["src/after.ts"]');
+  expect(carried).toContain('"unchangedAfter":["src/before.ts","src/read.ts"]');
 });
 
 it("declines a 16K replacement with large tool schemas without losing old history", async () => {

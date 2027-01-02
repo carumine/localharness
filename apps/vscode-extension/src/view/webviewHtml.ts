@@ -30,6 +30,7 @@ export function webviewHtml(
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
@@ -64,6 +65,18 @@ export function webviewHtml(
   #statusArea .pill:not(:last-child)::after { content: "·"; margin: 0 7px; opacity: 0.6; }
   #statusArea .pill.model { color: var(--vscode-foreground); font-weight: 600; }
   #statusArea .pill.err { color: var(--vscode-notificationsWarningIcon-foreground, #cca700); }
+  /* A phone has room for the model identity, not a second line of metadata.
+     The profile selector remains available in the composer below. */
+  @media (max-width: 480px) {
+    #topbar .spacer { display: none; }
+    #statusArea { flex: 1; }
+    #statusArea .pill.model {
+      display: block; min-width: 0; max-width: 100%;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    #statusArea .pill.model::after { content: none; }
+    #statusArea .pill.profile, #statusArea .pill.context { display: none; }
+  }
   .topbtn { border: none; border-radius: 5px; background: transparent;
             color: var(--vscode-descriptionForeground); cursor: pointer;
             padding: 2px 7px; font-size: 0.9em; line-height: 1.5; white-space: nowrap; }
@@ -293,8 +306,9 @@ export function webviewHtml(
   details.thought .body .code-block,
   details.thought .body .inline-code { color: var(--vscode-foreground); }
 
-  /* Tool steps: a coloured dot, the action on the first line, the host's
-     verification below it in a smaller muted tone. */
+  /* Tool steps stay one line while closed. The dot is decorative; the
+     optional status word is real text and is therefore available to screen
+     readers as well as to people who do not distinguish colours. */
   .chip { position: relative; margin: 6px 0 2px; padding: 1px 0 1px 18px;
           font-family: var(--vscode-editor-font-family); font-size: 0.86em;
           white-space: pre-wrap; word-break: break-word; }
@@ -302,15 +316,18 @@ export function webviewHtml(
                   font-size: 0.85em; color: var(--vscode-descriptionForeground);
                   animation: lh-pulse 1.2s ease-in-out infinite; }
   .chip.ok::before { color: var(--vscode-testing-iconPassed, #2ea043); animation: none; }
-  .chip.err::before { color: var(--vscode-errorForeground); animation: none; }
+  .chip.err::before, .chip.failed::before, .chip.denied::before {
+    color: var(--vscode-errorForeground); animation: none; }
   .chip.reviewing::before { color: var(--vscode-focusBorder); }
-  .chip.undone::before { color: var(--vscode-descriptionForeground); animation: none; }
-  .chip.unasked::after { content: "ran without asking — Allow"; display: block;
-    color: var(--vscode-notificationsWarningIcon-foreground, #cca700); font-size: 0.85em; }
-  .chip-label { color: var(--vscode-descriptionForeground); font-size: 0.92em;
+  .chip.denied::before { color: var(--vscode-errorForeground); animation: none; }
+  .chip.undone::before, .chip.cancelled::before {
+    color: var(--vscode-descriptionForeground); animation: none; }
+  .chip-label { color: var(--vscode-foreground); font-size: 1.08em;
                 overflow-wrap: anywhere; }
-  .chip-label::first-line { color: var(--vscode-foreground); font-size: 1.08em; }
-  .chip.err .chip-label { color: var(--vscode-errorForeground); }
+  .chip-status { margin-left: 6px; color: var(--vscode-descriptionForeground);
+                 font-size: 0.92em; }
+  .chip.failed .chip-status, .chip.denied .chip-status { color: var(--vscode-errorForeground); }
+  .chip.cancelled .chip-status, .chip.undone .chip-status { color: var(--vscode-descriptionForeground); }
 
   .audit { margin-top: 7px; padding: 7px 8px; border-radius: 6px;
            border: 1px solid var(--vscode-panel-border);
@@ -330,16 +347,12 @@ export function webviewHtml(
 
   /* Tool details stay compact until the reader opens their native disclosure. */
   .command-details { margin-top: 2px; }
-  /* Block, not flex: the action's first line is styled apart from the
-     host verification that follows it (::first-line needs a block). */
   .command-details > summary { cursor: pointer; display: block; position: relative;
                                 padding: 0 18px 0 0; list-style: none; min-height: 18px;
                                 color: var(--vscode-descriptionForeground); font-size: 0.92em; }
-  .command-details > summary::first-line { color: var(--vscode-foreground); font-size: 1.08em; }
   .command-details > summary::-webkit-details-marker { display: none; }
   .command-details > summary::after { content: "▾"; position: absolute; right: 2px; top: 0;
                                       opacity: 0.7; font-family: var(--vscode-font-family); }
-  .command-details[open] > summary::after { content: "▴"; }
   .command-details > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder);
                                               outline-offset: 2px; }
   .command-details > .io { display: none; }
@@ -348,6 +361,11 @@ export function webviewHtml(
   .io-text { white-space: pre-wrap; word-break: break-word; margin: 0; }
   .io-text.out { margin-top: 6px; opacity: 0.85; }
   .io-text.empty { opacity: 0.5; font-style: italic; }
+  .io-text.unasked { color: var(--vscode-notificationsWarningIcon-foreground, #cca700); }
+  .io-text.error { color: var(--vscode-errorForeground); }
+  .io-text.diagnostics { color: var(--vscode-descriptionForeground); }
+  .io-progress { margin: 4px 0; color: var(--vscode-descriptionForeground);
+                 white-space: pre-wrap; overflow-wrap: anywhere; }
   .io-more { display: block; margin-top: 2px;
              padding: 0; border: 0; background: none; cursor: pointer;
              font: inherit; font-size: 0.85em; text-decoration: underline;
@@ -480,6 +498,50 @@ export function webviewHtml(
           border: 1px solid var(--vscode-errorForeground); border-radius: 50%; cursor: pointer;
           background: transparent; color: var(--vscode-errorForeground); font-size: 0.8em; }
   #stop:disabled { opacity: 0.5; cursor: default; }
+
+  /* Phone browser layout only: keep the composer usable without changing the
+     desktop sidebar. The three selectors share one row, so the conversation
+     keeps its height when the on-screen keyboard is open; 16 px stops Safari
+     from zooming the page when a field takes the focus. */
+  @media (pointer: coarse) and (max-width: 600px) {
+    body {
+      box-sizing: border-box;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right)
+               env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    #input { font-size: 16px; }
+    #composerBar {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      align-items: center;
+    }
+    #composerBar .info { display: none; }
+    #profileMode { grid-column: 1; grid-row: 1; }
+    #permissionMode { grid-column: 2; grid-row: 1; }
+    #sshMode { grid-column: 3; grid-row: 1; }
+    .plus-wrap { grid-column: 1; grid-row: 2; }
+    #profileMode, #permissionMode, #sshMode {
+      width: 100%;
+      max-width: none;
+      min-width: 0;
+      box-sizing: border-box;
+      font-size: 16px;
+      padding: 6px;
+      text-overflow: ellipsis;
+    }
+    #stop { grid-column: 2; grid-row: 2; justify-self: end; }
+    #send {
+      grid-column: 3;
+      grid-row: 2;
+      justify-self: end;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-left: 0;
+    }
+    #send[hidden] { display: inline-flex; }
+  }
 </style>
 </head>
 <body data-writes-policy="${escapeHtml(writesPolicy)}" data-ai-system="localharness" data-ai-interaction="true">

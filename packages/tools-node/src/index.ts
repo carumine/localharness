@@ -105,6 +105,13 @@ export {
   type ProfileCard,
 } from "./config/globalConfig.js";
 export {
+  AuthTokenError,
+  MIN_AUTH_TOKEN_CHARS,
+  bearerToken,
+  readAuthToken,
+  tokenMatches,
+} from "./config/authToken.js";
+export {
   loadWorkspacePolicy,
   withWorkspacePolicy,
   WORKSPACE_POLICY_FILENAME,
@@ -316,6 +323,8 @@ export interface DefaultToolOptions {
   search?: SearchTextOptions;
   /** Cap for one read_file observation, or a live limit function. */
   maxReadFileChars?: number | (() => number | undefined);
+  /** Best-effort hook after a successful read, used to warm language servers. */
+  onReadFile?: (absolutePath: string) => void;
 }
 
 /**
@@ -336,7 +345,10 @@ export function createDefaultTools(
     // observation tools as inert or worse. See the note below this function.
     findFilesTool(workspaceRoot),
     searchTextTool(workspaceRoot, options.search),
-    readFileTool(workspaceRoot, { maxContentChars: options.maxReadFileChars }),
+    readFileTool(workspaceRoot, {
+      maxContentChars: options.maxReadFileChars,
+      onReadFile: options.onReadFile,
+    }),
     // Bounded and read-only. Without them a model reads the history through
     // run_command, and looks at its own changes about half as often.
     gitStatusTool(workspaceRoot),

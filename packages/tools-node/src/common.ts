@@ -195,6 +195,9 @@ export class ToolArgumentError extends Error {
   }
 }
 
+const OUTSIDE_WORKSPACE_HINT =
+  " If the request names a file outside the workspace, use run_command to read it; no file-tool permission is added.";
+
 /**
  * Resolve a workspace-relative path and reject anything that escapes the
  * workspace root (tools.workspaceOnly policy).
@@ -211,7 +214,7 @@ export function resolveWithinWorkspace(
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new ToolArgumentError(
       "PATH_OUTSIDE_WORKSPACE",
-      `path escapes the workspace root: ${candidate}`,
+      `path escapes the workspace root: ${candidate}${OUTSIDE_WORKSPACE_HINT}`,
     );
   }
   return absolute;
@@ -247,7 +250,7 @@ export async function resolveRealWithinWorkspace(
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new ToolArgumentError(
       "PATH_OUTSIDE_WORKSPACE",
-      `path resolves outside the workspace root: ${candidate}`,
+      `path resolves outside the workspace root: ${candidate}${OUTSIDE_WORKSPACE_HINT}`,
     );
   }
   return absolute;

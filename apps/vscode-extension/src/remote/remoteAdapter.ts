@@ -33,6 +33,9 @@ export interface RemoteSnapshot {
   supportsImages?: boolean;
   recording?: { on: boolean; held: number; allowed: boolean; encrypted: boolean; text: string };
   busy?: boolean;
+  /** Host-owned messages waiting for the current turn, when supported. */
+  queued?: number;
+  queuesMessages?: boolean;
   permissionMode?: string;
   sshMode?: string;
   /** Set by hosts whose session modes never lift a profile deny. */
@@ -41,6 +44,8 @@ export interface RemoteSnapshot {
   events?: unknown[];
   pendingDecisions?: RemoteDecision[];
   chatId?: string;
+  /** The host may send its path too; only the basename is ever displayed. */
+  workspace?: { name?: string; path?: string };
 }
 
 export type RemoteDecision =
@@ -68,6 +73,7 @@ const PASS_THROUGH = new Set([
   "generation_started",
   "turn_started",
   "turn_done",
+  "queue_state",
   "session_cost",
   "context",
   "command_output",
@@ -94,6 +100,14 @@ export function webviewPermissionMode(state: RemoteSnapshot): ChatPermissionMode
   return isChatPermissionMode(state.permissionMode) ? state.permissionMode : "profile";
 }
 
+/** The remote host plus only the project basename, never a filesystem path. */
+export function remoteHostLabel(label: string, state: RemoteSnapshot | undefined): string {
+  const written = state?.workspace?.name;
+  if (typeof written !== "string") return label;
+  const name = written.split(/[\\/]/u).filter(Boolean).at(-1);
+  return name && name !== "." && name !== ".." ? `${label} · ${name}` : label;
+}
+
 /** The status line: the model the host serves, or why it cannot. */
 export function statusMessage(state: RemoteSnapshot, label: string): Record<string, unknown> {
   const supportsImages = state.supportsImages === true;
@@ -102,7 +116,7 @@ export function statusMessage(state: RemoteSnapshot, label: string): Record<stri
       type: "status",
       ok: false,
       text: "the remote host cannot reach its model",
-      detail: `${label} is up, but the endpoint of profile "${state.profile}" did not answer`,
+      detail: `${remoteHostLabel(label, state)} is up, but the endpoint of profile "${state.profile}" did not answer`,
       supportsImages,
     };
   }
@@ -113,7 +127,7 @@ export function statusMessage(state: RemoteSnapshot, label: string): Record<stri
     model: state.servedModel ?? state.model ?? state.profile,
     ...(typeof state.contextSize === "number" ? { contextSize: state.contextSize } : {}),
     supportsImages,
-    text: `remote: ${label}`,
+    text: `remote: ${remoteHostLabel(label, state)}`,
   };
 }
 
@@ -160,6 +174,14 @@ export function stateMessages(state: RemoteSnapshot, label: string): unknown[] {
       encrypted: state.recording?.encrypted ?? false,
       text: state.recording?.text ?? "",
     },
+    ...(state.queuesMessages === true
+      ? [{
+          type: "queue_state",
+          count: typeof state.queued === "number" && state.queued >= 0 ? state.queued : 0,
+          // The webview must not consume this counter as its own local FIFO.
+          hostOwned: true,
+        }]
+      : []),
   ];
 }
 

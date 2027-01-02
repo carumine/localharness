@@ -137,8 +137,12 @@ describe("tool cards and live output", () => {
     host.handleHostMessage({ type: "event", event: { type: "tool_call_started", callId: "c1" } });
     host.handleHostMessage({ type: "process_output", stream: "stdout", text: "12 passed" });
     const card = dom.log.querySelector(".tool-card")!;
+    const details = card.querySelector<HTMLDetailsElement>("details.tool-details")!;
+    expect(details.open).toBe(false);
     expect(card.classList.contains("running")).toBe(true);
+    expect(details.contains(card.querySelector(".tool-ticker"))).toBe(true);
     expect(card.querySelector(".tool-ticker")?.textContent).toBe("stdout · 12 passed");
+    expect(card.querySelector(".tool-state")?.textContent).toBe("");
 
     host.handleHostMessage({ type: "mcp_progress", server: "docs", tool: "index", progress: 3, total: 9 });
     expect(card.querySelector(".tool-ticker")?.textContent).toBe("docs · index · 3/9");
@@ -149,6 +153,8 @@ describe("tool cards and live output", () => {
     });
     expect(card.querySelector(".tool-ticker")).toBeNull();
     expect(card.classList.contains("success")).toBe(true);
+    expect(card.querySelector(".tool-state")?.textContent).toBe("");
+    expect(card.querySelector("summary.tool-head")?.textContent).not.toContain("exit 0");
     expect(card.querySelector("pre")?.textContent).toContain("exit 0");
   });
 
@@ -162,8 +168,73 @@ describe("tool cards and live output", () => {
       type: "event",
       event: { type: "tool_call_finished", callId: "c1", outcome: { status: "failed", error: { code: "POLICY_DENIED", message: "no" } } },
     });
-    expect(card.classList.contains("failed")).toBe(true);
+    expect(card.classList.contains("denied")).toBe(true);
+    expect(card.classList.contains("failed")).toBe(false);
     expect(card.classList.contains("success")).toBe(false);
+    expect(card.querySelector(".tool-state")?.textContent).toBe(" · denied");
+    expect(card.querySelector("summary.tool-head")?.textContent).toContain("· denied");
+    expect(card.querySelector("details")?.textContent).toContain("POLICY_DENIED: no");
+  });
+
+  it("keeps failures and their complete error inside a closed disclosure", () => {
+    host.handleHostMessage({ type: "event", event: { type: "tool_call_proposed", request: { callId: "c3", name: "edit_file", arguments: { path: "src/a.ts" } } } });
+    host.handleHostMessage({
+      type: "event",
+      event: {
+        type: "tool_call_finished",
+        callId: "c3",
+        outcome: {
+          status: "failed",
+          error: { code: "EXIT_NONZERO", message: "first line\nsecond line" },
+          observations: [{ source: "stderr", message: "full output" }],
+        },
+      },
+    });
+    const card = dom.log.querySelector(".tool-card")!;
+    const details = card.querySelector<HTMLDetailsElement>("details")!;
+    expect(details.open).toBe(false);
+    expect(card.querySelector("summary")?.textContent).toContain("· failed");
+    expect(card.querySelector("summary")?.textContent).not.toContain("second line");
+    expect(details.textContent).toContain("first line\nsecond line");
+    expect(details.textContent).toContain("full output");
+    card.querySelector("summary")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(details.open).toBe(true);
+  });
+
+  it("distinguishes an undone edit from another cancellation", () => {
+    for (const [callId, code, word] of [["c4", "USER_UNDONE", " · undone"], ["c5", "CANCELLED", " · cancelled"]] as const) {
+      host.handleHostMessage({ type: "event", event: { type: "tool_call_proposed", request: { callId, name: "edit_file", arguments: { path: `${callId}.ts` } } } });
+      host.handleHostMessage({ type: "event", event: { type: "tool_call_finished", callId, outcome: { status: "cancelled", error: { code, message: code } } } });
+      const card = [...dom.log.querySelectorAll(".tool-card")].at(-1)!;
+      expect(card.querySelector(".tool-state")?.textContent).toBe(word);
+      expect(card.querySelector("details")?.open).toBe(false);
+    }
+  });
+
+  it("moves clean LSP results into the last modification and keeps new errors visible", () => {
+    host.handleHostMessage({ type: "event", event: { type: "tool_call_proposed", request: { callId: "c6", name: "edit_file", arguments: { path: "src/a.ts" } } } });
+    host.handleHostMessage({ type: "event", event: { type: "tool_call_finished", callId: "c6", outcome: { status: "succeeded", verification: { details: "written" } } } });
+    host.handleHostMessage({ type: "event", event: { type: "change_diagnostics", callId: "c6", status: "clean", detail: "no new error diagnostics in 1 file(s)", diagnostics: [] } });
+    const details = dom.log.querySelector("details.tool-details")!;
+    expect(details.textContent).toContain("no new error diagnostics");
+    expect([...dom.log.querySelectorAll(".event-note")].some((note) => note.textContent?.includes("no new error diagnostics"))).toBe(false);
+
+    host.handleHostMessage({ type: "event", event: { type: "change_diagnostics", callId: "c6", status: "errors", detail: "new errors", diagnostics: [{ file: "src/a.ts", message: "broken", range: { start: { line: 0, character: 0 } } }] } });
+    expect(details.textContent).toContain("src/a.ts:1:1 broken");
+    expect(dom.log.querySelector(".event-note.warning")?.textContent).toContain("new errors");
+  });
+
+  it("draws every disclosure closed when a chat is reopened", () => {
+    const events = [
+      { type: "tool_call_proposed", request },
+      { type: "tool_call_finished", callId: "c1", outcome: { status: "succeeded", verification: { details: "exit 0" } } },
+    ];
+    host.renderBootstrapFromSnapshot(snapshot({ events }));
+    const details = dom.log.querySelector<HTMLDetailsElement>("details.tool-details")!;
+    expect(details.open).toBe(false);
+    details.open = true;
+    host.renderBootstrapFromSnapshot(snapshot({ events }));
+    expect(dom.log.querySelector<HTMLDetailsElement>("details.tool-details")!.open).toBe(false);
   });
 
   it("offers a verified file for download, and nothing a model merely named", () => {
@@ -184,6 +255,7 @@ describe("tool cards and live output", () => {
     });
     const links = [...dom.log.querySelectorAll<HTMLAnchorElement>(".artifact-links a")];
     expect(links.map((link) => link.getAttribute("href"))).toEqual(["/api/artifacts/report.md"]);
+    expect(dom.log.querySelector("details.tool-details")?.contains(links[0]!)).toBe(false);
   });
 
   it("sends an approval as a message and leaves the decision to the host", async () => {

@@ -309,6 +309,8 @@ const documentStub = {
   createTextNode(text) { return textNode(text); },
 };
 const windowStub = {
+  screen: { width: 390, height: 844 },
+  matchMedia(query) { return { matches: query === "(pointer: coarse)" }; },
   addEventListener(type, listener) { windowListeners.set(type, listener); },
   // The code-block copy button restores its label after a delay; nothing here
   // waits for it.
@@ -322,6 +324,11 @@ new Function("acquireVsCodeApi", "document", "window", bundle)(
 );
 if (!posted.some((message) => message.type === "webview_ready")) {
   throw new Error("webview bootstrap did not post webview_ready");
+}
+if (!posted.some((message) => message.type === "device_info" &&
+    message.coarse === true && message.screen?.width === 390 &&
+    message.screen?.height === 844)) {
+  throw new Error("webview bootstrap did not report its coarse-pointer screen");
 }
 
 // --- The starting page -------------------------------------------------
@@ -842,9 +849,9 @@ const inline = msg.children[0]?.children?.find?.(
 if (msg.children.length !== 1 || !inline || inline.textContent !== "dsOggettoContratto") {
   throw new Error("assistant_text did not replace the streamed markdown rendering");
 }
-// Live background-process output: while await_process_output blocks, the
-// ticker decorates the RUNNING tool chip, and the call's outcome wipes the
-// transient suffix instead of leaving a stale tail on screen.
+// Live background-process output stays inside the action disclosure. The
+// closed summary keeps its own title; the outcome is recorded in the body,
+// not concatenated onto that title.
 const watchCall = {
   callId: "call-watch",
   name: "await_process_output",
@@ -854,12 +861,18 @@ windowListeners.get("message")?.({
   data: { type: "event", event: { type: "tool_call_proposed", request: watchCall } },
 });
 const watchChip = logEl.children.at(-1);
-const chipBase = watchChip.children[0]?.textContent;
+const watchDetails = watchChip.children.find((child) => child.className === "command-details");
+const watchSummary = watchDetails?.children.find((child) => child.className === "command-summary");
+const watchLabel = watchSummary?.children.find((child) => child.className === "chip-label");
+const chipBase = watchLabel?.textContent;
+if (!chipBase || watchDetails?.open !== false) {
+  throw new Error("the running action is not a closed disclosure with a stable title");
+}
 windowListeners.get("message")?.({
   data: { type: "process_output", id: "proc-1", stream: "stdout", text: "12 passed" },
 });
 if (!watchChip.textContent.includes("proc-1 stdout: 12 passed")) {
-  throw new Error("live process output did not reach the running tool chip");
+  throw new Error("live process output did not reach the running tool detail");
 }
 windowListeners.get("message")?.({
   data: {
@@ -877,18 +890,17 @@ if (watchChip.textContent.includes("12 passed")) {
 if (!watchChip.textContent.startsWith(chipBase)) {
   throw new Error("the tool chip lost its own label to the process ticker");
 }
-if (!watchChip.textContent.includes("✓ matched")) {
-  throw new Error("the tool chip did not report the verified outcome");
+if (!watchChip.textContent.includes("Verified — matched")) {
+  throw new Error("the tool detail did not report the verified outcome");
 }
-// The host verification rows are still recorded, but on a panel that stays
-// detached: no chip may carry the audit block into the transcript.
-function noAuditPanel(chip, where) {
-  if (chip.children.some((child) => child && child.className === "audit") ||
-      chip.textContent.includes("Host verification")) {
-    throw new Error(`the host verification panel was rendered under the ${where}`);
-  }
+// The host verification rows live in the disclosure body. They are not
+// duplicated as a second, always-visible panel under the chip.
+const auditInDetail = watchDetails?.children.some((child) =>
+  child.className === "io" && child.children.some((row) => row.className === "audit"),
+);
+if (!auditInDetail || watchChip.children.some((child) => child.className === "audit")) {
+  throw new Error("the host verification panel is not confined to the action detail");
 }
-noAuditPanel(watchChip, "tool chip");
 
 // A command shows what was run and what came back, labelled. The block is
 // appended under the chip, so this also guards the rule that made it possible:
@@ -1011,7 +1023,17 @@ windowListeners.get("message")?.({
     decision: "allow_once",
   },
 });
-noAuditPanel(approvalChip, "approval chip");
+if (approvalChip.children.some((child) => child.className === "audit")) {
+  throw new Error("the approval chip has a second always-visible audit panel");
+}
+
+// The audit belongs to the disclosure body. Review and approval cards stay
+// outside it; only a duplicate audit directly on the chip is forbidden.
+function noAuditPanel(chip, where) {
+  if (chip.children.some((child) => child && child.className === "audit")) {
+    throw new Error(`the host verification panel was rendered outside the ${where} detail`);
+  }
+}
 
 const reviewCall = {
   callId: "call-review",

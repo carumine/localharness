@@ -19,6 +19,10 @@ import {
   dedupeToolCalls,
   limitToolCalls,
 } from "./duplicateCalls.js";
+import {
+  isCopiedReasoningAnswer,
+  REASONING_COPY_HISTORY_GENERATIONS,
+} from "./copiedReasoning.js";
 import type { OrchestratorOptions } from "./options.js";
 import type { SessionCost } from "./sessionCost.js";
 import { providerSafeToolCalls } from "./toolCalls.js";
@@ -52,6 +56,8 @@ export interface ProviderExchangeResult {
   metrics?: GenerationMetrics;
   toolCalls: readonly ToolCall[];
   assistantText?: string;
+  /** True when the visible answer was discarded as copied reasoning. */
+  copiedReasoning?: boolean;
 }
 
 /**
@@ -62,6 +68,7 @@ export interface ProviderExchangeResult {
 export class ProviderExchange {
   private generation = 0;
   private readonly reminders: PlacedReminder[] = [];
+  private recentReasoning: (string | undefined)[] = [];
   private systemPromptSources: SystemPromptSourceBytes | undefined;
 
   constructor(
@@ -69,6 +76,11 @@ export class ProviderExchange {
     private readonly history: ChatMessage[],
   ) {
     this.systemPromptSources = options.systemPromptSourceBytes;
+  }
+
+  /** Start a human turn with no reasoning from an earlier turn. */
+  beginTurn(): void {
+    this.recentReasoning.length = 0;
   }
 
   /** The history was replaced by a context handoff; drop index-based reminders. */
@@ -123,17 +135,37 @@ export class ProviderExchange {
         DEFAULT_MAX_TOOL_CALLS_PER_GENERATION,
     );
     const historyCalls = providerSafeToolCalls(limited.calls);
-    this.history.push(
-      deduped.report || limited.report || historyCalls.sanitized
-        ? { ...message, tool_calls: [...historyCalls.calls] }
-        : message,
-    );
+    const reasoning = result.reasoning ?? message.reasoning_content;
+    const assistantText =
+      typeof message.content === "string" && message.content
+        ? message.content
+        : undefined;
+    const copiedReasoning = isCopiedReasoningAnswer({
+      answer: assistantText,
+      reasoning,
+      previousReasoning: this.recentReasoning,
+      hasToolCalls: (message.tool_calls?.length ?? 0) > 0,
+    });
+
+    // Keep one reasoning slot per completed generation, including generations
+    // without readable reasoning. A discarded answer still participates in
+    // the next check, but its visible text never enters canonical history.
+    this.recentReasoning.push(reasoning);
+    if (this.recentReasoning.length > REASONING_COPY_HISTORY_GENERATIONS) {
+      this.recentReasoning.shift();
+    }
+    if (!copiedReasoning) {
+      this.history.push(
+        deduped.report || limited.report || historyCalls.sanitized
+          ? { ...message, tool_calls: [...historyCalls.calls] }
+          : message,
+      );
+    }
 
     // The reasoning record comes first, as the reasoning came first in the
-    // stream. It is written from the result, after the message entered the
-    // history unchanged: recording never alters what the model is sent next.
+    // stream. For a discarded answer it remains audit-only: replay ignores
+    // reasoning and no assistant_text event is emitted for the copied text.
     const reasoningPolicy = this.options.transcriptReasoning;
-    const reasoning = result.reasoning ?? message.reasoning_content;
     if (reasoningPolicy && reasoning) {
       this.options.transcript.append({
         type: "assistant_reasoning",
@@ -141,11 +173,7 @@ export class ProviderExchange {
         ...recordReasoning(reasoning, reasoningPolicy),
       });
     }
-    const assistantText =
-      typeof message.content === "string" && message.content
-        ? message.content
-        : undefined;
-    if (assistantText) {
+    if (assistantText && !copiedReasoning) {
       this.options.transcript.append({
         type: "assistant_text",
         text: assistantText,
@@ -177,7 +205,8 @@ export class ProviderExchange {
       finishReason: result.finishReason,
       ...(result.metrics ? { metrics: result.metrics } : {}),
       toolCalls: limited.calls,
-      ...(assistantText ? { assistantText } : {}),
+      ...(assistantText && !copiedReasoning ? { assistantText } : {}),
+      ...(copiedReasoning ? { copiedReasoning: true } : {}),
     };
   }
 }

@@ -56,6 +56,14 @@ describe("documents", () => {
     expect(dom.attachmentsElement.childElementCount).toBe(0);
   });
 
+  it("attaches documents while a queueing host is busy", async () => {
+    topbar.applyState(snapshot({ busy: true, queuesMessages: true, queued: 0 }));
+    expect(dom.attachButton.disabled).toBe(false);
+    await attachments.addFiles([text("later.txt", "for the next generation")]);
+    expect(dom.attachmentsElement.querySelector(".attachment-doc-name")?.textContent).toBe("later.txt");
+    topbar.setBusy(false);
+  });
+
   it("refuses containers it cannot read as text, by name", async () => {
     await attachments.addFiles([new File(["%PDF-1.7"], "contract.pdf", { type: "application/pdf" })]);
     expect(dom.attachmentsElement.childElementCount).toBe(0);

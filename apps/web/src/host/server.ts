@@ -659,7 +659,7 @@ export async function startWebServer(
         // directory or another workspace's transcripts.
         let filePath: string;
         try {
-          filePath = resolveChatPath(session.chatRoot, decodeURIComponent(chatMatch[1]!));
+          filePath = resolveChatPath(session.chatRoot, decodeURIComponent(chatMatch[1]!), session.chatDirectory);
         } catch {
           json(response, 404, { error: "no such chat" });
           return;
@@ -795,11 +795,14 @@ export async function startWebServer(
             return;
           }
         }
-        if (!session.submit(body.text, body.images, body.documents)) {
+        const admission = session.submit(body.text, body.images, body.documents);
+        if (admission === false) {
           json(response, 409, { error: "the session is busy or the message is empty" });
           return;
         }
-        json(response, 202, { accepted: true });
+        json(response, 202, admission === "queued"
+          ? { accepted: true, queued: true }
+          : { accepted: true });
         return;
       }
       // A request to the profile's image service. The same shape as a message
@@ -1042,7 +1045,7 @@ export async function startWebServer(
           return;
         }
         try {
-          await deleteChat(session.chatRoot, body.id);
+          await deleteChat(session.chatRoot, body.id, session.chatDirectory);
         } catch {
           json(response, 404, { error: "no such chat" });
           return;

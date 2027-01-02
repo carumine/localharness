@@ -22,6 +22,8 @@ export interface WebOptions {
   /** `--no-auth`: a non-loopback listener without a token, asked for explicitly. */
   noAuth?: boolean;
   profile?: string;
+  /** `--workspace <dir>`: work in this project instead of the private chat area. */
+  workspace?: string;
   /** `--resume <id>`: reopen this chat at startup, or refuse to start. */
   resume?: string;
   /** `--resume-last`: reopen the chat that was active last, and remember it from now on. */
@@ -72,7 +74,8 @@ export class WebUsageError extends Error {
 export const WEB_USAGE = `LocalHarness Web — the chat in a browser, served by this machine
 
 Usage
-  localharness-web [--profile <name>] [--port <number>] [--host <address>]
+  localharness-web [--profile <name>] [--workspace <dir>]
+                   [--port <number>] [--host <address>]
                    [--allowed-host <name[:port]>]...
                    [--auth-token-file <path> | --no-auth]
                    [--resume <chat-id> | --resume-last]
@@ -87,12 +90,17 @@ Start and profile
                             LOCALHARNESS_CONFIG). Default: LOCALHARNESS_PROFILE,
                             then defaultProfile. The page can switch profile
                             later, keeping the conversation.
+  --workspace <dir>         Work in this project folder. The agent's file and
+                            terminal tools are confined to it; chats and the
+                            last-chat memory are separate for each folder.
+                            Without it the private artifact area is used.
   --resume <chat-id>        Reopen this chat at startup: a file name under
-                            ~/.localharness/transcripts/ ending in
-                            -web-chat.jsonl. A missing chat stops startup with
-                            exit 1.
+                            ~/.localharness/transcripts/ for the selected
+                            private area or workspace. A missing chat stops
+                            startup with exit 1.
   --resume-last             Reopen the chat that was active last on a host
-                            started with --resume-last and the same --profile,
+                            started with --resume-last, the same --profile and
+                            the same private area or workspace,
                             and keep following the chat the clients switch
                             to (~/.localharness/web-last-chat.json, ids only).
                             Nothing remembered, or a chat that will not
@@ -168,8 +176,8 @@ Configuration file
   Every option but --profile, --resume and --no-auth can be written once in
   the webHost: section of ~/.localharness/config.yaml (or LOCALHARNESS_CONFIG),
   next to profiles:. The keys follow the flags: host, port, allowedHosts (a
-  list), authTokenFile, resumeLast, notifications.{vapidKeyFile, vapidSubject,
-  webhook}, published.{tokenFile,
+  list), authTokenFile, workspace, resumeLast,
+  notifications.{vapidKeyFile, vapidSubject, webhook}, published.{tokenFile,
   baseUrl, directory, retentionDays, maxMb}. A flag given here wins over its
   key; --allowed-host given here replaces the whole list. Paths may start
   with ~. The startup lines name the keys that were used.
@@ -186,13 +194,16 @@ serverPort; the sidebar links to them). Environment: LOCALHARNESS_CONFIG,
 LOCALHARNESS_PROFILE, LOCALHARNESS_API_BASE (over model.apiBase),
 LOCALHARNESS_API_KEY, LOCALHARNESS_RECORDING (on, off or ask).
 
-Tools work in a private area, ~/.localharness/web-chat, never in a project.
-One conversation is shared by every page and VS Code client connected to
-this host. A host reachable from a network runs tools for whoever reaches it:
-keep it on loopback or a private network, with the token.
+Without --workspace, tools work in a private area, ~/.localharness/web-chat,
+never in a project. With it, tools work in the named project and can modify it
+or execute its commands. One conversation is shared by every page and VS Code
+client connected to this host. A host reachable from a network runs tools for
+whoever reaches it: keep it on loopback or a private network, with the token.
 
 Examples
   localharness-web --profile local
+  # Work in a project, separately from private chats
+  localharness-web --profile local --workspace ~/src/my-project
   # Tailscale: loopback listener, token, HTTPS on the tailnet name
   umask 077 && openssl rand -base64 32 > ~/.localharness/web-token
   localharness-web --profile local --resume-last \\
@@ -232,7 +243,7 @@ function parseAllowedHostValue(value: string): string {
 function parseResumeValue(value: string): string {
   const id = value.trim();
   if (id === "" || id.includes("/") || id.includes("\\") || id === "." || id === "..") {
-    throw new WebUsageError("--resume takes a chat id: a transcript file name such as 2026-01-01T09-00-00-000Z-web-chat.jsonl");
+    throw new WebUsageError("--resume takes a chat id: a transcript file name for the selected private area or workspace");
   }
   return id;
 }
@@ -307,6 +318,7 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
   let host: string | undefined;
   const allowedHosts: string[] = [];
   let profile: string | undefined;
+  let workspace: string | undefined;
   let authTokenFile: string | undefined;
   let resume: string | undefined;
   let resumeLast = false;
@@ -342,6 +354,7 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
     }
     if (
       argument === "--profile" ||
+      argument === "--workspace" ||
       argument === "--port" ||
       argument === "--host" ||
       argument === "--allowed-host" ||
@@ -362,6 +375,10 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
       }
       index += 1;
       if (argument === "--profile") profile = value;
+      if (argument === "--workspace") {
+        if (value.trim() === "") throw new WebUsageError("--workspace requires a directory");
+        workspace = expandHome(value, homedir());
+      }
       if (argument === "--auth-token-file") {
         if (value.trim() === "") throw new WebUsageError("--auth-token-file requires a path");
         authTokenFile = value;
@@ -427,6 +444,7 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
       fromConfig.push("allowedHosts");
     }
     if (!noAuth) authTokenFile = take(authTokenFile, "authTokenFile", path(file.authTokenFile));
+    workspace = take(workspace, "workspace", path(file.workspace));
     if (!resumeLast && resume === undefined && file.resumeLast === true) {
       resumeLast = true;
       fromConfig.push("resumeLast");
@@ -456,6 +474,7 @@ export function parseWebOptions(argv: readonly string[], file?: WebHostConfig): 
       ...(authTokenFile ? { authTokenFile } : {}),
       ...(noAuth ? { noAuth } : {}),
       ...(profile ? { profile } : {}),
+      ...(workspace ? { workspace } : {}),
       ...(resume ? { resume } : {}),
       ...(resumeLast ? { resumeLast } : {}),
       ...(vapidKeyFile ? { vapidKeyFile } : {}),

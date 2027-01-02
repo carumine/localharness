@@ -27,8 +27,10 @@ import {
   type UnseenResult,
 } from "./contextHandoff.js";
 import {
+  COPIED_REASONING_RECOVERY,
   DEGENERATE_OUTPUT_RECOVERY,
   EMPTY_ANSWER_RECOVERY,
+  INCOMPLETE_PLAN_RECOVERY,
   TEXTUAL_TOOL_CALL,
   TEXTUAL_TOOL_CALL_RECOVERY,
   MALFORMED_TOOL_CALL_RECOVERY,
@@ -43,7 +45,11 @@ import {
   userMessageContent,
   withoutImageParts,
 } from "./messages.js";
-import type { OrchestratorOptions, TurnResult } from "./options.js";
+import type {
+  DuringTurnMessagesFn,
+  OrchestratorOptions,
+  TurnResult,
+} from "./options.js";
 import type {
   ProviderExchange,
   ProviderExchangeResult,
@@ -187,6 +193,20 @@ function selectCompactionCandidate(
   return last;
 }
 
+/** Put files mentioned by a user request ahead of other recently read files. */
+function requestedFileOrder(messages: readonly ChatMessage[], candidates: readonly string[]): string[] {
+  const requests = messages
+    .filter((message) => message.role === "user")
+    .map(messageText)
+    .filter((text) => !text.startsWith("[LocalHarness host"))
+    .join("\n");
+  const named = candidates.filter((path) => {
+    const basename = path.split("/").at(-1);
+    return requests.includes(path) || (basename !== undefined && requests.includes(basename));
+  });
+  return [...named, ...candidates.filter((path) => !named.includes(path))];
+}
+
 /** Full read results whose actual bytes are still present, not digest/diff pointers. */
 function pathsNamedIn(messages: readonly ChatMessage[], events: readonly TranscriptEvent[]): Set<string> {
   const paths = new Set<string>();
@@ -265,8 +285,11 @@ export class TurnExecution {
     userText: string,
     images?: readonly string[],
     signal?: AbortSignal,
+    duringTurnMessages?: DuringTurnMessagesFn,
   ): Promise<TurnResult> {
     const { transcript } = this.options;
+    this.provider.beginTurn();
+    const planRevisionAtStart = this.plan.snapshot().revision;
 
     // Budget and warnings are constructed with this execution, so no mutable
     // guard state can leak from the preceding human turn.
@@ -282,6 +305,9 @@ export class TurnExecution {
     });
 
     let lastText: string | undefined;
+    // A discarded answer was never adopted, so recovery must not remove an
+    // older assistant message while cleaning up an empty generation.
+    let lastGenerationWasDiscarded = false;
     // Every recovery allowance in one place; the branches that spend them stay
     // where they fire, which is at different points of the loop.
     const recovery = new RecoveryAllowance({
@@ -300,6 +326,8 @@ export class TurnExecution {
       // reset by completed generations (as degenerate_output is) would never run out.
       empty_answer: this.options.maxDegenerateOutputRetries ?? 1,
     });
+    // The host asks once per turn when this turn's plan update leaves steps open.
+    let planContinuationUsed = false;
     // Session-level accounting: accumulates across turns — prompt, completion,
     // turn count, generation count. The surfaces read this at turn end.
     const sessionCost = new SessionCost();
@@ -321,6 +349,44 @@ export class TurnExecution {
     // True until a generation of this turn completes: until then no model has
     // read the request that opened it.
     let requestUnread = true;
+    let unreadRequests = 1;
+    /** Append messages drained from the host queue at a safe loop boundary. */
+    const takeDuringTurnMessages = async (): Promise<boolean> => {
+      if (!duringTurnMessages || signal?.aborted) return false;
+      const pending = await duringTurnMessages();
+      if (!pending?.length) return false;
+      // A new human request starts a fresh recovery budget even though the
+      // model turn is still the same one. Without this, a long turn with many
+      // messages exhausts the allowances and closes with an error instead of
+      // delivering each message at the next safe step.
+      for (const reason of [
+        "malformed_tool_call",
+        "unresolved_warnings",
+        "pending_tool_notice",
+        "empty_answer",
+      ] as const) {
+        recovery.reset(reason);
+      }
+      unreadRequests += pending.length;
+      handoff.carryRequestsWhole(pending.length);
+      for (const message of pending) {
+        const attached = message.images?.length ? [...message.images] : undefined;
+        transcript.append({
+          type: "user_message",
+          text: message.text,
+          ...(attached ? { images: attached } : {}),
+          duringTurn: true,
+        });
+        this.history.push({
+          role: "user",
+          content: userMessageContent(message.text, attached),
+        });
+      }
+      // None of these messages has reached a provider yet. In particular, a
+      // context refusal must carry the newest request whole during handoff.
+      requestUnread = true;
+      return true;
+    };
     // Set once a request was refused for the results of a tool batch, for the
     // rest of the turn. The trigger is compared with the usage of a completed
     // generation, and a batch puts several results between two of them; taken
@@ -373,7 +439,8 @@ export class TurnExecution {
         | "degenerate_output"
         | "unresolved_warnings"
         | "pending_tool_notice"
-        | "empty_answer",
+        | "empty_answer"
+        | "incomplete_plan",
       attempt: number,
       message: string,
     ): void => {
@@ -385,9 +452,12 @@ export class TurnExecution {
         message,
       });
       // A generation with no text and no call leaves no event: dropped here, so
-      // the live history stays the one replay rebuilds.
-      const last = this.history[this.history.length - 1];
-      if (last?.role === "assistant" && !last.content && !last.tool_calls?.length) this.history.pop();
+      // the live history stays the one replay rebuilds. A copied answer was
+      // discarded before adoption and therefore needs no cleanup at all.
+      if (!lastGenerationWasDiscarded) {
+        const last = this.history[this.history.length - 1];
+        if (last?.role === "assistant" && !last.content && !last.tool_calls?.length) this.history.pop();
+      }
       this.history.push({ role: "user", content: message });
     };
 
@@ -406,8 +476,13 @@ export class TurnExecution {
       if (signal?.aborted) {
         return stopTurn("cancelled", "user cancelled the turn");
       }
+      await takeDuringTurnMessages();
+      if (signal?.aborted) {
+        return stopTurn("cancelled", "user cancelled the turn");
+      }
       const providerTools = this.toolDefinitions();
       turnGeneration += 1;
+      lastGenerationWasDiscarded = false;
       let result: ProviderExchangeResult;
       try {
         result = await this.provider.generate({
@@ -481,7 +556,7 @@ export class TurnExecution {
             );
           }
           const refused = handoff.available
-            ? this.refusedRequest(error, requestUnread)
+            ? this.refusedRequest(error, requestUnread, unreadRequests)
             : undefined;
           if (refused !== undefined && rejectedSinceRead >= 1) {
             return stopTurn(
@@ -531,6 +606,7 @@ export class TurnExecution {
         return stopTurn("provider_error", `provider error: ${String(error)}`);
       }
 
+      lastGenerationWasDiscarded = result.copiedReasoning === true;
       phase.move("provider_message");
       if (resultsPending) {
         rejectedSinceRead = 0;
@@ -539,6 +615,8 @@ export class TurnExecution {
       freshContextUntried = false;
       resultsRecut = false;
       requestUnread = false;
+      unreadRequests = 0;
+      handoff.markRequestsRead();
       // Collapses are counted in a row: one generation that completed proves
       // the model is out of the loop, so a later collapse in a long turn gets
       // the full allowance again instead of ending it.
@@ -546,7 +624,7 @@ export class TurnExecution {
       // Likewise for the connection: one answer that arrived whole restores
       // the full allowance for the next network failure.
       recovery.reset("provider_retry");
-      if (result.assistantText) lastText = result.assistantText;
+      if (result.assistantText && !result.copiedReasoning) lastText = result.assistantText;
       const usage = this.usageOf(result.metrics);
       handoff.observe(usage);
       const contextDetail = this.handleContextPressure(result.metrics);
@@ -557,6 +635,26 @@ export class TurnExecution {
 
       const toolCalls = result.toolCalls;
       if (toolCalls.length === 0) {
+        // A copied answer is not a deliverable. Keep the existing output
+        // truncation gate, and let pressure win when another generation would
+        // only overflow the context. The event keeps `empty_answer` for old
+        // readers with closed reason unions; its message states the real cause.
+        if (result.copiedReasoning && result.finishReason !== "length") {
+          if (pressureStop) return stopTurn(pressureStop.reason, pressureStop.detail);
+          const attempt = recovery.take("empty_answer");
+          if (attempt === undefined) {
+            return stopTurn(
+              "interrupted",
+              `finish_reason=${result.finishReason}; copied reasoning after ${recovery.used("empty_answer")} host reminder(s)`,
+            );
+          }
+          if (await takeDuringTurnMessages()) {
+            phase.move("recovery");
+            continue;
+          }
+          continueWith("empty_answer", attempt, COPIED_REASONING_RECOVERY);
+          continue;
+        }
         // Last gate before "completed": a change the detector still calls
         // defective may not be recorded as finished work. Pressure stops win
         // over it — a full window is a more urgent truth than a bad route, and
@@ -616,24 +714,49 @@ export class TurnExecution {
             continue;
           }
         }
+        // A final-looking answer cannot silently retire a plan updated in this
+        // turn. A plan left unfinished by an earlier turn is not a new request.
+        // Ask once; the next no-tool answer is accepted by the gates below.
+        const plan = this.plan.snapshot();
+        if (
+          !pressureStop &&
+          !planContinuationUsed &&
+          plan.revision !== planRevisionAtStart &&
+          plan.items.some((item) => item.status !== "done")
+        ) {
+          planContinuationUsed = true;
+          continueWith("incomplete_plan", 1, INCOMPLETE_PLAN_RECOVERY);
+          continue;
+        }
         // Last gate before "completed": a generation with neither text nor a
         // call delivered nothing (seen with Qwen in a benchmark task). Once the
-        // reminders run out the turn still closes "completed", as before: the
-        // bench and the hosts read only that stop as a finished answer.
+        // reminders run out the turn is interrupted, never recorded as finished.
         if (!pressureStop && !result.assistantText?.trim()) {
+          // A queued human message can replace a reminder only while recovery
+          // remains. Once it is exhausted, leave the queue untouched and stop.
           const attempt = recovery.take("empty_answer");
-          if (attempt !== undefined) {
-            continueWith(
-              "empty_answer",
-              attempt,
-              EMPTY_ANSWER_RECOVERY,
+          if (attempt === undefined) {
+            return stopTurn(
+              "interrupted",
+              `finish_reason=${result.finishReason}; empty answer after ${recovery.used("empty_answer")} host reminder(s)`,
             );
+          }
+          if (await takeDuringTurnMessages()) {
+            phase.move("recovery");
             continue;
           }
-          return stopTurn(
-            "completed",
-            `finish_reason=${result.finishReason}; empty answer after ${recovery.used("empty_answer")} host reminder(s)`,
+          continueWith(
+            "empty_answer",
+            attempt,
+            EMPTY_ANSWER_RECOVERY,
           );
+          continue;
+        }
+        // A normal final answer stays in history; queued messages make this
+        // the same turn continue rather than starting a second human turn.
+        if (!pressureStop && (await takeDuringTurnMessages())) {
+          phase.move("recovery");
+          continue;
         }
         return stopTurn("completed", `finish_reason=${result.finishReason}`);
       }
@@ -760,7 +883,7 @@ export class TurnExecution {
       if (first.refused === undefined) asked = first;
       // The request for the note is the one that did not fit: from here on
       // this is a refusal like any other, with its own numbers.
-      else refusal = this.refusedRequest(first.refused, false)?.refusal;
+      else refusal = this.refusedRequest(first.refused, false, 0)?.refusal;
     }
     if (refusal !== undefined) {
       asked = await this.askForNoteWithoutUnseen(usage, nextTurnGeneration, sessionCost, signal, request);
@@ -795,7 +918,7 @@ export class TurnExecution {
     for (const tool of this.toolsByName.values()) tool.forgetConversation?.();
     const restoredFiles = compact
       ? await this.restoreFiles(
-          handoff.recentFiles(),
+          requestedFileOrder(this.history.slice(0, historyBeforeNote), handoff.recentFiles()),
           pathsNamedIn(fullTail, transcript.all()),
           this.budgetChars(restoreRatio, usage, charsPerToken),
         )
@@ -888,6 +1011,9 @@ export class TurnExecution {
     focus?: string,
     signal?: AbortSignal,
   ): Promise<{ compacted: boolean; detail: string }> {
+    // Compaction note requests are a fresh generation sequence, not a continuation
+    // of the previous human turn's reasoning history.
+    this.provider.beginTurn();
     const answered = this.history.some((message) => message.role === "assistant");
     if (!answered) return { compacted: false, detail: "nothing to compact yet" };
     const contextSize = this.options.getContextSize?.() ?? 0;
@@ -1139,6 +1265,7 @@ export class TurnExecution {
   private refusedRequest(
     error: unknown,
     requestUnread: boolean,
+    unreadRequests = requestUnread ? 1 : 0,
   ): { usage: HandoffUsage; refusal: HandoffRefusal } | undefined {
     const stated = providerContextOverflow(error);
     const contextSize = stated.contextSize ?? this.options.getContextSize?.();
@@ -1150,6 +1277,7 @@ export class TurnExecution {
         ...(stated.promptTokens === undefined ? {} : { requestTokens: stated.promptTokens }),
         unseen: this.unseenResults(),
         requestUnread,
+        ...(unreadRequests > 0 ? { unreadRequests } : {}),
       },
     };
   }

@@ -237,6 +237,66 @@ describe("compaction", () => {
     ]);
   });
 
+  it("keeps reasoning in retained messages and sends it on later turns", async () => {
+    const { generate, sent } = script([
+      { message: text(SUMMARY), promptTokens: 2_000 },
+      { message: text("next answer"), promptTokens: 1_000 },
+      { message: text("later answer"), promptTokens: 1_000 },
+    ]);
+    const transcript = new Transcript();
+    const orchestrator = new TurnOrchestrator({
+      generate,
+      tools: [],
+      transcript,
+      systemMessage: "system rules",
+      initialHistory: [
+        { role: "user", content: "first" },
+        { role: "assistant", content: "first answer", reasoning_content: "old reasoning" },
+        { role: "user", content: "second" },
+        { role: "assistant", content: "recent answer", reasoning_content: "recent reasoning" },
+      ],
+      getContextSize: () => 100_000,
+      contextHandoff: { style: "compact", keepRecentRatio: 0.3, restoreRatio: 0 },
+    });
+
+    expect(await orchestrator.compact()).toMatchObject({ compacted: true });
+    await orchestrator.runTurn("next");
+    await orchestrator.runTurn("later");
+
+    const [event] = compactions(transcript);
+    expect(event?.keptMessages).toHaveLength(1);
+    expect(event?.keptMessages?.[0]?.reasoning_content).toBe("recent reasoning");
+    for (const request of [sent[1], sent[2]]) {
+      expect(request?.some((message) => message.reasoning_content === "recent reasoning")).toBe(true);
+    }
+  });
+
+  it("restores the file named by the user request first", async () => {
+    const tool = reader();
+    const transcript = new Transcript();
+    const { generate } = script([{ message: text(SUMMARY), promptTokens: 2_000 }]);
+    const orchestrator = new TurnOrchestrator({
+      generate,
+      tools: [tool],
+      transcript,
+      systemMessage: "system rules",
+      initialHistory: [
+        { role: "user", content: "fix b.ts" },
+        { role: "assistant", content: "answer" },
+      ],
+      getContextSize: () => 100_000,
+      contextHandoff: { style: "compact", keepRecentRatio: 0, restoreRatio: 0.3 },
+    });
+    recordFileRead(transcript, "b.ts");
+    recordFileRead(transcript, "a.ts");
+
+    expect(await orchestrator.compact()).toMatchObject({ compacted: true });
+
+    const [event] = compactions(transcript);
+    expect(event?.restoredFiles).toEqual(["b.ts", "a.ts"]);
+    expect(tool.reads).toEqual(["b.ts", "a.ts"]);
+  });
+
   it("compacts between turns on /compact, with the user's focus, whatever the profile says", async () => {
     const { generate, sent, toolCounts } = script([
       { message: text("hello"), promptTokens: 2_000 },

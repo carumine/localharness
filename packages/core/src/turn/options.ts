@@ -48,6 +48,21 @@ export type GenerateFn = (
   signal?: AbortSignal,
 ) => Promise<GenerateResult>;
 
+/** A human message delivered by a host between two generations of a turn. */
+export interface DuringTurnMessage {
+  text: string;
+  images?: readonly string[];
+}
+
+/**
+ * Drain and remove the messages waiting in a host queue. The optional result
+ * keeps hosts that have no queued input simple; an empty array means none.
+ */
+export type DuringTurnMessagesFn = () =>
+  | readonly DuringTurnMessage[]
+  | undefined
+  | Promise<readonly DuringTurnMessage[] | undefined>;
+
 /**
  * Build the provider-bound history without mutating canonical chat state.
  * Context accounting observes the returned messages, so every host and future

@@ -17,6 +17,8 @@ export interface LiveChatSession {
 export interface LiveChatMetadata<TConfig> {
   profileName: string;
   config: TConfig;
+  /** Endpoint identity used to tell a shared model server from another one. */
+  serverKey?: string;
 }
 
 export interface LiveChatActivity {
@@ -112,6 +114,26 @@ export class LiveChats<
       if (entry.session.busy || entry.unread || needsAttention) total += 1;
     }
     return { running, unread, attention, total };
+  }
+
+  /**
+   * Whether another live chat is using the same model endpoint while this one
+   * is visible. A busy chat on a different endpoint is not evidence about this
+   * server, so it does not set the status.
+   */
+  serverBusy(): boolean {
+    const active = this.activeEntry;
+    if (!active?.serverKey) return false;
+    for (const entry of this.byPath.values()) {
+      if (
+        entry !== active &&
+        entry.session.busy &&
+        entry.serverKey === active.serverKey
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

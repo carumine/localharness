@@ -73,6 +73,7 @@ describe("remote mode against a real localharness-web", () => {
         callTool("run_command", { command: "touch should-not-exist.txt" }, { id: "call_remote_1" }),
         say("Understood, not run."),
         neverEnds(),
+        say("queued after stop"),
       ],
     })) as FakeProvider;
     const home = join(root, "home");
@@ -120,7 +121,7 @@ describe("remote mode against a real localharness-web", () => {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
-  it("shares one conversation between devices, refuses a concurrent message and relays approvals", async () => {
+  it("shares one conversation between devices, queues a concurrent message and relays approvals", async () => {
     const laptop = device();
     const other = device();
     laptop.controller.handleWebviewMessage({ type: "webview_ready" });
@@ -165,31 +166,43 @@ describe("remote mode against a real localharness-web", () => {
     await until(() => laptop.of("turn_done").length >= 2, 10_000, "second turn done");
     await expect(stat(join(root, "web-chat", "should-not-exist.txt"))).rejects.toThrow();
 
-    // 3. A turn that never ends: a browser tab trying to talk at the same time
-    //    is refused with 409, and the laptop's Stop ends the turn for everyone.
+    // 3. A turn that never ends: a browser tab and the other device are both
+    //    admitted to the host queue, and Stop lets that queue start afterwards.
     laptop.controller.handleWebviewMessage({ type: "user_message", text: "keep going" });
     await until(() => session.snapshot().busy, 10_000, "turn running");
     const browser = new RemoteHostClient({ target, onMessage: () => undefined, onConnection: () => undefined });
     try {
-      const refused = await browser.post("/api/messages", { text: "me too" });
-      expect(refused.status).toBe(409);
+      const queued = await browser.post("/api/messages", { text: "me too" });
+      expect(queued.status).toBe(202);
+      expect(queued.body).toMatchObject({ accepted: true, queued: true });
     } finally {
       browser.dispose();
     }
-    // The other device types during the turn: queued locally, not refused.
+    // The other device sends during the same turn; the counter belongs to the
+    // host and includes the browser's message too.
     other.controller.handleWebviewMessage({ type: "user_message", text: "after that" });
-    await until(() => other.of("queue_state").some((message) => message.count === 1), 5_000, "queued on the other device");
+    await until(() => session.queuedMessageCount === 2, 5_000, "two messages in the host queue");
+    await until(() => other.of("queue_state").some((message) => message.count === 2), 5_000, "host counter on the other device");
     other.controller.handleWebviewMessage({ type: "cancel_turn" });
-    await until(() => !session.snapshot().busy, 10_000, "turn stopped");
-    expect(laptop.of("turn_done").length).toBeGreaterThanOrEqual(3);
-    // Stop cleared the queue: the provider saw exactly the four scripted requests.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(provider.chatRequests().length).toBe(4);
+    await until(() => provider.chatRequests().length === 5 && !session.snapshot().busy, 10_000, "queued turn after Stop");
+    await until(() => laptop.of("turn_done").length >= 4, 10_000, "the queued turn seen by the laptop");
+    expect(provider.chatRequests().length).toBe(5);
     const transcript = session.snapshot().events as Array<{ type: string; text?: string }>;
     expect(transcript.filter((event) => event.type === "user_message").map((event) => event.text)).toEqual([
       "hello",
       "run something",
       "keep going",
+      "me too",
+      "after that",
     ]);
+    for (const text of ["me too", "after that"]) {
+      for (const posted of [laptop.posted, other.posted]) {
+        expect(posted.filter((message) =>
+          message.type === "event" &&
+          (message.event as { type?: string; text?: string }).type === "user_message" &&
+          (message.event as { text?: string }).text === text
+        )).toHaveLength(1);
+      }
+    }
   }, 30_000);
 });

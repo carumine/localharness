@@ -33,11 +33,11 @@ import {
   welcomeTitle,
 } from "../core/dom.js";
 import { ICON } from "../core/icons.js";
-import { numberFormat, t } from "../core/preferences.js";
+import { numberFormat, refreshQueueStatus, t } from "../core/preferences.js";
 import { type AnyRecord, session } from "../core/state.js";
 import { chip, errorMessage, showToast } from "../core/ui.js";
 import { attachmentAllowed, attachmentCount, resetFileDrop } from "../composer/attachments.js";
-import { nothingToSend, syncImageMode } from "../composer/imageMode.js";
+import { imageModeOn, nothingToSend, syncImageMode } from "../composer/imageMode.js";
 import { currentMicPhase, discardRecording, setMicPhase } from "../composer/microphone.js";
 import { updateContext } from "../conversation/contextMeter.js";
 import { activeVoiceEngine, speakingEngine, stopSpeaking, syncSpeakButtons } from "../conversation/speaker.js";
@@ -46,31 +46,35 @@ import { note } from "../conversation/transcript.js";
 /**
  * Reflect the host's busy state in the controls.
  *
- * Everything that would change a turn already in flight — attachments, profile,
- * permission mode — is locked while busy, and Stop replaces Send. The state is
- * driven by host events rather than by the click that started the turn: the UI
- * follows what the host reports, so a turn the host never began cannot leave
- * the composer stuck.
+ * Profile, permission and SSH changes are locked while busy. A host that
+ * reports `queuesMessages` also leaves attachments and Send available: Stop
+ * stays next to Send, and the host orders the queued chat messages. The image
+ * service is not queued. The state is driven by host events rather than by the
+ * click that started the turn, so a turn the host never began cannot leave the
+ * composer stuck.
  *
  * The textarea itself is NOT locked. Composing the next message while the model
- * answers costs the host nothing — sending is what a turn refuses, and Send and
- * Enter both already refuse it — whereas a disabled field silently swallowed
- * everything typed during a long answer.
+ * answers costs the host nothing; with an older host Send and Enter still
+ * refuse it, whereas a disabled field would silently swallow the typing.
  */
 export function setBusy(value: boolean): void {
   const changed = !session.busyKnown || session.busy !== value;
   session.busyKnown = true;
   session.busy = value;
-  const locked = value;
+  // A queueing host accepts chat messages while the model is busy. Keep both
+  // Stop and Send visible then; an older host keeps today's Send-hidden UI.
+  const queueing = value && session.queuesMessages && !imageModeOn();
+  const locked = value && !queueing;
   if (!attachmentAllowed()) resetFileDrop();
   sendButton.disabled = locked || nothingToSend(prompt.value, attachmentCount());
-  sendButton.hidden = locked;
+  sendButton.hidden = value && !session.queuesMessages;
   stopButton.hidden = !value;
   stopButton.disabled = false;
   // No longer tied to supportsImages: without vision there are still documents,
   // and disabling the button would put them out of reach on the local profile.
   attachButton.disabled = locked;
-  imageModeButton.disabled = locked;
+  // The image service itself is not queued, even when chat messages are.
+  imageModeButton.disabled = value;
   profileSelect.disabled = value || profileSelect.options.length < 2;
   permissionSelect.disabled = value;
   sshSelect.disabled = value;
@@ -82,6 +86,13 @@ export function setBusy(value: boolean): void {
   // which is also why a touch screen is left alone entirely: the keyboard would
   // cover the answer that just arrived.
   if (!locked && changed && !coarsePointer) prompt.focus();
+}
+
+/** Apply a live host queue_state without redrawing the rest of the chrome. */
+export function setQueued(value: unknown): void {
+  session.queued = typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+  session.lastState = { ...session.lastState, queued: session.queued };
+  refreshQueueStatus();
 }
 
 /**
@@ -115,6 +126,14 @@ export function endpointKind(endpoint: string): "local" | "private" | "cloud" | 
   return "cloud";
 }
 
+/** Only the project's basename crosses to the page, never its path. */
+export function workspaceDisplayName(state: AnyRecord): string | undefined {
+  const workspace = state.workspace as AnyRecord | undefined;
+  if (typeof workspace?.name !== "string") return undefined;
+  const name = workspace.name.split(/[\\/]/u).filter(Boolean).at(-1);
+  return name && name !== "." && name !== ".." ? name : undefined;
+}
+
 function modelDetail(state: AnyRecord): string {
   const parts: string[] = [];
   const served = typeof state.servedModel === "string" && state.servedModel !== "" ? state.servedModel : state.model;
@@ -137,9 +156,12 @@ export function applyState(state: AnyRecord): void {
   session.lastState = state;
   session.sessionMode = state.mode === "chat" ? "chat" : "workspace";
   const chatOnly = session.sessionMode === "chat";
-  surfaceMode.textContent = chatOnly ? t("surfaceChat") : t("surfaceWorkspace");
+  const workspaceName = chatOnly ? undefined : workspaceDisplayName(state);
+  surfaceMode.textContent = [chatOnly ? t("surfaceChat") : t("surfaceWorkspace"), workspaceName]
+    .filter((part): part is string => part !== undefined)
+    .join(" · ");
   if (typeof state.chatId === "string") session.currentChatId = state.chatId;
-  renderWelcome(chatOnly);
+  renderWelcome(chatOnly, workspaceName);
   // No configuration file: the defaults point at a server that is probably not
   // there, and "offline" alone does not say that a file is missing.
   welcomeConfig.hidden = typeof state.missingConfig !== "string";
@@ -151,6 +173,10 @@ export function applyState(state: AnyRecord): void {
   if (picker) picker.title = state.endpoint ?? t("noEndpoint");
   connectionDot.className = `status-dot${state.connected === true ? " online" : state.connected === false ? " offline" : ""}`;
   session.supportsImages = state.supportsImages === true;
+  session.queuesMessages = state.queuesMessages === true;
+  session.queued = typeof state.queued === "number" && Number.isFinite(state.queued) && state.queued >= 0
+    ? Math.floor(state.queued)
+    : 0;
   const transcription = state.transcription as AnyRecord | undefined;
   session.transcriptionMaxSeconds =
     transcription && typeof transcription.maxSeconds === "number"
@@ -234,6 +260,7 @@ export function applyState(state: AnyRecord): void {
   }
   updateContext(undefined, typeof state.contextSize === "number" ? state.contextSize : undefined);
   setBusy(state.busy === true);
+  refreshQueueStatus();
   if (state.recovery && !session.recoveryNoted) {
     session.recoveryNoted = true;
     note(state.recovery, "warning");
@@ -247,7 +274,7 @@ function greeting(): string {
   return t("greetingEvening");
 }
 
-function renderWelcome(chatOnly: boolean): void {
+function renderWelcome(chatOnly: boolean, workspaceName?: string): void {
   const suggestions: Array<[StringKey, StringKey, StringKey]> = chatOnly
     ? [
         ["suggestExplainTitle", "suggestExplainText", "suggestExplainPrompt"],
@@ -261,7 +288,7 @@ function renderWelcome(chatOnly: boolean): void {
         ["suggestCheckTitle", "suggestCheckText", "suggestCheckPrompt"],
         ["suggestExplainCodeTitle", "suggestExplainCodeText", "suggestExplainCodePrompt"],
       ];
-  welcomeMode.textContent = greeting();
+  welcomeMode.textContent = [greeting(), workspaceName].filter((part): part is string => part !== undefined).join(" · ");
   welcomeTitle.textContent = chatOnly ? t("welcomeTitleChat") : t("welcomeTitleWorkspace");
   welcomeText.textContent = chatOnly ? t("welcomeTextChat") : t("welcomeTextWorkspace");
   suggestions.forEach(([title, text, suggestedPrompt], index) => {

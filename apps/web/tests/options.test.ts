@@ -63,10 +63,13 @@ describe("web options", () => {
     });
   });
 
+  it("accepts a project workspace and requires its value", () => {
+    expect(parseWebOptions(["--workspace", "project"])).toMatchObject({ workspace: "project" });
+    expect(() => parseWebOptions(["--workspace"])).toThrow(/requires a value/);
+    expect(() => parseWebOptions(["--workspace", ""])).toThrow(/requires a directory/);
+  });
+
   it("rejects unknown flags and invalid ports", () => {
-    expect(() => parseWebOptions(["--workspace", "project"])).toThrow(
-      /unknown option/,
-    );
     expect(() => parseWebOptions(["--listen", "0.0.0.0"])).toThrow(WebUsageError);
     expect(() => parseWebOptions(["--port", "65536"])).toThrow(/between 0 and 65535/);
     expect(() => parseWebOptions(["--port", "1.5"])).toThrow(/integer/);

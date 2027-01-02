@@ -46,7 +46,7 @@ export const TURN_GUARDS = {
   /** Maximum characters returned by one read_file observation. */
   maxReadFileChars: 262_144,
   /** Share of the window kept as recent messages by compact handoffs. */
-  keepRecentRatio: 0.3,
+  keepRecentRatio: 0.15,
   /** Share of the window used to restore recently read files. */
   restoreRatio: 0.1,
 } as const;

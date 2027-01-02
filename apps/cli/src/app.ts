@@ -34,6 +34,7 @@ import {
   policyFromConfig,
   historyFromEvents,
   TurnOrchestrator,
+  type DuringTurnMessage,
   type GenerateFn,
 } from "@localharness/core";
 import {
@@ -99,6 +100,7 @@ import {
   type SessionSshMode,
 } from "./chat/sessionPermissions.js";
 import { QueuedLineInput } from "./chat/inputQueue.js";
+import { drainDuringTurnMessages } from "./chat/duringTurn.js";
 import {
   cliUsage,
   CliUsageError,
@@ -309,6 +311,20 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   // Subscribe before the asynchronous startup probes: piped input may arrive
   // immediately and must be queued until the first prompt is ready.
   const lineInput = new QueuedLineInput(stdin, stdout);
+  const interactiveInput = stdin.isTTY === true;
+  const readConfirmation = async (
+    prompt: string,
+    interactiveYes: readonly string[] = ["y", "yes"],
+    pipedYes: readonly string[] = ["y"],
+  ): Promise<boolean> => {
+    const answer = interactiveInput
+      ? await lineInput.readFresh(prompt, interactiveYes)
+      : await lineInput.read(prompt);
+    // Keep the historical pipe contract: only y is affirmative unless the
+    // caller explicitly includes the recording prompt's Italian answers.
+    const accepted = interactiveInput ? interactiveYes : pipedYes;
+    return accepted.includes(answer?.trim().toLowerCase() ?? "");
+  };
   let verbose = env.LOCALHARNESS_VERBOSE === "1";
   const activity = new ActivityIndicator(stdout);
   const startupNotes: string[] = [];
@@ -436,8 +452,9 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   });
   if (verbose) startupNotes.push(...mcpRuntime.summaries.map((line) => `MCP: ${line}`));
 
-  // Stdio language servers provide the diagnostics used by automatic
-  // self-correction; they add no language-server tools to the catalogue.
+  // Stdio language servers provide diagnostics used by automatic
+  // self-correction. They start on demand per project root, not at startup;
+  // they add no language-server tools to the catalogue.
   const lspRuntime = await connectLspServers(config.lsp, workspaceRoot, {
     allowSsh: config.tools.sshPolicy === "allow",
     onServerEvent: lifecycleBanner("lsp"),
@@ -500,6 +517,28 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   );
   let writer = chats.writer;
   let transcript = chats.transcript;
+
+  /**
+   * Drain terminal lines at the core's safe checkpoints. A command is a
+   * barrier: it and everything after it stay queued for the outer prompt
+   * loop, while messages before it are composed like an ordinary turn.
+   */
+  const duringTurnMessages = interactiveInput
+    ? (): Promise<DuringTurnMessage[]> =>
+        drainDuringTurnMessages(lineInput, async (text): Promise<DuringTurnMessage> => {
+          const composed = await composeUserTurn(text, workspaceRoot, {
+            supportsImages,
+            readMcpResource: (server, uri) => mcpRuntime.readResource(server, uri),
+          });
+          for (const note of composed.attached) stdout.write(mentionLine(note, true));
+          for (const note of composed.skipped) stdout.write(mentionLine(note, false));
+          return {
+            text: composed.text,
+            ...(composed.images.length > 0 ? { images: composed.images } : {}),
+          };
+        })
+    : undefined;
+
   // One history recorder per chat: a new or reopened chat gets its own.
   let historyRecorder: HistoryRecorder | undefined;
   const currentHistory = (): HistoryRecorder | undefined => {
@@ -667,6 +706,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       config,
       supportsImages: () => supportsImages,
       getContextSize: () => contextSize,
+      onReadFile: (file) => lspRuntime.warm(file),
       processManager,
       // MCP adapters are the CLI's alone: it is the host that runs the
       // servers, so nothing shared can build them.
@@ -698,10 +738,9 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       policy: withWorkspacePolicy(policyFromConfig(config.tools, { workspaceRoot, homeDir: homedir() }), workspacePolicy),
       confirm: async (request) => {
         activity.stop();
-        const answer = await lineInput.read(
+        return await readConfirmation(
           `${paint("Confirm ›", "yellow", stdout)} run ${request.name} ${compactTerminalText(JSON.stringify(request.arguments), 80)}? [y/N] `,
         );
-        return answer?.trim().toLowerCase() === "y";
       },
       // Supplying this is what lets a blocking warning hold the turn open: the
       // host can now ask a detector whether its finding is still true instead of
@@ -710,12 +749,10 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
       acknowledgeWarning: async (warning) => {
         activity.stop();
         stdout.write(`\n${statusLine("warning", warning.message, stdout)}`);
-        const answer = await lineInput.read(
+        const accepted = await readConfirmation(
           `${paint("Confirm ›", "yellow", stdout)} keep the change anyway? [y/N] `,
         );
-        return answer?.trim().toLowerCase() === "y"
-          ? "accepted at the CLI prompt by the user"
-          : undefined;
+        return accepted ? "accepted at the CLI prompt by the user" : undefined;
       },
     });
   };
@@ -1075,8 +1112,8 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     const text = renderDiagnosticReport(report);
     stdout.write(`\n${text}\n\n`);
     const path = defaultDiagnosticReportPath("cli");
-    const answer = await lineInput.read(`[diagnostics] save this report to ${path}? [y/N] `);
-    if (answer?.trim().toLowerCase() !== "y") {
+    const accepted = await readConfirmation(`[diagnostics] save this report to ${path}? [y/N] `);
+    if (!accepted) {
       stdout.write("[diagnostics] not saved — the report above is the whole artifact\n\n");
       return;
     }
@@ -1135,8 +1172,8 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
     if (command.kind === "exit") {
       const lost = unsavedWarning(writer);
       if (lost) {
-        const answer = await lineInput.read(`${lost} Exit anyway? [y/N] `);
-        if (answer?.trim().toLowerCase() !== "y") continue;
+        const accepted = await readConfirmation(`${lost} Exit anyway? [y/N] `);
+        if (!accepted) continue;
       }
       break;
     }
@@ -1248,9 +1285,11 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
 
     // `ask`: the first message of each chat asks whether to record it.
     if (writer.undecided) {
-      const answer = await lineInput.read("Record this chat? [y/N] ");
-      // The Italian answers of the earlier prompt still count as yes.
-      const yes = ["y", "yes", "s", "si", "sì"].includes(answer?.trim().toLowerCase() ?? "");
+      const yes = await readConfirmation(
+        "Record this chat? [y/N] ",
+        ["y", "yes", "s", "si", "sì"],
+        ["y", "yes", "s", "si", "sì"],
+      );
       if (yes) writer.start();
       else writer.stop();
       stdout.write(statusLine("info", recordingStatus(writer, storage), stdout));
@@ -1269,6 +1308,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
         composed.text,
         composed.images.length > 0 ? composed.images : undefined,
         turnController.signal,
+        duringTurnMessages,
       );
       lastStopReason = result.stopReason;
       // Session summary — one line, common formatter, no per-surface divergence.

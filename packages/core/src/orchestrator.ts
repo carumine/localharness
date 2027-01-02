@@ -15,7 +15,11 @@ import { PersistentPlan, UPDATE_PLAN_TOOL_NAME } from "./plan.js";
 import { ContextHandoffController } from "./turn/contextHandoff.js";
 import { ProviderExchange } from "./turn/providerExchange.js";
 import { TurnExecution } from "./turn/turnExecution.js";
-import type { OrchestratorOptions, TurnResult } from "./turn/options.js";
+import type {
+  DuringTurnMessagesFn,
+  OrchestratorOptions,
+  TurnResult,
+} from "./turn/options.js";
 
 export type {
   AcknowledgeWarningFn,
@@ -23,6 +27,8 @@ export type {
   ConfirmFn,
   ContextHandoffPolicy,
   ContextHandoffStyle,
+  DuringTurnMessage,
+  DuringTurnMessagesFn,
   GenerateFn,
   GenerateResult,
   NormalizeArgumentsFn,
@@ -93,8 +99,9 @@ export class TurnOrchestrator {
     userText: string,
     images?: readonly string[],
     signal?: AbortSignal,
+    duringTurnMessages?: DuringTurnMessagesFn,
   ): Promise<TurnResult> {
-    return this.execution().run(userText, images, signal);
+    return this.execution().run(userText, images, signal, duringTurnMessages);
   }
 
   /**

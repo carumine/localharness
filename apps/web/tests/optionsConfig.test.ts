@@ -53,6 +53,15 @@ describe("web options from config.yaml", () => {
     ]);
   });
 
+  it("reads webHost.workspace and lets --workspace win", () => {
+    const fromFile = parseWebOptions([], { workspace: "~/src/from-file" });
+    expect(fromFile.workspace).toBe(join(homedir(), "src/from-file"));
+    expect(fromFile.fromConfig).toEqual(["workspace"]);
+    const fromFlag = parseWebOptions(["--workspace", "/srv/from-flag"], { workspace: "/srv/from-file" });
+    expect(fromFlag.workspace).toBe("/srv/from-flag");
+    expect(fromFlag.fromConfig).toBeUndefined();
+  });
+
   it("let each flag win over its key, and a list of flags replace the file's list", () => {
     const options = parseWebOptions(
       ["--host", "127.0.0.1", "--port", "4317", "--allowed-host", "lan.example"],
